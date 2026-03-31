@@ -10,6 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -30,33 +31,97 @@ from ..Models.agent_models import Agent
 from .fitness_service import TradeData, calculate_fitness
 
 
+def _extract_pattern_refs(agent) -> tuple[list[dict], list[str]]:
+    """
+    Extract pattern references from an agent's assigned_patterns field.
+
+    Handles 3 forms of pattern assignment:
+    1. Embedded patterns (dict with entry_conditions) -> returned in embedded_patterns list
+    2. Reference IDs (strings) -> returned in reference_ids list
+    3. Partial dicts (pattern_id but no conditions) -> ID extracted to reference_ids
+
+    Args:
+        agent: Agent object with assigned_patterns attribute
+
+    Returns:
+        Tuple of (embedded_patterns, reference_ids):
+        - embedded_patterns: List of fully hydrated pattern dicts (have entry_conditions)
+        - reference_ids: List of pattern ID strings that need DB lookup
+    """
+    embedded_patterns = []
+    reference_ids = []
+
+    assigned = agent.assigned_patterns or {}
+
+    # Handle dict format ({"base": [...]})
+    if isinstance(assigned, dict):
+        base_patterns = assigned.get("base", [])
+        for p in base_patterns:
+            if p is None:
+                continue
+            if isinstance(p, str):
+                # Form 2: String reference ID
+                if p:  # Skip empty strings
+                    reference_ids.append(p)
+            elif isinstance(p, dict):
+                # Check if it's a fully embedded pattern (has entry_conditions with content)
+                if p.get("entry_conditions") and p.get("exit_conditions"):
+                    # Form 1: Embedded pattern with conditions
+                    embedded_patterns.append(p)
+                else:
+                    # Form 3: Partial dict - extract ID
+                    pid = p.get("pattern_id", p.get("id", ""))
+                    if pid:
+                        reference_ids.append(pid)
+
+    # Handle list format ([...patterns...])
+    elif isinstance(assigned, list):
+        for item in assigned:
+            if item is None:
+                continue
+            if isinstance(item, str):
+                # Form 2: String reference ID
+                if item:  # Skip empty strings
+                    reference_ids.append(item)
+            elif isinstance(item, dict):
+                # Check if it's a fully embedded pattern
+                if item.get("entry_conditions") and item.get("exit_conditions"):
+                    # Form 1: Embedded pattern with conditions
+                    embedded_patterns.append(item)
+                else:
+                    # Form 3: Partial dict - extract ID
+                    pid = item.get("pattern_id", item.get("id", ""))
+                    if pid:
+                        reference_ids.append(pid)
+
+    return embedded_patterns, reference_ids
+
+
 class AgentBacktestService:
     """Service for backtesting agents using PostgreSQL data."""
 
     # Window selection settings - use pre-generated pool
-    WINDOWS_PER_BACKTEST = 50  # Select ~50 windows from pool per backtest run
+    WINDOWS_PER_BACKTEST = 10  # Select ~10 windows per run (increased as enrichment catches up)
     CANONICAL_WINDOWS_PER_REGIME = 4  # Max canonical windows per regime type
 
     # Regime importance weights for weighted fitness calculation
     # Higher weights = harder market conditions worth more in fitness
     REGIME_WEIGHTS = {
-        # Random windows (baseline difficulty)
-        "random_1m": 1.0,
-        "random_5m": 1.0,
-        "random_15m": 1.0,
-        "random_1h": 1.0,
-        "random_4h": 1.0,
-        "random_1d": 1.0,
-        # Canonical periods (varying difficulty)
-        "bull": 0.5,  # Everyone can win in a bull market
-        "bear": 2.0,  # Harder to profit when prices fall
-        "crash": 3.0,  # Survival is critical - highest weight
-        "sideways": 2.5,  # Market spends most time here, hard to profit
-        "blowoff": 1.5,  # Volatility spike before reversal
-        "recovery": 1.5,  # Catching the bounce
-        "volatile": 2.0,  # High uncertainty
-        "winter": 2.0,  # Extended bear
-        "transition": 1.5,  # Regime change
+        # Benchmark-classified regimes (from window buy-and-hold return)
+        "bull": 0.5,       # >+15% — everyone profits, low signal
+        "mild_bull": 0.8,  # +3% to +15% — moderate, some signal
+        "sideways": 2.0,   # -3% to +3% — hard to profit, high signal
+        "mild_bear": 2.5,  # -15% to -3% — alpha matters most here
+        "bear": 3.0,       # <-15% — survival is critical, highest weight
+        # Legacy canonical names (for pre-classified windows if any)
+        "crash": 3.0,
+        "blowoff": 1.5,
+        "recovery": 1.5,
+        "volatile": 2.0,
+        "winter": 2.0,
+        "transition": 1.5,
+        # Random fallback
+        "random": 1.0,
     }
 
     # Timeframes to test with window sizes (candles per window)
@@ -251,6 +316,8 @@ class AgentBacktestService:
         timeframe: str = "1h",
         history_bars: int = 500,
         canonical_periods: list[dict] = None,
+        min_start_ts: int = None,
+        timeframes_override: list[str] = None,
     ) -> dict[str, dict]:
         """
         Run backtests for multiple agents.
@@ -283,14 +350,26 @@ class AgentBacktestService:
         clean_assets = [a.replace("/USDT", "").replace("-USD", "") for a in assets]
 
         for agent in agents:
-            # Get windows for THIS agent (skips windows agent has already tested)
+            # Use savepoint so one agent's failure doesn't poison the session
+            try:
+                await session.execute(text("SAVEPOINT agent_backtest"))
+            except Exception:
+                pass
+
+            # Get FRESH random windows each cycle — don't skip tested windows
+            # This ensures evolution sees different market conditions each generation
+            test_timeframes = timeframes_override or self.DEFAULT_TIMEFRAMES
             all_windows = await self._get_all_test_windows(
                 session,
                 assets=clean_assets,
-                timeframes=self.DEFAULT_TIMEFRAMES,
-                include_canonical=True,
-                agent_id=agent.agent_id,  # Pass agent ID to skip tested windows
+                timeframes=test_timeframes,
+                include_canonical=True if not min_start_ts else False,
+                agent_id=None,  # Don't skip — fresh random windows each run
             )
+
+            # Apply temporal filter for OOS validation
+            if min_start_ts and all_windows:
+                all_windows = [w for w in all_windows if w.get("start_ts", 0) >= min_start_ts]
 
             # Preload candle data for this agent's windows
             preloaded_candles = {}
@@ -442,6 +521,9 @@ class AgentBacktestService:
                                 "trades": len(window_trades),
                                 "fitness": w_metrics.get("fitness_score", 0.0),
                                 "sharpe": w_metrics.get("sharpe_ratio"),
+                                "sortino": w_metrics.get("sortino_ratio"),
+                                "calmar": w_metrics.get("calmar_ratio"),
+                                "max_drawdown": w_metrics.get("max_drawdown_pct", 0.0),
                                 "win_rate": w_metrics.get("win_rate"),
                                 "roi": w_metrics.get("annualized_roi_pct", 0.0),
                                 "pnl": w_metrics.get("total_pnl", 0.0),
@@ -461,6 +543,9 @@ class AgentBacktestService:
                             "trades": len(all_trades),
                             "fitness": w_metrics.get("fitness_score", 0.0),
                             "sharpe": w_metrics.get("sharpe_ratio"),
+                            "sortino": w_metrics.get("sortino_ratio"),
+                            "calmar": w_metrics.get("calmar_ratio"),
+                            "max_drawdown": w_metrics.get("max_drawdown_pct", 0.0),
                             "win_rate": w_metrics.get("win_rate"),
                             "roi": w_metrics.get("annualized_roi_pct", 0.0),
                             "pnl": w_metrics.get("total_pnl", 0.0),
@@ -515,31 +600,46 @@ class AgentBacktestService:
                     avg_fitness = sum(w["fitness"] * w["trades"] for w in valid_windows) / total_w
                     avg_win_rate = sum((w["win_rate"] or 0) * w["trades"] for w in valid_windows) / total_w
                     # Sharpe: average across windows (each window is independent experiment)
-                    sharpe_windows = [w for w in valid_windows if w["sharpe"] is not None]
+                    sharpe_windows = [w for w in valid_windows if w.get("sharpe") is not None]
                     avg_sharpe = (
                         sum(w["sharpe"] for w in sharpe_windows) / len(sharpe_windows) if sharpe_windows else None
                     )
+                    # Sortino: average across windows
+                    sortino_windows = [w for w in valid_windows if w.get("sortino") is not None]
+                    avg_sortino = (
+                        sum(w["sortino"] for w in sortino_windows) / len(sortino_windows) if sortino_windows else None
+                    )
+                    # Calmar: average across windows
+                    calmar_windows = [w for w in valid_windows if w.get("calmar") is not None]
+                    avg_calmar = (
+                        sum(w["calmar"] for w in calmar_windows) / len(calmar_windows) if calmar_windows else None
+                    )
+                    # Max drawdown: take worst (highest) across all windows
+                    max_dd = max((w.get("max_drawdown") or 0) for w in valid_windows)
                     avg_roi = sum(w["roi"] * w["trades"] for w in valid_windows) / total_w
                 else:
                     avg_fitness = 0.0
                     avg_win_rate = None
                     avg_sharpe = None
+                    avg_sortino = None
+                    avg_calmar = None
+                    max_dd = 0.0
                     avg_roi = 0.0
 
                 metrics = {
                     "total_trades": total_trades,
                     "fitness_score": avg_fitness,
                     "sharpe_ratio": avg_sharpe,
+                    "sortino_ratio": avg_sortino,
+                    "calmar_ratio": avg_calmar,
+                    "max_drawdown_pct": max_dd,
                     "win_rate": avg_win_rate,
                     "annualized_roi_pct": avg_roi,
                     "total_pnl": total_pnl,
-                    # Note: sortino/calmar/max_drawdown require trade-level data, computed below if needed
-                    "sortino_ratio": None,
-                    "calmar_ratio": None,
-                    "max_drawdown_pct": 0.0,
                 }
 
                 # AGGREGATE by regime: group window metrics, average
+                # NOW INCLUDES: sortino, calmar, max_drawdown per regime
                 fitness_by_regime = {}
                 unique_regimes = {w["regime"] for w in window_metrics}
                 for regime in unique_regimes:
@@ -547,11 +647,18 @@ class AgentBacktestService:
                     regime_trades = sum(w["trades"] for w in regime_windows)
                     if regime_trades >= 5:  # Minimum for statistical significance
                         regime_total = sum(w["trades"] for w in regime_windows)
+                        # Compute averages for ratio metrics
+                        sharpe_wins = [w for w in regime_windows if w.get("sharpe") is not None]
+                        sortino_wins = [w for w in regime_windows if w.get("sortino") is not None]
+                        calmar_wins = [w for w in regime_windows if w.get("calmar") is not None]
                         fitness_by_regime[regime] = {
                             "fitness": sum(w["fitness"] * w["trades"] for w in regime_windows) / regime_total,
                             "trades": regime_trades,
                             "win_rate": sum((w["win_rate"] or 0) * w["trades"] for w in regime_windows) / regime_total,
-                            "sharpe": sum(w["sharpe"] or 0 for w in regime_windows) / len(regime_windows),
+                            "sharpe": sum(w["sharpe"] for w in sharpe_wins) / len(sharpe_wins) if sharpe_wins else None,
+                            "sortino": sum(w["sortino"] for w in sortino_wins) / len(sortino_wins) if sortino_wins else None,
+                            "calmar": sum(w["calmar"] for w in calmar_wins) / len(calmar_wins) if calmar_wins else None,
+                            "max_drawdown": max((w.get("max_drawdown") or 0) for w in regime_windows),
                             "roi": sum(w["roi"] * w["trades"] for w in regime_windows) / regime_total,
                         }
 
@@ -598,6 +705,7 @@ class AgentBacktestService:
                 agent.annualized_roi_pct = metrics.get("annualized_roi_pct", 0.0)
                 agent.win_rate = metrics.get("win_rate")
                 agent.total_trades = metrics.get("total_trades", 0)
+                agent.winning_trades = metrics.get("winning_trades", 0)
                 agent.total_pnl = metrics.get("total_pnl", 0.0)
                 agent.fitness_by_regime = fitness_by_regime  # Store per-regime breakdown
                 agent.fitness_matrix = fitness_matrix  # Store 2D matrix for heatmap
@@ -609,23 +717,21 @@ class AgentBacktestService:
                 results[agent.agent_id] = metrics
 
             except Exception as e:
-                import traceback
+                # Rollback to savepoint so session stays usable for next agent
+                try:
+                    await session.execute(text("ROLLBACK TO SAVEPOINT agent_backtest"))
+                except Exception:
+                    pass
 
                 print(f"[Backtest] ERROR for agent {agent.agent_id}: {type(e).__name__}: {e}")
-                print(
-                    f"[Backtest] Agent details: generation={agent.generation}, "
-                    f"patterns={len(agent_patterns) if 'agent_patterns' in dir() else 'N/A'}, "
-                    f"traits_count={len(traits_dict) if 'traits_dict' in dir() else 'N/A'}"
-                )
-                traceback.print_exc()
                 results[agent.agent_id] = {"error": str(e), "error_type": type(e).__name__}
                 continue
 
         await session.commit()
         return results
 
-    def _calculate_metrics(self, trades: list) -> dict:
-        """Calculate performance metrics from trades."""
+    def _calculate_metrics(self, trades: list, benchmark_pct: float = 0.0) -> dict:
+        """Calculate performance metrics from trades, relative to benchmark."""
         if not trades:
             return {
                 "total_trades": 0,
@@ -655,44 +761,23 @@ class AgentBacktestService:
         total_pnl = sum(t.pnl_pct for t in finite_trades)
         avg_pnl = total_pnl / len(finite_trades) if finite_trades else 0
 
-        # Calculate returns for Sharpe/Sortino
+        # Calculate returns for Sharpe/Sortino using Metrics engine (QuantStats-backed)
+        from Fast_Swarm.Metrics.metrics_engine import (
+            calculate_calmar,
+            calculate_max_drawdown,
+            calculate_sharpe,
+            calculate_sortino,
+        )
+
         returns = [t.pnl_pct for t in finite_trades]
+        # Metrics engine expects decimal returns (0.025 = 2.5%), not percentages
+        returns_decimal = [r / 100.0 for r in returns]
 
-        # Sharpe ratio (simplified)
-        import statistics
-
-        if len(returns) > 1:
-            mean_return = statistics.mean(returns)
-            std_return = statistics.stdev(returns)
-            sharpe_raw = (mean_return / std_return) if std_return > 0 else 0
-            # Cap at ±6 to filter calculation anomalies while allowing exceptional strategies
-            sharpe = max(-6.0, min(6.0, sharpe_raw))
-        else:
-            sharpe = None
-
-        # Sortino ratio (downside deviation)
-        downside_returns = [r for r in returns if r < 0]
-        if len(downside_returns) > 1:
-            downside_std = statistics.stdev(downside_returns)
-            sortino = (avg_pnl / downside_std) if downside_std > 0 else 0
-        else:
-            sortino = None
-
-        # Max drawdown (simplified - running equity curve)
-        equity = 100.0
-        peak = equity
-        max_dd = 0.0
-        for trade in finite_trades:
-            equity *= 1 + trade.pnl_pct / 100
-            if equity > peak:
-                peak = equity
-            dd = ((peak - equity) / peak) * 100
-            if dd > max_dd:
-                max_dd = dd
-
-        # Calmar ratio
-        annualized_roi = total_pnl  # Simplified
-        calmar = (annualized_roi / max_dd) if max_dd > 0 else 0
+        sharpe = calculate_sharpe(returns_decimal) if len(returns) > 1 else None
+        sortino = calculate_sortino(returns_decimal) if len(returns) > 1 else None
+        max_dd = calculate_max_drawdown(returns_decimal) * 100  # Back to percentage for storage
+        calmar = calculate_calmar(returns_decimal)
+        annualized_roi = total_pnl  # Used in fallback fitness and stats output
 
         # Fitness score using the proper 100-point model from fitness_service.py
         # Includes: EV gate, EV multiplier, Sortino, Drawdown, Alpha, etc.
@@ -711,7 +796,7 @@ class AgentBacktestService:
             ]
 
             if trade_data_list:
-                fitness_result = calculate_fitness(trade_data_list)
+                fitness_result = calculate_fitness(trade_data_list, benchmark_pct=benchmark_pct)
                 fitness = fitness_result.fitness_score
             else:
                 fitness = 0.0
@@ -906,11 +991,35 @@ class AgentBacktestService:
             window_trades = engine.run(agent=agent_record, dataset=dataset)
             all_trades.extend(window_trades)
 
-            # Calculate metrics for this window
-            raw_regime = window.get("regime", f"random_{window_tf}")
-            regime = "random" if raw_regime.startswith("random_") else raw_regime
+            # Calculate benchmark (buy-and-hold return) for this window
+            benchmark_pct = 0.0
+            try:
+                cache_key = f"{window['asset']}_{window_tf}"
+                if preloaded_candles and cache_key in preloaded_candles:
+                    wdf = preloaded_candles[cache_key]
+                    wdf_window = wdf[(wdf["timestamp"] >= window["start_ts"]) & (wdf["timestamp"] <= window["end_ts"])]
+                    if len(wdf_window) >= 2:
+                        first_close = float(wdf_window.iloc[0]["close"])
+                        last_close = float(wdf_window.iloc[-1]["close"])
+                        if first_close > 0:
+                            benchmark_pct = ((last_close - first_close) / first_close) * 100
+            except Exception:
+                pass
 
-            w_metrics = self._calculate_metrics(window_trades)
+            # Classify window regime from benchmark return
+            # This gives evolution real regime signal instead of "random" everywhere
+            if benchmark_pct > 15:
+                regime = "bull"
+            elif benchmark_pct > 3:
+                regime = "mild_bull"
+            elif benchmark_pct > -3:
+                regime = "sideways"
+            elif benchmark_pct > -15:
+                regime = "mild_bear"
+            else:
+                regime = "bear"
+
+            w_metrics = self._calculate_metrics(window_trades, benchmark_pct=benchmark_pct)
             window_metrics.append(
                 {
                     "regime": regime,
@@ -929,6 +1038,7 @@ class AgentBacktestService:
         # Aggregate metrics
         total_trades = sum(w["trades"] for w in window_metrics)
         total_pnl = sum(w["pnl"] for w in window_metrics)
+        total_winning_trades = sum(1 for t in all_trades if t.pnl_pct > 0)
 
         valid_windows = [w for w in window_metrics if w["trades"] > 0]
         if valid_windows:
@@ -950,6 +1060,7 @@ class AgentBacktestService:
         agent.sortino_ratio = float(avg_sortino) if avg_sortino else None
         agent.win_rate = float(avg_win_rate) if avg_win_rate else None
         agent.total_trades = int(agent.total_trades or 0) + int(total_trades)
+        agent.winning_trades = int(agent.winning_trades or 0) + int(total_winning_trades)
         agent.total_pnl = Decimal(str(float(agent.total_pnl or 0) + float(total_pnl)))
         agent.backtest_count = int(agent.backtest_count or 0) + 1
         agent.last_backtest_at = datetime.utcnow()

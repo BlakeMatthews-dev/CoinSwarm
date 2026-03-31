@@ -36,8 +36,8 @@ class DataCollectorService:
         self._write_queue_trades: list[Trade] = []
         self._write_queue_ticks: list[ExchangeTick] = []
         self._write_queue_orderbooks: list[OrderBookSnapshot] = []
-        self._batch_size = 50
-        self._tick_batch_size = 100  # Higher batch for high-frequency tick data
+        self._batch_size = 100  # Larger batches = fewer DB flushes
+        self._tick_batch_size = 500  # Much larger to reduce connection contention
 
         # Track current minute candles being built from ticks
         # Key: "(exchange, symbol)" -> {"open": float, "high": float, "low": float, "close": float, "volume": float, "minute_ts": int}

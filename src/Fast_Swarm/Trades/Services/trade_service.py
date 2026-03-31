@@ -1,4 +1,5 @@
 import traceback
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError
@@ -273,20 +274,20 @@ async def persist_backtest_trades(
                     # Timestamps
                     entry_timestamp=record.entry_timestamp,
                     exit_timestamp=record.exit_timestamp,
-                    # Prices
-                    entry_price=record.entry_price,
-                    exit_price=record.exit_price,
+                    # Prices — explicit Decimal conversion for NUMERIC(18,8) columns
+                    entry_price=Decimal(str(record.entry_price)) if record.entry_price is not None else None,
+                    exit_price=Decimal(str(record.exit_price)) if record.exit_price is not None else None,
                     # Position sizing - convert percent to USD estimate
-                    position_size_usd=record.position_size_pct * 100 if record.position_size_pct else 0,
+                    position_size_usd=Decimal(str(record.position_size_pct * 100)) if record.position_size_pct else Decimal("0"),
                     # PnL - TradeRecord has net pnl_pct (costs already applied)
                     gross_pnl_pct=None,  # Not tracked separately in TradeRecord
-                    net_pnl_pct=record.pnl_pct,
+                    net_pnl_pct=Decimal(str(record.pnl_pct)) if record.pnl_pct is not None else None,
                     is_winner=(record.pnl_pct > 0) if record.pnl_pct is not None else None,
                     # MFE/MAE
                     mfe_pct=record.mfe_pct,
                     mae_pct=record.mae_pct,
-                    mfe_price=getattr(record, "mfe_price", None),
-                    mae_price=getattr(record, "mae_price", None),
+                    mfe_price=Decimal(str(v)) if (v := getattr(record, "mfe_price", None)) is not None else None,
+                    mae_price=Decimal(str(v)) if (v := getattr(record, "mae_price", None)) is not None else None,
                     # Decision zone tracking
                     entry_confidence=getattr(record, "entry_confidence", None),
                     decision_zone=getattr(record, "decision_zone", None),
