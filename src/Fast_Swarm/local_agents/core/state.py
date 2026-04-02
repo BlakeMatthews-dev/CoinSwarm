@@ -13,7 +13,7 @@ This module provides the Python interface to PostgreSQL.
 import json
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC
 from decimal import Decimal
 from typing import Any
@@ -60,10 +60,10 @@ class AgentRecord:
     generation: int = 1
     parent_a_id: str | None = None
     parent_b_id: str | None = None
-    traits: dict = None
-    pattern_ids: list = None
-    pattern_copies: list = None  # FULL pattern data (entry_conditions, exit_conditions, etc.)
-    pattern_weights: dict = None
+    traits: dict = field(default_factory=dict)
+    pattern_ids: list = field(default_factory=list)
+    pattern_copies: list = field(default_factory=list)
+    pattern_weights: dict = field(default_factory=dict)
     trading_philosophy: str = ""
     status: str = "active"
     fitness_score: float = 0.0

@@ -279,6 +279,8 @@ class BacktestConfig:
         position_size = calculate_position_size(traits.risk_tolerance)
         stop_loss = calculate_stop_loss_distance(traits.stop_loss_tightness)
         take_profit = calculate_take_profit_distance(traits.profit_target_greed)
+        if take_profit <= stop_loss:
+            take_profit = stop_loss + 0.01
 
         # Convert hold duration (ms) to candles (assume 1h)
         hold_ms = calculate_max_hold_duration_ms(traits.hold_duration_bias)

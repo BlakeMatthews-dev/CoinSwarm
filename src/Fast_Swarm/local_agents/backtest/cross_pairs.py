@@ -74,6 +74,11 @@ def synthesize_cross_pair_candle(
 
     Use synthetic data ONLY for historical backfill where real data unavailable.
     """
+    if not quote_candle.get("open") or not quote_candle.get("close"):
+        return None
+    if quote_candle["open"] <= 0 or quote_candle["close"] <= 0:
+        return None
+
     # Calculate OHLC by dividing base by quote
     synth_open = base_candle["open"] / quote_candle["open"]
     synth_close = base_candle["close"] / quote_candle["close"]
@@ -134,7 +139,14 @@ def synthesize_cross_pairs_df(
     sol = sol.loc[common_idx]
 
     # Guard against zero/negative lows that cause division errors
-    valid = (btc["low"] > 0) & (btc["high"] > 0) & (eth["low"] > 0) & (eth["high"] > 0) & (sol["low"] > 0) & (sol["high"] > 0)
+    valid = (
+        (btc["low"] > 0)
+        & (btc["high"] > 0)
+        & (eth["low"] > 0)
+        & (eth["high"] > 0)
+        & (sol["low"] > 0)
+        & (sol["high"] > 0)
+    )
     if not valid.all():
         btc, eth, sol = btc[valid], eth[valid], sol[valid]
         common_idx = common_idx[valid]
