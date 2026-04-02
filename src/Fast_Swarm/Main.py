@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -564,21 +564,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include Routers
-app.include_router(agents_router.router)
-app.include_router(evolution_router.router)
-app.include_router(actions_router.router)
-app.include_router(patterns_router.router)
-app.include_router(trades_router.router)
-app.include_router(trading_router.router)
-app.include_router(evolution_monitor_router.router)
-app.include_router(governance_router.router)
-app.include_router(market_data_router.router)
-app.include_router(exchanges_router.router)
-app.include_router(sentiment_router.router)
-app.include_router(system_router.router)
-app.include_router(taskmaster_router.router)
-app.include_router(test_runner_router.router)
+# Include Routers (all require API key authentication)
+from Fast_Swarm.Dependencies.auth import verify_api_key
+
+for _router in [
+    agents_router.router,
+    evolution_router.router,
+    actions_router.router,
+    patterns_router.router,
+    trades_router.router,
+    trading_router.router,
+    evolution_monitor_router.router,
+    governance_router.router,
+    market_data_router.router,
+    exchanges_router.router,
+    sentiment_router.router,
+    system_router.router,
+    taskmaster_router.router,
+    test_runner_router.router,
+]:
+    app.include_router(_router, dependencies=[Depends(verify_api_key)])
 
 # Mount static files for dashboard
 DASHBOARD_DIR = Path(__file__).parent / "Dashboard"
