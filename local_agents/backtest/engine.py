@@ -275,14 +275,19 @@ class BacktestConfig:
             calculate_take_profit_distance,
         )
 
-        # Convert trait values to trading parameters
         position_size = calculate_position_size(traits.risk_tolerance)
         stop_loss = calculate_stop_loss_distance(traits.stop_loss_tightness)
         take_profit = calculate_take_profit_distance(traits.profit_target_greed)
 
-        # Convert hold duration (ms) to candles (assume 1h)
         hold_ms = calculate_max_hold_duration_ms(traits.hold_duration_bias)
-        max_hold_candles = max(1, int(hold_ms / 3_600_000))  # 1h = 3.6M ms
+        max_hold_candles = max(1, int(hold_ms / 3_600_000))
+
+        exit_strategy = ExitStrategy.FIXED
+        if hasattr(traits, "exit_strategy") and traits.exit_strategy:
+            try:
+                exit_strategy = ExitStrategy(traits.exit_strategy)
+            except ValueError:
+                pass
 
         return cls(
             max_position_pct=position_size,
@@ -290,6 +295,7 @@ class BacktestConfig:
             default_take_profit_pct=take_profit,
             max_hold_candles=max_hold_candles,
             min_confidence=traits.min_threshold,
+            exit_strategy=exit_strategy,
         )
 
 

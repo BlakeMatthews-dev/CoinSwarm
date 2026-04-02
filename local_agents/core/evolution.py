@@ -438,10 +438,12 @@ def run_evolution_cycle(
         # Update backtest count
         db.update_agent_fitness(agent.agent_id, agent.fitness_score or 0, (agent.backtest_count or 0) + len(datasets))
 
-    # Phase 2: EVALUATE
+        agent._all_trades = all_trades
+
+    # Phase 2: EVALUATE (uses in-memory trades instead of DB round-trip)
     for agent in population:
-        trades = db.get_agent_trades(agent.agent_id)
-        fitness = evaluate_agent_fitness(agent, trades)
+        agent_trades = getattr(agent, "_all_trades", all_trades)
+        fitness = evaluate_agent_fitness(agent, agent_trades)
         db.update_agent_fitness(agent.agent_id, fitness)
         agent.fitness_score = fitness
 

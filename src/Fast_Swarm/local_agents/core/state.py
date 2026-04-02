@@ -344,13 +344,22 @@ class AgentDatabase:
     def update_agent_fitness(self, agent_id: str, fitness: float, backtest_count: int = None):
         """Update agent fitness score."""
         with get_sync_session() as session:
-            session.execute(
-                text("""
-                UPDATE agents SET fitness_score = :fitness, updated_at = NOW()
-                WHERE agent_id = :agent_id
-            """),
-                {"fitness": fitness, "agent_id": agent_id},
-            )
+            if backtest_count is not None:
+                session.execute(
+                    text("""
+                    UPDATE agents SET fitness_score = :fitness, backtest_count = :backtest_count, updated_at = NOW()
+                    WHERE agent_id = :agent_id
+                """),
+                    {"fitness": fitness, "backtest_count": backtest_count, "agent_id": agent_id},
+                )
+            else:
+                session.execute(
+                    text("""
+                    UPDATE agents SET fitness_score = :fitness, updated_at = NOW()
+                    WHERE agent_id = :agent_id
+                """),
+                    {"fitness": fitness, "agent_id": agent_id},
+                )
 
     def update_agent_status(self, agent_id: str, status: str):
         """Update agent status (active, retired, dead)."""
@@ -358,10 +367,10 @@ class AgentDatabase:
         with get_sync_session() as session:
             session.execute(
                 text("""
-                UPDATE agents SET is_active = :is_active, updated_at = NOW()
+                UPDATE agents SET status = :status, is_active = :is_active, updated_at = NOW()
                 WHERE agent_id = :agent_id
             """),
-                {"is_active": is_active, "agent_id": agent_id},
+                {"status": status, "is_active": is_active, "agent_id": agent_id},
             )
 
     # =========================================================================
@@ -582,13 +591,12 @@ class AgentDatabase:
         with get_sync_session() as session:
             result = session.execute(
                 text("""
-                SELECT trade_id, agent_id, pattern_id, asset, direction,
-                       entry_price, exit_price, entry_timestamp, exit_timestamp,
-                       pnl_pct, mfe_pct, mae_pct, position_size_pct,
-                       entry_confidence, decision_zone, ai_consulted, ai_decision, created_at
+                SELECT time, agent_id, pattern_id, symbol, side,
+                       entry_price, exit_price, size, pnl, pnl_pct,
+                       fees, duration_seconds, exit_reason, metadata
                 FROM agent_trades
                 WHERE agent_id = :agent_id
-                ORDER BY created_at DESC
+                ORDER BY time DESC
                 LIMIT :limit
             """),
                 {"agent_id": agent_id, "limit": limit},
@@ -602,13 +610,12 @@ class AgentDatabase:
         with get_sync_session() as session:
             result = session.execute(
                 text("""
-                SELECT trade_id, agent_id, pattern_id, asset, direction,
-                       entry_price, exit_price, entry_timestamp, exit_timestamp,
-                       pnl_pct, mfe_pct, mae_pct, position_size_pct,
-                       entry_confidence, decision_zone, ai_consulted, ai_decision, created_at
+                SELECT time, agent_id, pattern_id, symbol, side,
+                       entry_price, exit_price, size, pnl, pnl_pct,
+                       fees, duration_seconds, exit_reason, metadata
                 FROM agent_trades
                 WHERE pattern_id = :pattern_id
-                ORDER BY created_at DESC
+                ORDER BY time DESC
                 LIMIT :limit
             """),
                 {"pattern_id": pattern_id, "limit": limit},
@@ -619,25 +626,30 @@ class AgentDatabase:
 
     def _row_to_trade_pg(self, row: Any) -> TradeRecord:
         """Convert PostgreSQL row to TradeRecord."""
+        metadata = row[13] if isinstance(row[13], dict) else json.loads(row[13]) if row[13] else {}
+        entry_ts = int(row[0].timestamp() * 1000) if row[0] else 0
+        duration_s = row[11] or 0
+        exit_ts = entry_ts + int(duration_s * 1000) if entry_ts else 0
+
         return TradeRecord(
-            trade_id=row[0],
+            trade_id=metadata.get("trade_id", ""),
             agent_id=row[1],
             pattern_id=row[2],
             asset=row[3],
             direction=row[4],
-            entry_price=row[5],
-            exit_price=row[6],
-            entry_timestamp=row[7],
-            exit_timestamp=row[8],
-            pnl_pct=row[9],
-            mfe_pct=row[10],
-            mae_pct=row[11],
-            position_size_pct=row[12],
-            entry_confidence=row[13],
-            decision_zone=row[14],
-            ai_consulted=bool(row[15]),
-            ai_decision=row[16],
-            created_at=int(row[17].timestamp() * 1000) if row[17] else 0,
+            entry_price=float(row[5]) if row[5] else 0.0,
+            exit_price=float(row[6]) if row[6] else 0.0,
+            entry_timestamp=entry_ts,
+            exit_timestamp=exit_ts,
+            pnl_pct=float(row[9]) if row[9] else 0.0,
+            mfe_pct=float(metadata.get("mfe_pct", 0.0)),
+            mae_pct=float(metadata.get("mae_pct", 0.0)),
+            position_size_pct=float(metadata.get("position_size_pct", 1.0)),
+            entry_confidence=float(metadata.get("entry_confidence", 0.5)),
+            decision_zone=metadata.get("decision_zone", "execute"),
+            ai_consulted=bool(metadata.get("ai_consulted", False)),
+            ai_decision=metadata.get("ai_decision"),
+            created_at=entry_ts,
         )
 
     # =========================================================================

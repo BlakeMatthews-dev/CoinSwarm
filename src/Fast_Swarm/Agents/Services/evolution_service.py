@@ -566,10 +566,7 @@ class AgentEvolutionService:
 
         # Build assigned_patterns from merged pool, filtered to selected IDs
         selected_ids = set(agent_record.pattern_ids or [])
-        merged_patterns = [
-            p for p in available_patterns
-            if p.get("pattern_id") in selected_ids
-        ]
+        merged_patterns = [p for p in available_patterns if p.get("pattern_id") in selected_ids]
         # Fallback: if no IDs matched, use all available patterns from parents
         if not merged_patterns:
             merged_patterns = available_patterns
@@ -605,8 +602,13 @@ class AgentEvolutionService:
         """Check if two agents share the same lineage."""
         return (
             agent_a.agent_id == agent_b.parent_a_id
+            or agent_a.agent_id == agent_b.parent_b_id
             or agent_b.agent_id == agent_a.parent_a_id
+            or agent_b.agent_id == agent_a.parent_b_id
             or (agent_a.parent_a_id is not None and agent_a.parent_a_id == agent_b.parent_a_id)
+            or (agent_a.parent_a_id is not None and agent_a.parent_a_id == agent_b.parent_b_id)
+            or (agent_a.parent_b_id is not None and agent_a.parent_b_id == agent_b.parent_a_id)
+            or (agent_a.parent_b_id is not None and agent_a.parent_b_id == agent_b.parent_b_id)
         )
 
     async def evolve_generation(

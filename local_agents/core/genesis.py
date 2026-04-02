@@ -53,10 +53,12 @@ def generate_exit_conditions(entry_conditions: list, traits: "AgentTraits" = Non
     Returns:
         List of exit condition dicts with strategy AND indicator conditions
     """
-    import random
+    import random as _random
 
     if seed:
-        random.seed(seed)
+        _rng = _random.Random(seed)
+    else:
+        _rng = _random.Random()
 
     # === Step 1: Choose EXIT STRATEGY based on traits ===
     # Map trait profiles to appropriate exit strategies
@@ -103,7 +105,7 @@ def generate_exit_conditions(entry_conditions: list, traits: "AgentTraits" = Non
     if not chosen_strategy:
         # Random selection weighted toward better strategies
         weights = [0.25, 0.25, 0.15, 0.15, 0.20]  # dynamic, atr, scaled, breakeven, trailing
-        chosen_strategy = random.choices(EXIT_STRATEGIES, weights=weights, k=1)[0]
+        chosen_strategy = _rng.choices(EXIT_STRATEGIES, weights=weights, k=1)[0]
 
     # === Step 2: Generate indicator-based exit conditions ===
     indicator_exits = []
@@ -549,10 +551,11 @@ def select_patterns_llm(
     print(f"[Genesis:LLM] Step 2: Top 40% by fitness = {len(top_40_pct_fitness)} patterns")
 
     # Step 3: Shuffle for diversity
-    import random
+    import random as _random_mod
 
     shuffled = top_40_pct_fitness.copy()
-    random.shuffle(shuffled)
+    _local_rng = _random_mod.Random()
+    _local_rng.shuffle(shuffled)
 
     # Step 4: Take 20 for LLM
     top_patterns = shuffled[:20]

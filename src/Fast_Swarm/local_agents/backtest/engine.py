@@ -284,12 +284,20 @@ class BacktestConfig:
         hold_ms = calculate_max_hold_duration_ms(traits.hold_duration_bias)
         max_hold_candles = max(1, int(hold_ms / 3_600_000))  # 1h = 3.6M ms
 
+        exit_strategy = ExitStrategy.FIXED
+        if hasattr(traits, "exit_strategy") and traits.exit_strategy:
+            try:
+                exit_strategy = ExitStrategy(traits.exit_strategy)
+            except ValueError:
+                pass
+
         return cls(
             max_position_pct=position_size,
             default_stop_loss_pct=stop_loss,
             default_take_profit_pct=take_profit,
             max_hold_candles=max_hold_candles,
             min_confidence=traits.min_threshold,
+            exit_strategy=exit_strategy,
         )
 
 
@@ -672,7 +680,10 @@ class LocalBacktestEngine:
                 val = arr[i]
                 # numpy handles NaN check more efficiently
                 if val == val:  # Fast NaN check: NaN != NaN
-                    indicators[col] = float(val)
+                    try:
+                        indicators[col] = float(val)
+                    except (TypeError, ValueError):
+                        pass  # Skip non-numeric values (str/Decimal edge cases)
 
             # If we have an open trade, check for exit
             if open_trade:

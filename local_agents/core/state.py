@@ -342,13 +342,22 @@ class AgentDatabase:
     def update_agent_fitness(self, agent_id: str, fitness: float, backtest_count: int = None):
         """Update agent fitness score."""
         with get_sync_session() as session:
-            session.execute(
-                text("""
-                UPDATE agents SET fitness_score = :fitness, updated_at = NOW()
-                WHERE agent_id = :agent_id
-            """),
-                {"fitness": fitness, "agent_id": agent_id},
-            )
+            if backtest_count is not None:
+                session.execute(
+                    text("""
+                    UPDATE agents SET fitness_score = :fitness, backtest_count = :backtest_count, updated_at = NOW()
+                    WHERE agent_id = :agent_id
+                """),
+                    {"fitness": fitness, "backtest_count": backtest_count, "agent_id": agent_id},
+                )
+            else:
+                session.execute(
+                    text("""
+                    UPDATE agents SET fitness_score = :fitness, updated_at = NOW()
+                    WHERE agent_id = :agent_id
+                """),
+                    {"fitness": fitness, "agent_id": agent_id},
+                )
 
     def update_agent_status(self, agent_id: str, status: str):
         """Update agent status (active, retired, dead)."""
@@ -356,10 +365,10 @@ class AgentDatabase:
         with get_sync_session() as session:
             session.execute(
                 text("""
-                UPDATE agents SET is_active = :is_active, updated_at = NOW()
+                UPDATE agents SET status = :status, is_active = :is_active, updated_at = NOW()
                 WHERE agent_id = :agent_id
             """),
-                {"is_active": is_active, "agent_id": agent_id},
+                {"status": status, "is_active": is_active, "agent_id": agent_id},
             )
 
     # =========================================================================
@@ -580,13 +589,12 @@ class AgentDatabase:
         with get_sync_session() as session:
             result = session.execute(
                 text("""
-                SELECT trade_id, agent_id, pattern_id, asset, direction,
-                       entry_price, exit_price, entry_timestamp, exit_timestamp,
-                       pnl_pct, mfe_pct, mae_pct, position_size_pct,
-                       entry_confidence, decision_zone, ai_consulted, ai_decision, created_at
+                SELECT time, agent_id, pattern_id, symbol, side,
+                       entry_price, exit_price, size, pnl, pnl_pct,
+                       fees, duration_seconds, exit_reason, metadata
                 FROM agent_trades
                 WHERE agent_id = :agent_id
-                ORDER BY created_at DESC
+                ORDER BY time DESC
                 LIMIT :limit
             """),
                 {"agent_id": agent_id, "limit": limit},
