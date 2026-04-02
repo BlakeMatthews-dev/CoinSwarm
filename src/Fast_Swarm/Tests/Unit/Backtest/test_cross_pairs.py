@@ -14,7 +14,7 @@ All tests are synchronous and use pure pandas DataFrames — no mocks or DB need
 import pandas as pd
 import pytest
 
-from local_agents.backtest.cross_pairs import (
+from Fast_Swarm.local_agents.backtest.cross_pairs import (
     DataSource,
     TrioDataBundle,
     merge_real_and_synthetic,
@@ -109,6 +109,7 @@ class TestZeroGuard:
 
     def _trio_dfs(self, btc_lows, eth_lows, sol_lows):
         """Build three USD DataFrames with configurable lows (highs = low + 100)."""
+
         def _df(lows):
             return _make_usd_df(
                 timestamps=self._TS,
@@ -173,9 +174,9 @@ class TestBatchSynthesize:
     def test_all_six_trio_pairs_generated(self):
         """Should produce exactly 3 cross-pair DataFrames: ETH/BTC, SOL/BTC, SOL/ETH."""
         ts = list(range(1000, 6000, 1000))
-        btc = _make_usd_df(ts, [60000]*5, [61000]*5, [59000]*5, [60500]*5, [100]*5)
-        eth = _make_usd_df(ts, [3000]*5, [3100]*5, [2900]*5, [3050]*5, [200]*5)
-        sol = _make_usd_df(ts, [150]*5, [160]*5, [140]*5, [155]*5, [300]*5)
+        btc = _make_usd_df(ts, [60000] * 5, [61000] * 5, [59000] * 5, [60500] * 5, [100] * 5)
+        eth = _make_usd_df(ts, [3000] * 5, [3100] * 5, [2900] * 5, [3050] * 5, [200] * 5)
+        sol = _make_usd_df(ts, [150] * 5, [160] * 5, [140] * 5, [155] * 5, [300] * 5)
 
         result = synthesize_cross_pairs_df(btc, eth, sol)
 
@@ -189,9 +190,9 @@ class TestBatchSynthesize:
 
     def test_misaligned_timestamps_common_index(self):
         """DataFrames with different timestamps should align on the common intersection."""
-        btc = _make_usd_df([1000, 2000, 3000], [60000]*3, [61000]*3, [59000]*3, [60500]*3)
-        eth = _make_usd_df([2000, 3000, 4000], [3000]*3, [3100]*3, [2900]*3, [3050]*3)
-        sol = _make_usd_df([1000, 2000, 3000, 4000], [150]*4, [160]*4, [140]*4, [155]*4)
+        btc = _make_usd_df([1000, 2000, 3000], [60000] * 3, [61000] * 3, [59000] * 3, [60500] * 3)
+        eth = _make_usd_df([2000, 3000, 4000], [3000] * 3, [3100] * 3, [2900] * 3, [3050] * 3)
+        sol = _make_usd_df([1000, 2000, 3000, 4000], [150] * 4, [160] * 4, [140] * 4, [155] * 4)
 
         result = synthesize_cross_pairs_df(btc, eth, sol)
 
@@ -222,9 +223,15 @@ def _sample_candle(pair: str, open_: float, close_: float) -> dict:
 class TestTrioDataBundle:
     """Tests for TrioDataBundle pair lookup, relative strength, and rotation."""
 
-    def _make_bundle(self, eth_btc_open=0.05, eth_btc_close=0.048,
-                     sol_btc_open=0.0025, sol_btc_close=0.0024,
-                     sol_eth_open=0.05, sol_eth_close=0.049):
+    def _make_bundle(
+        self,
+        eth_btc_open=0.05,
+        eth_btc_close=0.048,
+        sol_btc_open=0.0025,
+        sol_btc_close=0.0024,
+        sol_eth_open=0.05,
+        sol_eth_close=0.049,
+    ):
         return TrioDataBundle(
             timestamp=1000,
             btc_usd=_sample_candle("BTC-USD", 60000, 60500),
@@ -278,9 +285,12 @@ class TestTrioDataBundle:
         """When price changes are small, no rotation should be suggested."""
         # All cross pairs barely move (< 2% threshold)
         bundle = self._make_bundle(
-            eth_btc_open=0.05, eth_btc_close=0.0498,
-            sol_btc_open=0.0025, sol_btc_close=0.02498,
-            sol_eth_open=0.05, sol_eth_close=0.0499,
+            eth_btc_open=0.05,
+            eth_btc_close=0.0498,
+            sol_btc_open=0.0025,
+            sol_btc_close=0.02498,
+            sol_eth_open=0.05,
+            sol_eth_close=0.0499,
         )
         suggestion = bundle.suggest_rotation("BTC")
         assert suggestion is None

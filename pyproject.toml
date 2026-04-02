@@ -88,7 +88,7 @@ exclude = [
     "__pycache__",
     "tmpclaude-*",
     ".hypothesis",
-    "local_agents",  # Legacy code, exclude initially
+    "local_agents",  # Removed in PR #72
 ]
 
 # Report settings (for basic mode)
