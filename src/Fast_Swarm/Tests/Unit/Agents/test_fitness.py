@@ -2,7 +2,7 @@
 Agent Fitness Tests - CONTRACT-BASED (TDD/EDD)
 
 Source of truth: Master_plan.md Section 1.3 (100-Point Fitness Model)
-Fitness = (Signed + Unsigned Components) × EV_Multiplier, bounded [0, 100]
+Fitness = (Signed + Unsigned Components) x EV_Multiplier, bounded [0, 100]
 """
 
 import math
@@ -33,7 +33,7 @@ from Fast_Swarm.Agents.Services.fitness_service import (
 # ============================================================================
 
 
-def make_trade(pnl: float, pnl_pct: float, is_win: bool = None) -> TradeData:
+def make_trade(pnl: float, pnl_pct: float, is_win: bool | None = None) -> TradeData:
     """Create a TradeData instance."""
     if is_win is None:
         is_win = pnl > 0
@@ -107,7 +107,8 @@ class TestEVGate:
 
     def test_ev_gate_allows_positive_expectancy(self):
         """CONTRACT: EV > 0% → fitness calculation proceeds."""
-        trades = make_trades([5, 3, 2, 1])
+        # MINIMUM_TRADE_COUNT = 10; supply enough trades to clear the gate
+        trades = make_trades([5, 3, 2, 1, 4, 2, 6, 3, 1, 5])
         result = calculate_fitness(trades)
 
         assert result.fitness_score > 0.0
@@ -314,16 +315,16 @@ class TestUnsignedComponents:
 
 
 class TestFitnessFormula:
-    """CONTRACT: Final fitness = min(100, max(0, (signed + unsigned) × EV))."""
+    """CONTRACT: Final fitness = min(100, max(0, (signed + unsigned) x EV))."""
 
     def test_fitness_formula_complete(self):
         """CONTRACT: fitness = (alpha + calibration + win_rate + sortino +
-        drawdown + exit_eff + loss_size + ai_acc) × ev_multiplier."""
-        trades = make_trades([5, 4, 3, 2, 1])  # Positive EV
+        drawdown + exit_eff + loss_size + ai_acc) x ev_multiplier."""
+        trades = make_trades([50, 40, 30, 20, 10, 50, 40, 30, 20, 10])  # EV=30, ≥10 trades
         result = calculate_fitness(
             trades,
-            benchmark_pct=50,  # +17.5 alpha
-            calibration_score=0.75,  # +5 calibration
+            benchmark_pct=10,  # alpha = 30 - 10 = +20
+            calibration_score=0.75,
         )
 
         # Verify it's a valid fitness result
@@ -334,16 +335,17 @@ class TestFitnessFormula:
 
     def test_fitness_with_all_components_at_max(self):
         """CONTRACT: All components at max → fitness = 100."""
-        # Create trades with 100% win rate and high EV
-        trades = [make_trade(100, 15, True) for _ in range(20)]
+        # Create trades with 100% win rate and EV well above benchmark
+        # EV gate is on alpha (EV - benchmark_pct), so EV must exceed benchmark
+        trades = [make_trade(100, 200, True) for _ in range(20)]
 
         result = calculate_fitness(
             trades,
-            benchmark_pct=100,  # +35 alpha
-            calibration_score=1.0,  # +10 calibration
-            exit_efficiency=0.9,  # +10 exit eff
-            loss_sizing=3.0,  # +5 loss sizing
-            ai_accuracy=0.9,  # +5 ai accuracy
+            benchmark_pct=100,  # alpha = 200 - 100 = +100
+            calibration_score=1.0,
+            exit_efficiency=0.9,
+            loss_sizing=3.0,
+            ai_accuracy=0.9,
         )
 
         # Should hit 100 cap
@@ -367,8 +369,9 @@ class TestFitnessFormula:
 
     def test_fitness_clamps_to_100(self):
         """CONTRACT: Even if formula exceeds 100, result is 100."""
-        # High EV and all max components
-        trades = [make_trade(500, 50, True) for _ in range(10)]
+        # High EV well above benchmark and all max components
+        # MINIMUM_TRADE_COUNT = 10; supply enough trades to clear the gate
+        trades = [make_trade(500, 500, True) for _ in range(10)]
 
         result = calculate_fitness(
             trades,

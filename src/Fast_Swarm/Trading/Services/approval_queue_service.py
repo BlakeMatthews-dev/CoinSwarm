@@ -10,14 +10,13 @@ Handles:
 
 import asyncio
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Trading.Models.trading_models import (
     ApprovalStatus,
-    ExecutionResult,
     PendingTrade,
     SignalType,
     TradingConfig,
@@ -101,7 +100,7 @@ class ApprovalQueueService:
 
         # Calculate expiration time
         timeout_minutes = config.approval_timeout_minutes if config else 60
-        expires_at = datetime.now(timezone.utc) + timedelta(minutes=timeout_minutes)
+        expires_at = datetime.now(UTC) + timedelta(minutes=timeout_minutes)
 
         # Create pending trade object
         pending_trade = PendingTrade(
@@ -227,7 +226,7 @@ class ApprovalQueueService:
             limit_price = trade.suggested_price * (1 - buffer_pct / 100)
 
         trade.limit_price = limit_price
-        trade.approval_time = datetime.now(timezone.utc)
+        trade.approval_time = datetime.now(UTC)
 
         # Call execution callback if set
         if self._execute_callback:
@@ -297,8 +296,9 @@ class ApprovalQueueService:
 
         Returns execution result or error if trade not found/expired.
         """
-        await self._cleanup_expired()
-
+        # Look up the trade BEFORE cleanup so callers receive an explicit
+        # "expired" error rather than the misleading "not found" error
+        # that resulted when cleanup ran first and dropped the trade.
         async with self._lock:
             trade = self._find_trade(trade_id)
             if trade is None:
@@ -309,6 +309,8 @@ class ApprovalQueueService:
 
             if trade.is_expired():
                 trade.status = ApprovalStatus.EXPIRED
+                # Drop the expired trade so subsequent lookups don't see it.
+                self._remove_trade(trade_id)
                 return {"error": f"Trade {trade_id} has expired"}
 
             # Mark as approved
@@ -410,7 +412,7 @@ class ApprovalQueueService:
 
     def _remove_trade(self, trade_id: str) -> bool:
         """Remove a trade from all queues. Must hold lock."""
-        for agent_id, trades in self.pending_queues.items():
+        for _agent_id, trades in self.pending_queues.items():
             for i, trade in enumerate(trades):
                 if trade.trade_id == trade_id:
                     trades.pop(i)

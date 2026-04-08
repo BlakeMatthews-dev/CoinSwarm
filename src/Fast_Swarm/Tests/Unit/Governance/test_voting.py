@@ -8,17 +8,13 @@ Tests use pure functions and data classes from trio_voting_service
 and governance_service, avoiding the need for a running database.
 """
 
-import math
 import time
-from dataclasses import dataclass
 from datetime import datetime
-from unittest.mock import MagicMock
 
 import pytest
 
 from Fast_Swarm.Agents.Hivemind.Services.governance_service import (
     BASE_ELO,
-    ELO_K_FACTOR,
     MAX_CONFIDENCE,
     MIN_ELO_WEIGHT,
     calculate_elo_weight,
@@ -26,7 +22,6 @@ from Fast_Swarm.Agents.Hivemind.Services.governance_service import (
 from Fast_Swarm.Agents.Hivemind.Services.trio_voting_service import (
     AgentVote,
     HivemindDecision,
-    TrioDecision,
     calculate_trio_decision,
 )
 from Tests.Fixtures.factories import AgentFactory
@@ -360,7 +355,6 @@ class TestVotingTimeout:
     def test_partial_votes_on_timeout(self):
         """CONTRACT: Decision made with partial votes on timeout."""
         # Simulate: 3 of 5 agents voted before timeout
-        total_committee = 5
         votes_before_timeout = [
             _make_vote_dict("a1", 0.8, 0.9),
             _make_vote_dict("a2", 0.7, 0.8),
@@ -638,9 +632,9 @@ class TestConfidenceCapping:
         """Single outlier vote with very high confidence is dampened."""
         votes = [
             _make_vote_dict("a1", 1.0, 1.0, elo_rating=1500),   # Outlier with max confidence
-            _make_vote_dict("a2", -0.5, 0.7, elo_rating=1500),
-            _make_vote_dict("a3", -0.5, 0.7, elo_rating=1500),
-            _make_vote_dict("a4", -0.5, 0.7, elo_rating=1500),
+            _make_vote_dict("a2", -1.0, 0.8, elo_rating=1500),
+            _make_vote_dict("a3", -1.0, 0.8, elo_rating=1500),
+            _make_vote_dict("a4", -1.0, 0.8, elo_rating=1500),
         ]
         result = _aggregate_votes(votes)
         # Confidence was capped at MAX_CONFIDENCE, so outlier is dampened

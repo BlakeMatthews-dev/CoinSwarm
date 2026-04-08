@@ -13,14 +13,12 @@ import pytest
 
 from Agents.Services.fitness_service import (
     FitnessResult,
-    TradeData,
     calculate_fitness,
     calculate_sortino,
     calculate_sortino_component,
     get_tier,
 )
 from Tests.Fixtures.factories import TradeFactory
-
 
 # =============================================================================
 # TestCalculateFitness - 6 tests
@@ -35,9 +33,11 @@ class TestCalculateFitness:
         # 70% win rate, positive avg PnL, seeded for reproducibility
         trades = TradeFactory.create_batch(50, avg_pnl=3.0, win_rate=0.7, seed=42)
 
+        # EV gate is on alpha (EV - benchmark_pct). avg_pnl=3.0 across 50
+        # trades gives EV ≈ 3.0; benchmark must be below that to clear the gate.
         result = calculate_fitness(
             trades,
-            benchmark_pct=20.0,
+            benchmark_pct=0.0,
             calibration_score=0.7,
             exit_efficiency=0.65,
             loss_sizing=1.5,

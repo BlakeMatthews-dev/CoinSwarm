@@ -5,8 +5,6 @@ Covers execution flow, DB recording, slippage protection, fill tracking,
 partial fills, and error recovery.
 """
 
-from datetime import datetime, timezone
-from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -15,7 +13,6 @@ from Fast_Swarm.Trading.Services.live_execution_service import (
     LiveExecutionService,
     get_live_execution_service,
 )
-
 
 # =============================================================================
 # Fixtures
@@ -110,9 +107,16 @@ class TestInit:
         mock_client.close.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_is_ready(self, service, ready_service):
+    async def test_is_ready(self, ready_service, mock_client):
         """is_ready reflects initialization state."""
-        assert service.is_ready() is False
+        # Create a fresh, uninitialized service inline — using the `service`
+        # fixture alongside `ready_service` returns the SAME instance because
+        # ready_service(service) mutates that shared object, so the assertion
+        # `service.is_ready() is False` would otherwise see the mutation.
+        fresh = LiveExecutionService(
+            api_key="test-key", api_secret="test-secret", use_sandbox=True
+        )
+        assert fresh.is_ready() is False
         assert ready_service.is_ready() is True
 
 

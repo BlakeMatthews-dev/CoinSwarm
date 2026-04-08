@@ -11,7 +11,6 @@ Tests cover:
 import uuid
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +21,6 @@ from utilities.pattern_priority import (
     calculate_single_priority,
     get_prioritized_patterns,
 )
-
 
 # ============================================================================
 # TestCalculateSinglePriority - Pure function tests (synchronous)
@@ -226,12 +224,12 @@ class TestGetPrioritizedPatterns:
                 text("""
                     INSERT INTO patterns (
                         pattern_id, name, entry_conditions, exit_conditions,
-                        origin, fitness_score, total_runs, periods_tested,
-                        priority, is_active, created_at
+                        origin, status, fitness_score, total_runs, periods_tested,
+                        priority, is_active, tier, exit_strategy, created_at, updated_at
                     ) VALUES (
                         :pattern_id, :name, :entry_conditions, :exit_conditions,
-                        :origin, :fitness_score, :total_runs, :periods_tested,
-                        :priority, :is_active, NOW()
+                        :origin, :status, :fitness_score, :total_runs, :periods_tested,
+                        :priority, :is_active, :tier, :exit_strategy, NOW(), NOW()
                     )
                 """),
                 {
@@ -240,11 +238,14 @@ class TestGetPrioritizedPatterns:
                     "entry_conditions": p.get("entry_conditions", '[{"indicator":"rsi","operator":"<","value":30}]'),
                     "exit_conditions": p.get("exit_conditions", '[{"indicator":"rsi","operator":">","value":70}]'),
                     "origin": p.get("origin", "manual"),
+                    "status": p.get("status", "untested"),
                     "fitness_score": p.get("fitness_score", 0.5),
                     "total_runs": p.get("total_runs", 10),
                     "periods_tested": p.get("periods_tested", 50),
                     "priority": p.get("priority", 2),
                     "is_active": p.get("is_active", True),
+                    "tier": p.get("tier", 3),
+                    "exit_strategy": p.get("exit_strategy", "scaled_out"),
                 },
             )
         await session.flush()

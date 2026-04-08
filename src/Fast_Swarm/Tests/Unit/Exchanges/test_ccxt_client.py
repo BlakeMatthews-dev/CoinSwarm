@@ -8,7 +8,7 @@ Replaces the original ccxt_client tests since the ccxt backend module
 does not yet exist. Tests the actual exchange abstraction in use.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -16,7 +16,6 @@ from Fast_Swarm.exchanges.cryptocom_rest import (
     CryptoComRESTClient,
     create_cryptocom_client,
 )
-
 
 # =============================================================================
 # Fixtures
@@ -394,7 +393,12 @@ class TestFactory:
     def test_factory_sandbox_mode(self):
         """Factory respects sandbox flag."""
         client = create_cryptocom_client(api_key="k", api_secret="s", use_sandbox=True)
-        assert "uat" in client.base_url
+        # Factory now wraps ccxt.cryptocom — when sandbox is enabled, ccxt
+        # rewires urls['api'] to its uat-api endpoints. There's no dedicated
+        # base_url attribute on the wrapper anymore.
+        api_urls = client._exchange.urls.get("api", {})
+        joined = " ".join(str(v) for v in api_urls.values())
+        assert "uat" in joined
 
     def test_factory_from_env(self):
         """Factory reads credentials from environment."""

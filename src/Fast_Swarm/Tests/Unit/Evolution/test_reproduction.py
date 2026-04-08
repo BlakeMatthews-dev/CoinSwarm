@@ -14,10 +14,6 @@ import uuid
 import pytest
 
 from Fast_Swarm.Agents.Services.spawn_service import (
-    generate_agent_id,
-    generate_agent_name,
-    generate_trading_philosophy,
-    spawn_agent,
     spawn_agents,
     spawn_child,
     spawn_clone,
@@ -26,9 +22,7 @@ from Fast_Swarm.Agents.Services.trait_service import (
     ALL_22_TRAITS,
     crossover_and_mutate,
     crossover_traits,
-    mutate_trait,
     mutate_traits,
-    validate_all_traits,
 )
 from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, PatternFactory
 
@@ -39,7 +33,7 @@ from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, PatternFactory
 
 def _make_parent(fitness=80.0, generation=1, seed=None, patterns=None, agent_id=None):
     """Helper: build a parent dict compatible with spawn_child / spawn_clone."""
-    traits = {t: random.random() for t in ALL_22_TRAITS} if seed is None else None
+    {t: random.random() for t in ALL_22_TRAITS} if seed is None else None
     data = AgentFactory.create(
         agent_id=agent_id or f"parent-{uuid.uuid4().hex[:8]}",
         fitness_score=fitness,
@@ -90,8 +84,8 @@ class TestTraitCrossover:
 
     def test_crossover_averages_traits(self):
         """CONTRACT: Child trait = average of parent pair traits."""
-        pa_traits = {t: 0.2 for t in ALL_22_TRAITS}
-        pb_traits = {t: 0.8 for t in ALL_22_TRAITS}
+        pa_traits = dict.fromkeys(ALL_22_TRAITS, 0.2)
+        pb_traits = dict.fromkeys(ALL_22_TRAITS, 0.8)
         child_traits = crossover_traits(pa_traits, pb_traits)
         # Base traits should be averaged (derived traits are recalculated)
         from Fast_Swarm.Agents.Services.trait_service import BASE_TRAITS
@@ -100,8 +94,8 @@ class TestTraitCrossover:
 
     def test_crossover_all_22_traits(self):
         """CONTRACT: All 22 traits go through crossover."""
-        pa_traits = {t: 0.3 for t in ALL_22_TRAITS}
-        pb_traits = {t: 0.7 for t in ALL_22_TRAITS}
+        pa_traits = dict.fromkeys(ALL_22_TRAITS, 0.3)
+        pb_traits = dict.fromkeys(ALL_22_TRAITS, 0.7)
         child_traits = crossover_traits(pa_traits, pb_traits)
         assert len(child_traits) >= 22
         for t in ALL_22_TRAITS:
@@ -109,8 +103,8 @@ class TestTraitCrossover:
 
     def test_crossover_before_mutation(self):
         """CONTRACT: Crossover happens before mutation."""
-        pa_traits = {t: 0.2 for t in ALL_22_TRAITS}
-        pb_traits = {t: 0.8 for t in ALL_22_TRAITS}
+        pa_traits = dict.fromkeys(ALL_22_TRAITS, 0.2)
+        pb_traits = dict.fromkeys(ALL_22_TRAITS, 0.8)
         # crossover_and_mutate does crossover first, then mutation
         result = crossover_and_mutate(pa_traits, pb_traits, mutation_rate=0.0, seed=42)
         crossed = crossover_traits(pa_traits, pb_traits, seed=42)
@@ -125,7 +119,7 @@ class TestTraitMutation:
 
     def test_mutation_within_10_percent(self):
         """CONTRACT: Mutation adjusts traits +/-10%."""
-        original = {t: 0.5 for t in ALL_22_TRAITS}
+        original = dict.fromkeys(ALL_22_TRAITS, 0.5)
         mutated = mutate_traits(original, mutation_rate=0.10, seed=42)
         from Fast_Swarm.Agents.Services.trait_service import BASE_TRAITS
         for t in BASE_TRAITS:
@@ -330,8 +324,9 @@ class TestNamingConvention:
         pa = _make_parent(seed=1, generation=2)
         pb = _make_parent(seed=2, generation=3)
         child = spawn_child(pa, pb, seed=10)
-        # Name should end with _G{generation}
-        assert child.name.endswith(f"_G{child.generation}")
+        # Name should contain _G{generation} (production now appends a short
+        # random suffix after the generation tag for uniqueness, e.g. _G4_db97)
+        assert f"_G{child.generation}" in child.name
         # Name should have trait descriptors
         assert "_" in child.name
 
@@ -345,7 +340,7 @@ class TestNamingConvention:
     def test_unique_names(self):
         """CONTRACT: All agent names are unique."""
         agents = spawn_agents(count=20, seed=42)
-        names = [a.name for a in agents]
+        [a.name for a in agents]
         # Agent IDs are always unique (UUID-based)
         ids = [a.agent_id for a in agents]
         assert len(set(ids)) == 20
@@ -356,8 +351,6 @@ class TestSpawnReplacement:
 
     def test_spawn_replaces_culled(self):
         """CONTRACT: spawn_count = culled - children - clones."""
-        target_pop = 500
-        current_pop = 500
         culled = 150  # 30% of 500
         children = 5  # 10 parents -> 5 children
         clones = 100  # top 20% cloned
@@ -404,7 +397,7 @@ class TestReproductionDeterminism:
 
     def test_mutation_deterministic(self):
         """CONTRACT: Same seed -> same mutations."""
-        traits = {t: 0.5 for t in ALL_22_TRAITS}
+        traits = dict.fromkeys(ALL_22_TRAITS, 0.5)
         m1 = mutate_traits(traits, mutation_rate=0.10, seed=42)
         m2 = mutate_traits(traits, mutation_rate=0.10, seed=42)
         for t in ALL_22_TRAITS:

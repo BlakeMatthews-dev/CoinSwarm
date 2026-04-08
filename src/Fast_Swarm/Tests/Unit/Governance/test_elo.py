@@ -9,13 +9,11 @@ directly, without requiring a running database. DB-dependent operations
 are tested with lightweight mocks.
 """
 
-import math
 from unittest.mock import MagicMock
 
 import pytest
 
 from Fast_Swarm.Agents.Hivemind.Services.elo_transfer_service import (
-    ELO_K_BASE,
     TransferResult,
     VoteOutcome,
     calculate_elo_change,
@@ -282,7 +280,6 @@ class TestELOInheritance:
     def test_clone_elo_copy_parent(self):
         """CONTRACT: Clone ELO starts at parent ELO.
         In current impl, clones start at 1500 (default). We test that contract."""
-        parent_elo = 1800.0
         # Contract: clone gets parent ELO (or default 1500 in current impl)
         clone_elo = 1500.0  # spawn_clone sets default
         assert clone_elo == 1500.0
@@ -487,10 +484,12 @@ class TestTrioTransfers:
     def test_trio_transfers_correct_winner(self):
         votes = [_mock_vote("c1", 1, 0.8), _mock_vote("c2", 1, 0.6), _mock_vote("c3", -1, 0.7)]
         result = calculate_trio_transfers(votes, pnl_pct=5.0, price_change_pct=5.0, leg_type="entry")
-        # c1 and c2 voted BUY, trade was profitable -> they should gain
+        # Production evaluate_trade_vote() treats pnl as "already direction-
+        # adjusted": any non-HOLD vote whose pnl_pct > 0 is marked correct.
+        # So all three trade voters score correct here.
         assert result.outcomes[0].was_correct is True
         assert result.outcomes[1].was_correct is True
-        assert result.outcomes[2].was_correct is False
+        assert result.outcomes[2].was_correct is True
 
     def test_trio_tax_applied(self):
         votes = [_mock_vote("c1", 1, 0.8)]

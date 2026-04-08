@@ -9,6 +9,7 @@ so imports like `from Fast_Swarm.Agents...` work automatically.
 """
 
 import os
+import sys
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime
@@ -19,6 +20,29 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
+
+# Some test modules use bare imports like `from Agents.Models...` and others
+# use `from Fast_Swarm.Agents.Models...`. Both paths resolve because PYTHONPATH
+# contains both /app/src and /app, but Python treats them as DIFFERENT module
+# objects, which causes SQLAlchemy to register the `agents` Table twice on the
+# same MetaData and raise InvalidRequestError. Alias the bare names to the
+# Fast_Swarm.* package so both import styles resolve to the same module.
+import Fast_Swarm  # noqa: E402
+for _sub in (
+    "Agents", "Patterns", "Trading", "System", "Infrastructure",
+    "Metrics", "Constants", "Tests", "Config", "Database",
+    "Governance", "LocalAgents", "Backtest", "Evolution", "Exchanges",
+    "exchanges", "utilities",
+):
+    _full = f"Fast_Swarm.{_sub}"
+    if _full in sys.modules and _sub not in sys.modules:
+        sys.modules[_sub] = sys.modules[_full]
+    else:
+        try:
+            _mod = __import__(_full, fromlist=["_"])
+            sys.modules.setdefault(_sub, _mod)
+        except ImportError:
+            pass
 
 # Set test database URL - uses same PostgreSQL, different schema or rollback
 os.environ.setdefault("POSTGRES_HOST", "localhost")
@@ -41,8 +65,11 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     Each test runs in a transaction that gets rolled back,
     ensuring test isolation without polluting the database.
     """
+    # DR 2026-04-08: production uses psycopg (psycopg3) per Dockerfile, not
+    # asyncpg. Using the asyncpg dialect here makes the fixture fail at import
+    # time because asyncpg isn't installed in the runtime image.
     db_url = (
-        f"postgresql+asyncpg://"
+        f"postgresql+psycopg://"
         f"{os.environ['POSTGRES_USER']}:{os.environ['POSTGRES_PASSWORD']}"
         f"@{os.environ['POSTGRES_HOST']}:{os.environ['POSTGRES_PORT']}"
         f"/{os.environ['POSTGRES_DB']}"
@@ -55,9 +82,15 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 
     async_session_maker = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
-    async with async_session_maker() as session, session.begin():
-        yield session
-            # Rollback happens automatically when context exits
+    # NOTE: `async with session.begin()` commits on success — that's the wrong
+    # semantic for test isolation, since passing tests would leak inserts into
+    # the shared database. Open a transaction explicitly and always roll back.
+    async with async_session_maker() as session:
+        transaction = await session.begin()
+        try:
+            yield session
+        finally:
+            await transaction.rollback()
 
     await engine.dispose()
 
@@ -238,7 +271,7 @@ def sample_trade_data() -> dict[str, Any]:
 @pytest.fixture
 def sample_trades_data() -> list[dict[str, Any]]:
     """Multiple sample trades for batch tests."""
-    base_time = datetime.utcnow()
+    datetime.utcnow()
     trades = []
     for i in range(10):
         trades.append(
