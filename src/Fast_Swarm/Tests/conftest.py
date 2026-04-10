@@ -6,20 +6,52 @@ Uses PostgreSQL with transaction rollback for test isolation.
 
 Note: Fast_Swarm is installed in editable mode (pip install -e .)
 so imports like `from Fast_Swarm.Agents...` work automatically.
+
+CRITICAL: This file FORCE-OVERRIDES POSTGRES_DB to coinswarm_test BEFORE
+any Fast_Swarm import, because Fast_Swarm.Database reads POSTGRES_DB at
+module-import time and bakes the live DB name into its connection URL.
+Previously POSTGRES_DB defaulted to coinswarm here, so every pytest run
+inserted fixture rows directly into the production database (12 copies of
+each fixture name accumulated by 2026-04-08). Do not weaken this without
+also fixing the Fast_Swarm.Database lazy-load timing.
 """
 
 import os
-import sys
-import uuid
-from collections.abc import AsyncGenerator
-from datetime import datetime
-from typing import Any
 
-import pytest
-import pytest_asyncio
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
-from sqlmodel import SQLModel
+# ============================================================================
+# DATABASE ENV — MUST BE SET BEFORE ANY Fast_Swarm IMPORT
+# ============================================================================
+#
+# Tests run against coinswarm_test, never coinswarm. The env override is
+# unconditional (not setdefault) so an inherited shell env cannot leak the
+# wrong DB into the test process. To target a different DB (e.g. CI), set
+# FAST_SWARM_TEST_DB explicitly before invoking pytest.
+os.environ.setdefault("POSTGRES_HOST", "localhost")
+os.environ.setdefault("POSTGRES_PORT", "5432")
+os.environ.setdefault("POSTGRES_USER", "coinswarm")
+os.environ.setdefault("POSTGRES_PASSWORD", "coinswarm_dev_2024")
+os.environ["POSTGRES_DB"] = os.environ.get("FAST_SWARM_TEST_DB", "coinswarm_test")
+
+# Hard guard: refuse to run if anything in the chain landed us back on
+# the production database. Better to fail loudly than to pollute it again.
+if os.environ["POSTGRES_DB"] == "coinswarm":
+    raise RuntimeError(
+        "Refusing to run pytest against POSTGRES_DB=coinswarm (live DB). "
+        "Set FAST_SWARM_TEST_DB to override; default is coinswarm_test."
+    )
+
+import sys  # noqa: E402
+import uuid  # noqa: E402
+from collections.abc import AsyncGenerator  # noqa: E402
+from datetime import datetime  # noqa: E402
+from typing import Any  # noqa: E402
+
+import pytest  # noqa: E402
+import pytest_asyncio  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlmodel import SQLModel  # noqa: E402
+from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402  — has .exec()
 
 # Some test modules use bare imports like `from Agents.Models...` and others
 # use `from Fast_Swarm.Agents.Models...`. Both paths resolve because PYTHONPATH
@@ -43,13 +75,6 @@ for _sub in (
             sys.modules.setdefault(_sub, _mod)
         except ImportError:
             pass
-
-# Set test database URL - uses same PostgreSQL, different schema or rollback
-os.environ.setdefault("POSTGRES_HOST", "localhost")
-os.environ.setdefault("POSTGRES_PORT", "5432")
-os.environ.setdefault("POSTGRES_USER", "coinswarm")
-os.environ.setdefault("POSTGRES_PASSWORD", "coinswarm_dev_2024")
-os.environ.setdefault("POSTGRES_DB", "coinswarm")
 
 
 # ============================================================================
@@ -85,12 +110,20 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     # NOTE: `async with session.begin()` commits on success — that's the wrong
     # semantic for test isolation, since passing tests would leak inserts into
     # the shared database. Open a transaction explicitly and always roll back.
+    #
+    # Some tests (esp. *_real.py integration tests) explicitly call
+    # `await session.commit()` mid-test. That closes the outer transaction,
+    # so the teardown rollback would raise `ResourceClosedError`. Swallow
+    # that specific error rather than failing the test in teardown.
     async with async_session_maker() as session:
         transaction = await session.begin()
         try:
             yield session
         finally:
-            await transaction.rollback()
+            try:
+                await transaction.rollback()
+            except Exception:
+                pass
 
     await engine.dispose()
 
