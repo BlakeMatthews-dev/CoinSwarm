@@ -11,16 +11,16 @@ JUST KEEP TESTING, JUST KEEP TESTING!
 """
 
 import math
-import os
 
 # Import custom strategies
 import sys
 from datetime import timedelta
+from pathlib import Path
 
 from hypothesis import Phase, assume, given, settings
 from hypothesis import strategies as st
 
-from Agents.Services.fitness_service import (
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_ev,
     calculate_ev_multiplier,
     calculate_fitness,
@@ -30,7 +30,7 @@ from Agents.Services.fitness_service import (
     get_tier,
 )
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, str(Path(__file__).parent))
 from strategies import (
     ev_value,
     fitness_score,

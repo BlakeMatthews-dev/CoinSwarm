@@ -10,7 +10,7 @@ logic in-memory, without requiring a database connection.
 
 import pytest
 
-from Tests.Fixtures.factories import AgentFactory, ALL_22_TRAITS
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 
 # ============================================================================
 # Helpers
@@ -319,7 +319,7 @@ class TestSelectionDeterminism:
         agents2 = _make_agents(50)
         ranked1 = _rank_agents(agents1)
         ranked2 = _rank_agents(agents2)
-        for a, b in zip(ranked1, ranked2):
+        for a, b in zip(ranked1, ranked2, strict=False):
             assert a["agent_id"] == b["agent_id"]
             assert a["fitness_score"] == b["fitness_score"]
 

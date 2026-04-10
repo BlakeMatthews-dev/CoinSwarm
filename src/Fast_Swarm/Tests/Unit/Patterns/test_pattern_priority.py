@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from utilities.pattern_priority import (
+from Fast_Swarm.utilities.pattern_priority import (
     PERIODS_THRESHOLD,
     Priority,
     calculate_priority_buckets,

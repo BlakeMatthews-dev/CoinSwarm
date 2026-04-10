@@ -7,7 +7,7 @@ Tests for fitness logic parity with local_agents.
 
 import pytest
 
-from Agents.Services.fitness_service import (
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_alpha_component,
     calculate_calibration_component,
     calculate_ev,
@@ -15,7 +15,7 @@ from Agents.Services.fitness_service import (
     calculate_fitness,
     ev_gate,
 )
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 
 class TestEVGate:

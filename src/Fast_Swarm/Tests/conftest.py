@@ -462,7 +462,7 @@ settings.load_profile("dev")
 # FACTORY FIXTURES - MASTER TEST ADMIN APPROVED
 # ============================================================================
 
-from Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
 
 
 @pytest.fixture
@@ -493,9 +493,9 @@ def edge_case_trades():
 # CANONICAL FIXTURES - FROZEN TEST DATA
 # ============================================================================
 
-from Tests.Fixtures.canonical_agents import CANONICAL_AGENTS
-from Tests.Fixtures.canonical_patterns import CANONICAL_PATTERNS
-from Tests.Fixtures.canonical_windows import CANONICAL_WINDOWS
+from Fast_Swarm.Tests.Fixtures.canonical_agents import CANONICAL_AGENTS
+from Fast_Swarm.Tests.Fixtures.canonical_patterns import CANONICAL_PATTERNS
+from Fast_Swarm.Tests.Fixtures.canonical_windows import CANONICAL_WINDOWS
 
 
 @pytest.fixture
@@ -532,7 +532,7 @@ def aggressive_momentum():
 # FEATURE FLAG FIXTURES
 # ============================================================================
 
-from Config.feature_flags import FLAGS, ServiceVersion, reset_flags, with_version
+from Fast_Swarm.Config.feature_flags import FLAGS, ServiceVersion, reset_flags, with_version
 
 
 @pytest.fixture

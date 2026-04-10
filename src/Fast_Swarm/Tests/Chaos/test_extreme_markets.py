@@ -12,8 +12,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from Agents.Services.fitness_service import TradeData, calculate_fitness
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 # =============================================================================
 # EXTREME MARKET SCENARIOS

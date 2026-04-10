@@ -10,15 +10,13 @@ import math
 import numpy as np
 import pytest
 
-from Agents.Services.fitness_service import (
-    TradeData,
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_ev,
     calculate_fitness,
     calculate_max_drawdown,
     calculate_sortino,
-    calculate_win_rate,
 )
-from Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, TradeFactory
 
 
 class TestEmptyTradeList:
@@ -159,11 +157,10 @@ class TestEmptyPatternList:
     def test_pattern_matching_empty_patterns(self):
         """CONTRACT: Empty pattern list returns no matches."""
         patterns = []
-        indicator_values = {"rsi_14": 25, "macd_histogram": 0.5}
         # Match against empty pattern list
         matches = []
         for pattern in patterns:
-            entry = pattern.get("entry_conditions", {})
+            pattern.get("entry_conditions", {})
             # Would check conditions here
             matches.append(pattern)
         assert matches == [], "Empty pattern list should return no matches"

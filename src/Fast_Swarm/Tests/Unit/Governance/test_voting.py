@@ -24,7 +24,7 @@ from Fast_Swarm.Agents.Hivemind.Services.trio_voting_service import (
     HivemindDecision,
     calculate_trio_decision,
 )
-from Tests.Fixtures.factories import AgentFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 
 # ============================================================================
 # Helpers

@@ -12,7 +12,7 @@ Validates that:
 
 import pytest
 
-from Agents.Hivemind.Services.governance_service import (
+from Fast_Swarm.Agents.Hivemind.Services.governance_service import (
     BASE_ELO,
     ELO_K_FACTOR,
     MAX_CONFIDENCE,

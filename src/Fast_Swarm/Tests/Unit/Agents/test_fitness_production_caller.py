@@ -11,14 +11,14 @@ import math
 
 import pytest
 
-from Agents.Services.fitness_service import (
+from Fast_Swarm.Agents.Services.fitness_service import (
     FitnessResult,
     calculate_fitness,
     calculate_sortino,
     calculate_sortino_component,
     get_tier,
 )
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 # =============================================================================
 # TestCalculateFitness - 6 tests

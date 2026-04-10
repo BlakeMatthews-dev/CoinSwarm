@@ -5,21 +5,17 @@ Source of truth: Master_plan.md (Fitness Model)
 Hypothesis-based property tests for fitness calculation invariants.
 """
 
-import math
 
-import pytest
 from hypothesis import given, settings
 
-from Agents.Services.fitness_service import (
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_fitness,
     calculate_max_drawdown,
     calculate_sortino,
     calculate_win_rate,
 )
-from Tests.Property.strategies import (
-    trade_data,
+from Fast_Swarm.Tests.Property.strategies import (
     trade_list,
-    trade_list_with_edge_cases,
     valid_traits,
     winning_trade_list,
 )

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from Tests.Performance.conftest import PERFORMANCE_CONTRACTS
+from Fast_Swarm.Tests.Performance.conftest import PERFORMANCE_CONTRACTS
 
 # =============================================================================
 # Memory Measurement Utilities
@@ -138,7 +138,7 @@ class TestObjectMemoryFootprint:
         """Measure memory of a single trade dict."""
         trade = generate_trade_data(1)[0]
         size = get_object_size_deep(trade)
-        size_mb = bytes_to_mb(size)
+        bytes_to_mb(size)
 
         # Single trade should be < 1KB
         assert size < 2048, f"Single trade too large: {size} bytes"
@@ -328,7 +328,7 @@ class TestMemoryLeaks:
         """Test that garbage collection works properly."""
         # Create large objects
         large_list = generate_agent_data(10000)
-        initial_id = id(large_list)
+        id(large_list)
 
         # Delete and collect
         del large_list

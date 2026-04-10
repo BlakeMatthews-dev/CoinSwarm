@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
-from Constants.evolution_rules import (
+from Fast_Swarm.Constants.evolution_rules import (
     ALL_22_TRAITS,
     CULL_PERCENTILE,
     MIN_POPULATION,
 )
-from Tests.Fixtures.factories import AgentFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 
 # =============================================================================
 # HELPER: Create mock agents for testing
@@ -473,7 +473,7 @@ class TestEvolutionDeterminism:
         sorted2 = sorted(agents, key=lambda a: a["fitness_score"], reverse=True)
 
         # Should be identical
-        for a1, a2 in zip(sorted1, sorted2):
+        for a1, a2 in zip(sorted1, sorted2, strict=False):
             assert a1["agent_id"] == a2["agent_id"]
 
     def test_crossover_deterministic_with_seed(self):

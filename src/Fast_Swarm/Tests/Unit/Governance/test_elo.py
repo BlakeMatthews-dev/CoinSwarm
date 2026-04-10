@@ -28,7 +28,7 @@ from Fast_Swarm.Agents.Hivemind.Services.governance_service import (
     MIN_ELO_WEIGHT,
     calculate_elo_weight,
 )
-from Tests.Fixtures.factories import AgentFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 
 # ============================================================================
 # Helpers

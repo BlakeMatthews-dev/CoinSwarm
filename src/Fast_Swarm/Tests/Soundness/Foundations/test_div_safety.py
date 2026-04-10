@@ -17,14 +17,14 @@ Division Hotspots Tested:
 """
 
 import math
-import os
 
 # Import factories for edge case generation
 import sys
+from pathlib import Path
 
 import pytest
 
-from Agents.Services.fitness_service import (
+from Fast_Swarm.Agents.Services.fitness_service import (
     TradeData,
     calculate_ev,
     calculate_ev_multiplier,
@@ -35,7 +35,7 @@ from Agents.Services.fitness_service import (
     get_tier,
 )
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from Fixtures.factories import TradeFactory
 
 # =============================================================================
@@ -221,7 +221,7 @@ class TestInfNaNResilience:
 
         # Should not raise any exception
         try:
-            result = calculate_fitness(trades)
+            calculate_fitness(trades)
             assert True  # No crash
         except Exception as e:
             pytest.fail(f"Inf PnL should not crash: {e}")
@@ -237,7 +237,7 @@ class TestInfNaNResilience:
         trades = TradeFactory.with_nan()
 
         try:
-            result = calculate_fitness(trades)
+            calculate_fitness(trades)
             assert True  # No crash
         except Exception as e:
             pytest.fail(f"NaN PnL should not crash: {e}")

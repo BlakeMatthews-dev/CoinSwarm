@@ -5,11 +5,10 @@ Source of truth: EDD Rules (Economic Realism Category)
 Profits must not come from impossible scenarios. Real-world constraints enforced.
 """
 
-import math
 
 import pytest
 
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 # ============================================================================
 # ECONOMIC VALIDITY CONTRACT
@@ -366,7 +365,6 @@ class TestStatisticalSignificance:
     def test_multiple_market_regimes(self):
         """CONTRACT: Data spans multiple market regimes."""
         # Define regimes by broad market behavior
-        regimes = ["bull", "bear", "sideways"]
         data_regimes = {"bull", "bear", "sideways"}
         assert len(data_regimes) >= 2, "Must cover at least 2 regimes"
         for regime in ["bull", "bear"]:

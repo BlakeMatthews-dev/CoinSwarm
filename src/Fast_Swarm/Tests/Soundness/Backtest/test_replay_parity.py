@@ -13,15 +13,13 @@ import math
 
 import pytest
 
-from Agents.Services.fitness_service import (
-    TradeData,
-    calculate_ev,
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_fitness,
     calculate_max_drawdown,
     calculate_sortino,
     calculate_win_rate,
 )
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 
 class TestMetricsCalculation:
