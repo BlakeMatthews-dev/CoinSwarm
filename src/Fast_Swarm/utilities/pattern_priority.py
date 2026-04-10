@@ -268,10 +268,19 @@ async def update_priority_after_backtest(
     stats = result.fetchone()
     total = stats[0] or 1
     rank = stats[1] or 0
-    is_in_top_fitness = (rank / total) <= 0.5
+    # The SQL above counts patterns whose fitness_score is <= our pattern's
+    # fitness, so `rank` increases as fitness increases:
+    #   best  pattern: rank/total ≈ 1.0
+    #   worst pattern: rank/total ≈ 0.0
+    # "In the top half by fitness" therefore means rank/total >= 0.5.
+    # Previous logic used `<= 0.5`, which inverted the semantic and demoted
+    # high-fitness patterns to Priority.LOW. Discovered during the dead-mirror
+    # cleanup walk on 2026-04-09 — the legacy top-level mirror had the correct
+    # comparison; this src copy never got the fix.
+    is_in_top_fitness = (rank / total) >= 0.5
 
     # Calculate new priority
-    priority, reason = calculate_single_priority(
+    priority, _reason = calculate_single_priority(
         origin=origin,
         total_runs=new_runs,
         periods_tested=new_periods_tested,
@@ -337,7 +346,7 @@ async def recalculate_all_priorities(session: AsyncSession) -> dict[str, int]:
     # Batch update
     priority_map = {Priority.HIGH: 1, Priority.NORMAL: 2, Priority.LOW: 3}
 
-    for bucket_name, bucket_patterns in buckets.items():
+    for _bucket_name, bucket_patterns in buckets.items():
         for p in bucket_patterns:
             db_priority = priority_map.get(p["priority"], 2)
             await session.execute(
