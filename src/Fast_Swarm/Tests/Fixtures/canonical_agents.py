@@ -6,7 +6,7 @@ They are created with fixed seeds for deterministic trait generation.
 Changing these invalidates all golden files.
 
 Usage:
-    from Tests.Fixtures.canonical_agents import CANONICAL_AGENTS
+    from Fast_Swarm.Tests.Fixtures.canonical_agents import CANONICAL_AGENTS
     agent = CANONICAL_AGENTS["balanced_trader"]
 """
 

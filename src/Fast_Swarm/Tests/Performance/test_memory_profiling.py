@@ -154,7 +154,7 @@ class TestObjectMemoryFootprint:
     def test_trade_data_object_size(self):
         """Measure memory of TradeData dataclass."""
         try:
-            from Agents.Services.fitness_service import TradeData
+            from Fast_Swarm.Agents.Services.fitness_service import TradeData
 
             trade = TradeData(
                 pnl=100.0,
@@ -265,7 +265,7 @@ class TestMemoryLeaks:
     def test_no_leak_in_fitness_loop(self):
         """CONTRACT: Repeated fitness calculations don't leak."""
         try:
-            from Agents.Services.fitness_service import TradeData, calculate_fitness
+            from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
         except ImportError:
             pytest.skip("fitness_service not available")
 
@@ -354,7 +354,7 @@ class TestPeakMemoryUsage:
     def test_fitness_batch_peak_memory(self):
         """Test peak memory during batch fitness calculation."""
         try:
-            from Agents.Services.fitness_service import TradeData, calculate_fitness
+            from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
         except ImportError:
             pytest.skip("fitness_service not available")
 
@@ -424,7 +424,7 @@ class TestTraitMemoryEfficiency:
     def test_trait_generation_memory(self):
         """Test memory usage of trait generation."""
         try:
-            from Agents.Services.trait_service import generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import generate_all_traits
         except ImportError:
             pytest.skip("trait_service not available")
 
@@ -447,7 +447,7 @@ class TestTraitMemoryEfficiency:
     def test_crossover_memory_efficiency(self):
         """Test memory efficiency of trait crossover."""
         try:
-            from Agents.Services.trait_service import crossover_traits, generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import crossover_traits, generate_all_traits
         except ImportError:
             pytest.skip("trait_service not available")
 

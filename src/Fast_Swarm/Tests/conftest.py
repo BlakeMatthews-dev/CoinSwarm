@@ -40,7 +40,6 @@ if os.environ["POSTGRES_DB"] == "coinswarm":
         "Set FAST_SWARM_TEST_DB to override; default is coinswarm_test."
     )
 
-import sys  # noqa: E402
 import uuid  # noqa: E402
 from collections.abc import AsyncGenerator  # noqa: E402
 from datetime import datetime  # noqa: E402
@@ -52,30 +51,6 @@ from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402  — has .exec()
-
-# Some test modules use bare imports like `from Agents.Models...` and others
-# use `from Fast_Swarm.Agents.Models...`. Both paths resolve because PYTHONPATH
-# contains both /app/src and /app, but Python treats them as DIFFERENT module
-# objects, which causes SQLAlchemy to register the `agents` Table twice on the
-# same MetaData and raise InvalidRequestError. Alias the bare names to the
-# Fast_Swarm.* package so both import styles resolve to the same module.
-import Fast_Swarm  # noqa: E402
-for _sub in (
-    "Agents", "Patterns", "Trading", "System", "Infrastructure",
-    "Metrics", "Constants", "Tests", "Config", "Database",
-    "Governance", "LocalAgents", "Backtest", "Evolution", "Exchanges",
-    "exchanges", "utilities",
-):
-    _full = f"Fast_Swarm.{_sub}"
-    if _full in sys.modules and _sub not in sys.modules:
-        sys.modules[_sub] = sys.modules[_full]
-    else:
-        try:
-            _mod = __import__(_full, fromlist=["_"])
-            sys.modules.setdefault(_sub, _mod)
-        except ImportError:
-            pass
-
 
 # ============================================================================
 # DATABASE FIXTURES - PostgreSQL with Transaction Rollback

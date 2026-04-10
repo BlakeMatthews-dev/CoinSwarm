@@ -7,10 +7,9 @@ Tests span both memory_service.py and memory_integration_service.py.
 All tests use AsyncMock for DB sessions (no real database required).
 """
 
-import math
 import uuid
-from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -24,7 +23,6 @@ from Fast_Swarm.Agents.Services.memory_service import (
     CONFLICT_THRESHOLD,
     MAX_MEMORIES_BEFORE_REVIEW,
     REVIEW_TRADE_COUNT,
-    WEAK_MEMORY_THRESHOLD,
     WEIGHT_FLOOR,
     apply_inheritance_decay,
     clamp_weight_for_type,
@@ -34,7 +32,6 @@ from Fast_Swarm.Agents.Services.memory_service import (
     jaccard_similarity,
     validate_memory_type,
 )
-
 
 # =============================================================================
 # Helpers
@@ -134,7 +131,7 @@ class TestEpisodicStorage:
         session.add = MagicMock()
         session.flush = AsyncMock()
 
-        from Agents.Services.memory_service import create_memory
+        from Fast_Swarm.Agents.Services.memory_service import create_memory
 
         mem = await create_memory(
             session=session,
@@ -155,7 +152,7 @@ class TestEpisodicStorage:
         session.add = MagicMock()
         session.flush = AsyncMock()
 
-        from Agents.Services.memory_service import create_memory
+        from Fast_Swarm.Agents.Services.memory_service import create_memory
 
         # Try to create OBSERVATION with weight=1.0 (should clamp to 0.5)
         mem = await create_memory(
@@ -173,7 +170,7 @@ class TestEpisodicStorage:
         session.add = MagicMock()
         session.flush = AsyncMock()
 
-        from Agents.Services.memory_service import create_memory
+        from Fast_Swarm.Agents.Services.memory_service import create_memory
 
         mem = await create_memory(
             session=session,
@@ -199,7 +196,7 @@ class TestSemanticStorage:
         session.add = MagicMock()
         session.flush = AsyncMock()
 
-        from Agents.Services.memory_service import create_memory
+        from Fast_Swarm.Agents.Services.memory_service import create_memory
 
         context = {"pattern": "rsi_oversold", "win_rate": 0.65, "sample_size": 50}
         mem = await create_memory(
@@ -217,7 +214,7 @@ class TestSemanticStorage:
         session.add = MagicMock()
         session.flush = AsyncMock()
 
-        from Agents.Services.memory_service import create_memory
+        from Fast_Swarm.Agents.Services.memory_service import create_memory
 
         mem = await create_memory(
             session=session,
@@ -355,7 +352,7 @@ class TestMemoryEdgeCases:
         session.add = MagicMock()
         session.flush = AsyncMock()
 
-        from Agents.Services.memory_service import create_memory
+        from Fast_Swarm.Agents.Services.memory_service import create_memory
 
         mem = await create_memory(
             session=session,
@@ -373,7 +370,7 @@ class TestMemoryEdgeCases:
         session.add = MagicMock()
         session.flush = AsyncMock()
 
-        from Agents.Services.memory_service import create_memory
+        from Fast_Swarm.Agents.Services.memory_service import create_memory
 
         mem = await create_memory(
             session=session,

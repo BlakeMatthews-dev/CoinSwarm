@@ -9,12 +9,6 @@ from sqlmodel import Column, Field, SQLModel
 
 class Agent(SQLModel, table=True):
     __tablename__ = "agents"
-    # Tests sometimes import this module under both `Agents.Models.agent_models`
-    # and `Fast_Swarm.Agents.Models.agent_models` (different sys.path roots),
-    # which causes SQLAlchemy to register the Table twice on the same MetaData.
-    # extend_existing lets the second registration reuse the existing Table
-    # rather than raising InvalidRequestError. Same fix as Pattern.
-    __table_args__ = ({"extend_existing": True},)
 
     id: int | None = Field(default=None, primary_key=True)
     agent_id: str = Field(unique=True, index=True)

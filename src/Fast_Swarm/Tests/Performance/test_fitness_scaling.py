@@ -18,7 +18,7 @@ import pytest
 
 # Import fitness calculation functions
 try:
-    from Agents.Services.fitness_service import (
+    from Fast_Swarm.Agents.Services.fitness_service import (
         TradeData,
         calculate_ev,
         calculate_ev_multiplier,
@@ -274,7 +274,7 @@ class TestFitnessComponentPerformance:
 
     def test_sortino_calculation_scaling(self, timer):
         """Test Sortino ratio calculation at scale."""
-        from Agents.Services.fitness_service import calculate_sortino
+        from Fast_Swarm.Agents.Services.fitness_service import calculate_sortino
 
         sizes = [100, 1000, 10000]
 
@@ -292,7 +292,7 @@ class TestFitnessComponentPerformance:
 
     def test_drawdown_calculation_scaling(self, timer):
         """Test max drawdown calculation at scale."""
-        from Agents.Services.fitness_service import calculate_max_drawdown
+        from Fast_Swarm.Agents.Services.fitness_service import calculate_max_drawdown
 
         sizes = [100, 1000, 10000]
 

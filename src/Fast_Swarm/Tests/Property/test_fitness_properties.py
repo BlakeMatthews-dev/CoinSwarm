@@ -47,7 +47,7 @@ class TestFitnessInvariants:
     @settings(max_examples=100, deadline=None)
     def test_fitness_monotonic_with_pnl(self, trades):
         """PROPERTY: Higher average PnL generally increases fitness."""
-        from Agents.Services.fitness_service import TradeData
+        from Fast_Swarm.Agents.Services.fitness_service import TradeData
 
         # Boost all PnLs by a constant amount
         boosted = []

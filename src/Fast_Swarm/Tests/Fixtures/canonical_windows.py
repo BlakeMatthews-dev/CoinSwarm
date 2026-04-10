@@ -6,7 +6,7 @@ They define the exact time periods used for regression/snapshot testing.
 Changing these invalidates all golden files.
 
 Usage:
-    from Tests.Fixtures.canonical_windows import CANONICAL_WINDOWS
+    from Fast_Swarm.Tests.Fixtures.canonical_windows import CANONICAL_WINDOWS
     window = CANONICAL_WINDOWS["btc_2023_h1"]
     start, end = window.start, window.end
 """

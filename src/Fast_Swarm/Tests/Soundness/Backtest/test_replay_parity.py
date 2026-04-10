@@ -173,7 +173,7 @@ class TestTraitParameterIntegration:
 
     def test_trait_params_passed_to_config(self):
         """CONTRACT: Trait parameters are calculated and applied."""
-        from Tests.Fixtures.factories import AgentFactory
+        from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 
         agent = AgentFactory.create(seed=42)
         traits = agent["traits"]

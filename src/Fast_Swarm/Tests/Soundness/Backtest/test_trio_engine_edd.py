@@ -90,7 +90,7 @@ class MockTrioDataBundle:
 # We need to test the logic directly, so we'll import from trio_engine
 # If imports fail due to dependencies, tests will be skipped
 try:
-    from local_agents.backtest.trio_engine import (
+    from Fast_Swarm.local_agents.backtest.trio_engine import (
         TrioBacktestEngine,
         TrioTradeRecord,
         calculate_trio_metrics,
