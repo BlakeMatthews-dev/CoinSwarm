@@ -4,9 +4,10 @@ MTF Exit/Entry Combinations Backtest.
 Tests all combinations of discovered filters with MTF base conditions.
 """
 
-import polars as pl
-import numpy as np
 from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -269,7 +270,7 @@ def main():
 
     for ex_name, ex_filt in best_exits:
         print(f"{ex_name:<25}", end="")
-        for en_name, en_filt in best_entries:
+        for _en_name, en_filt in best_entries:
             r = run_backtest(df, exit_filter=ex_filt, entry_filter=en_filt, min_exit_tf=1, min_entry_tf=1)
             print(f"{r['return']:>15.0f}% {r['sortino']:>4.1f}", end="")
         print()

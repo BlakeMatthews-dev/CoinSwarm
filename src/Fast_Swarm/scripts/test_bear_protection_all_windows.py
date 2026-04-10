@@ -5,19 +5,19 @@ Comprehensive comparison of Hold strategy WITH vs WITHOUT bear protection
 across every defined test period.
 """
 
-import polars as pl
-from pathlib import Path
-from datetime import datetime, timezone
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
-
 # Import canonical windows directly
 import importlib.util
+
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
+
 spec = importlib.util.spec_from_file_location(
     "canonical_windows",
     Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
@@ -44,8 +44,8 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
         print(f"  Error loading data for {symbol}: {e}")
         return None
 
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter(
         (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
@@ -78,7 +78,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 def row_to_market_state(row: dict, symbol: str) -> MarketState:
     """Convert dataframe row to MarketState."""
     return MarketState(
-        time=row.get("time", datetime.now(timezone.utc)),
+        time=row.get("time", datetime.now(UTC)),
         symbol=symbol,
         tf_1h_vel=row.get("tf_1h_close_velocity_zscore"),
         tf_1h_acc=row.get("tf_1h_close_acceleration_zscore"),
@@ -225,7 +225,7 @@ def main():
         df = load_mtf_for_period(symbol, window.start, window.end)
 
         if df is None or len(df) == 0:
-            print(f"  [!] No data available for this period")
+            print("  [!] No data available for this period")
             continue
 
         print(f"  Loaded {len(df):,} candles for {symbol}")
@@ -331,7 +331,7 @@ def main():
             print(f"\n[OK] Bear Protection provided NET POSITIVE value: {total_protection:+.1f}%")
             print(f"     Total drawdown reduction: {total_dd_saved:+.1f}%")
             if crash_count > 0 and crash_protection > 0:
-                print(f"\n     Especially effective during crashes:")
+                print("\n     Especially effective during crashes:")
                 print(f"       - Saved {crash_protection:.1f}% during {crash_count} crash periods")
                 print(f"       - Reduced drawdowns by {crash_dd_saved:.1f}% average")
         else:

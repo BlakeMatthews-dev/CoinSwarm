@@ -16,14 +16,16 @@ Unresolvable indicators (alias='None'):
 """
 
 import sys
+
 sys.path.insert(0, r"c:\fast_swarm\src")
 
 if sys.platform == "win32":
     import asyncio
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-from sqlalchemy import text, bindparam, create_engine
+from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.orm import Session
+
 from Fast_Swarm.Database import SYNC_DATABASE_URL
 
 UNRESOLVABLE_INDICATORS = [

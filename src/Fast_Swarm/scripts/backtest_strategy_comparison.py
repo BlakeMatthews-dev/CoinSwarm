@@ -12,19 +12,17 @@ Compares multiple strategies on the same data:
 Each strategy starts with $1000 per asset.
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DATA_DIR = PROJECT_ROOT / "data" / "test_data" / "SP50_DOW30"
 CAPITAL_PER_ASSET = 1000
@@ -38,7 +36,7 @@ def compute_sortino(returns: list) -> float:
     downside_std = (sum(downside) / len(downside)) ** 0.5
     if downside_std == 0:
         return 0.0
-    return (mean_ret / downside_std) * (252 ** 0.5)
+    return (mean_ret / downside_std) * (252**0.5)
 
 
 def compute_max_drawdown(equity_curve: list) -> float:
@@ -69,7 +67,7 @@ def compute_rsi(prices: list, period: int = 14) -> float:
     gains = []
     losses = []
     for i in range(-period, 0):
-        change = prices[i] - prices[i-1]
+        change = prices[i] - prices[i - 1]
         if change > 0:
             gains.append(change)
             losses.append(0)
@@ -93,40 +91,51 @@ def load_all_symbols() -> dict:
         symbol = f.stem.replace("_1d", "")
         try:
             df = pl.read_parquet(f).sort("timestamp")
-            deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                          "close_jerk_zscore", "ADX_14_jerk_zscore"]
+            deriv_cols = [
+                "close_velocity_zscore",
+                "close_acceleration_zscore",
+                "close_jerk_zscore",
+                "ADX_14_jerk_zscore",
+            ]
             actual = [c for c in deriv_cols if c in df.columns or c.lower() in df.columns]
             data[symbol] = {"df": df, "rows": df.to_dicts(), "deriv_cols": actual}
-        except:
+        except Exception:
             pass
     return data
 
 
 def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState:
     ts = row.get("timestamp", datetime.now())
+
     def get_val(target):
         for c in deriv_cols:
             if target.lower() in c.lower() and c in row:
                 return row[c]
         return None
+
     return MarketState(
-        time=ts, symbol=symbol,
-        tf_1h_vel=get_val("velocity"), tf_1h_acc=get_val("acceleration"),
+        time=ts,
+        symbol=symbol,
+        tf_1h_vel=get_val("velocity"),
+        tf_1h_acc=get_val("acceleration"),
         tf_1h_adx_jerk=get_val("adx"),
-        tf_4h_vel=get_val("velocity"), tf_4h_acc=get_val("acceleration"),
+        tf_4h_vel=get_val("velocity"),
+        tf_4h_acc=get_val("acceleration"),
         tf_4h_adx_jerk=get_val("adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
 def run_backtest():
-    print("="*90)
+    print("=" * 90)
     print("STRATEGY COMPARISON BACKTEST")
-    print("="*90)
+    print("=" * 90)
     print()
 
     if not DATA_DIR.exists():
-        print(f"ERROR: Run download_sp50_dow30.py first")
+        print("ERROR: Run download_sp50_dow30.py first")
         return
 
     print("Loading data...")
@@ -137,7 +146,7 @@ def run_backtest():
     # Common timestamps
     all_ts = None
     for sym in symbols:
-        ts_set = set(row["timestamp"] for row in data[sym]["rows"])
+        ts_set = {row["timestamp"] for row in data[sym]["rows"]}
         all_ts = ts_set if all_ts is None else all_ts & ts_set
     common_ts = sorted(all_ts)
     years = len(common_ts) / 252
@@ -167,8 +176,8 @@ def run_backtest():
     # STRATEGY 2: CRASH-TO-CASH v1 (buy on AGGRESSIVE only)
     # ==========================================================================
     ctc1_shares = {sym: CAPITAL_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in symbols}
-    ctc1_cash = {sym: 0.0 for sym in symbols}
-    ctc1_in_cash = {sym: False for sym in symbols}
+    ctc1_cash = dict.fromkeys(symbols, 0.0)
+    ctc1_in_cash = dict.fromkeys(symbols, False)
     ctc1_equity = [total_capital]
     ctc1_returns = []
     ctc1_trades = 0
@@ -177,8 +186,8 @@ def run_backtest():
     # STRATEGY 3: CRASH-TO-CASH v2 (buy when NOT DEFENSIVE)
     # ==========================================================================
     ctc2_shares = {sym: CAPITAL_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in symbols}
-    ctc2_cash = {sym: 0.0 for sym in symbols}
-    ctc2_in_cash = {sym: False for sym in symbols}
+    ctc2_cash = dict.fromkeys(symbols, 0.0)
+    ctc2_in_cash = dict.fromkeys(symbols, False)
     ctc2_equity = [total_capital]
     ctc2_returns = []
     ctc2_trades = 0
@@ -187,8 +196,8 @@ def run_backtest():
     # STRATEGY 4: SMA CROSSOVER (50/200)
     # ==========================================================================
     sma_shares = {sym: CAPITAL_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in symbols}
-    sma_cash = {sym: 0.0 for sym in symbols}
-    sma_in_cash = {sym: False for sym in symbols}
+    sma_cash = dict.fromkeys(symbols, 0.0)
+    sma_in_cash = dict.fromkeys(symbols, False)
     sma_equity = [total_capital]
     sma_returns = []
     sma_trades = 0
@@ -197,8 +206,8 @@ def run_backtest():
     # STRATEGY 5: RSI (buy <30, sell >70)
     # ==========================================================================
     rsi_shares = {sym: CAPITAL_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in symbols}
-    rsi_cash = {sym: 0.0 for sym in symbols}
-    rsi_in_cash = {sym: False for sym in symbols}
+    rsi_cash = dict.fromkeys(symbols, 0.0)
+    rsi_in_cash = dict.fromkeys(symbols, False)
     rsi_equity = [total_capital]
     rsi_returns = []
     rsi_trades = 0
@@ -207,10 +216,10 @@ def run_backtest():
     # STRATEGY 6: TRAILING STOP (10% trailing, re-enter on 5% recovery)
     # ==========================================================================
     ts_shares = {sym: CAPITAL_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in symbols}
-    ts_cash = {sym: 0.0 for sym in symbols}
-    ts_in_cash = {sym: False for sym in symbols}
+    ts_cash = dict.fromkeys(symbols, 0.0)
+    ts_in_cash = dict.fromkeys(symbols, False)
     ts_peak = {sym: prices[sym][0] for sym in symbols}  # Track peak for trailing stop
-    ts_exit_price = {sym: 0.0 for sym in symbols}  # Price we exited at
+    ts_exit_price = dict.fromkeys(symbols, 0.0)  # Price we exited at
     ts_equity = [total_capital]
     ts_returns = []
     ts_trades = 0
@@ -244,7 +253,7 @@ def run_backtest():
         # Process each symbol
         for sym in symbols:
             price = prices[sym][i]
-            price_history = prices[sym][:i+1]
+            price_history = prices[sym][: i + 1]
             regime = regimes[sym]
 
             # -----------------------------------------------------------------
@@ -356,9 +365,9 @@ def run_backtest():
     # RESULTS
     # ==========================================================================
     print()
-    print("="*90)
+    print("=" * 90)
     print("RESULTS")
-    print("="*90)
+    print("=" * 90)
     print()
     print(f"Starting capital: ${total_capital:,.0f} (${CAPITAL_PER_ASSET} x {len(symbols)} assets)")
     print()
@@ -373,33 +382,39 @@ def run_backtest():
         ("Trailing Stop 10%", ts_equity, ts_returns, ts_trades),
     ]:
         roi = (equity[-1] / total_capital - 1) * 100
-        cagr = ((equity[-1] / total_capital) ** (1/years) - 1) * 100
+        cagr = ((equity[-1] / total_capital) ** (1 / years) - 1) * 100
         sortino = compute_sortino(returns)
         maxdd = compute_max_drawdown(equity)
-        results.append({
-            "name": name,
-            "final": equity[-1],
-            "roi": roi,
-            "cagr": cagr,
-            "sortino": sortino,
-            "maxdd": maxdd,
-            "trades": trades,
-        })
+        results.append(
+            {
+                "name": name,
+                "final": equity[-1],
+                "roi": roi,
+                "cagr": cagr,
+                "sortino": sortino,
+                "maxdd": maxdd,
+                "trades": trades,
+            }
+        )
 
     # Sort by ROI
     results.sort(key=lambda x: -x["roi"])
 
-    print(f"{'RANK':<5} {'STRATEGY':<25} {'Final':>14} {'ROI':>10} {'CAGR':>8} {'Sortino':>9} {'MaxDD':>9} {'Trades':>8}")
-    print("-"*95)
+    print(
+        f"{'RANK':<5} {'STRATEGY':<25} {'Final':>14} {'ROI':>10} {'CAGR':>8} {'Sortino':>9} {'MaxDD':>9} {'Trades':>8}"
+    )
+    print("-" * 95)
     for i, r in enumerate(results):
         rank = i + 1
-        print(f"{rank:<5} {r['name']:<25} ${r['final']:>12,.0f} {r['roi']:>+9.1f}% {r['cagr']:>+7.1f}% {r['sortino']:>8.2f} {r['maxdd']:>8.1f}% {r['trades']:>8}")
+        print(
+            f"{rank:<5} {r['name']:<25} ${r['final']:>12,.0f} {r['roi']:>+9.1f}% {r['cagr']:>+7.1f}% {r['sortino']:>8.2f} {r['maxdd']:>8.1f}% {r['trades']:>8}"
+        )
 
     # Best metrics
     print()
-    print("="*90)
+    print("=" * 90)
     print("BEST IN CLASS")
-    print("="*90)
+    print("=" * 90)
     best_roi = max(results, key=lambda x: x["roi"])
     best_sortino = max(results, key=lambda x: x["sortino"])
     best_dd = min(results, key=lambda x: x["maxdd"])
@@ -410,9 +425,9 @@ def run_backtest():
 
     # Risk-adjusted comparison
     print()
-    print("="*90)
+    print("=" * 90)
     print("RISK-ADJUSTED ANALYSIS")
-    print("="*90)
+    print("=" * 90)
     bh_result = next(r for r in results if r["name"] == "Buy & Hold")
     print()
     for r in results:
@@ -431,10 +446,12 @@ def run_backtest():
             wins.append("Sortino")
 
         win_str = ", ".join(wins) if wins else "None"
-        print(f"  {r['name']:<25} vs B&H: ROI {roi_diff:+.1f}%, DD {dd_diff:+.1f}%, Sortino {sortino_diff:+.2f}  [{win_str}]")
+        print(
+            f"  {r['name']:<25} vs B&H: ROI {roi_diff:+.1f}%, DD {dd_diff:+.1f}%, Sortino {sortino_diff:+.2f}  [{win_str}]"
+        )
 
     print()
-    print("="*90)
+    print("=" * 90)
 
 
 if __name__ == "__main__":

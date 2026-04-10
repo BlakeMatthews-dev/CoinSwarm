@@ -54,7 +54,7 @@ async def test_model_quick(model: str, candles: list, conn, max_samples: int = 5
     async with httpx.AsyncClient(timeout=30.0) as client:
         start = time.perf_counter()
 
-        for i, candle in enumerate(candles[:max_samples]):
+        for _i, candle in enumerate(candles[:max_samples]):
             try:
                 # Get MFE for this entry
                 forward = get_forward_candles(
@@ -160,7 +160,7 @@ async def wait_for_vllm(timeout: int = 120) -> bool:
                 resp = await client.get(f"{VLLM_URL}/v1/models", timeout=5.0)
                 if resp.status_code == 200:
                     return True
-            except:
+            except Exception:
                 pass
             await asyncio.sleep(2)
     return False
@@ -228,7 +228,7 @@ async def main():
 
         # Load existing or create new
         if results_file.exists():
-            with open(results_file) as f:
+            with results_file.open() as f:
                 all_results = json.load(f)
         else:
             all_results = {"benchmarks": [], "updated": None}
@@ -238,7 +238,7 @@ async def main():
         all_results["benchmarks"].append(metrics)
         all_results["updated"] = datetime.now().isoformat()
 
-        with open(results_file, "w") as f:
+        with results_file.open("w") as f:
             json.dump(all_results, f, indent=2, default=str)
 
         print(f"\nResults saved to: {results_file}")

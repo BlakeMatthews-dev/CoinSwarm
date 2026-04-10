@@ -11,11 +11,12 @@ Compares:
 - New MTF+ADX: vel < -1.25, acc > 1.5, adx_vel < -1.0, 3TF super-Kelly
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -143,7 +144,7 @@ def run_backtest(
     trades = []
     equity_curve = [capital]
 
-    for i, row in enumerate(primary_rows):
+    for _i, row in enumerate(primary_rows):
         current_time = row.get("time")
         current_price = row.get("close", 0)
 

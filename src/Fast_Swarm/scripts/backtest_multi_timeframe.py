@@ -11,13 +11,13 @@ Strategies tested:
 Author: Coinswarm Research
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from typing import Optional
 import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 # =============================================================================
 # CONFIGURATION
@@ -31,12 +31,13 @@ RESULTS_DIR.mkdir(exist_ok=True)
 @dataclass
 class MTFConfig:
     """Multi-timeframe backtest parameters."""
+
     initial_capital: float = 10000.0
     stop_loss_pct: float = 0.25  # 25% stop loss (optimal from previous tests)
 
     # Kelly fractions based on confirmation
-    kelly_single: float = 0.5    # Half-Kelly for single timeframe
-    kelly_both: float = 1.0      # Full Kelly for both timeframes
+    kelly_single: float = 0.5  # Half-Kelly for single timeframe
+    kelly_both: float = 1.0  # Full Kelly for both timeframes
 
     # Signal thresholds (z-scores) - optimal from previous tests
     entry_velocity_threshold: float = -1.5
@@ -56,6 +57,7 @@ class MTFConfig:
 @dataclass
 class Trade:
     """Record of a single trade."""
+
     entry_time: datetime
     entry_price: float
     entry_reason: str
@@ -63,9 +65,9 @@ class Trade:
     shares: float
     signal_strength: str  # "single" or "both"
 
-    exit_time: Optional[datetime] = None
-    exit_price: Optional[float] = None
-    exit_reason: Optional[str] = None
+    exit_time: datetime | None = None
+    exit_price: float | None = None
+    exit_reason: str | None = None
     pnl: float = 0.0
     pnl_pct: float = 0.0
     max_drawdown_pct: float = 0.0
@@ -81,8 +83,9 @@ class Trade:
 @dataclass
 class BacktestState:
     """Current state of the backtest."""
+
     capital: float
-    position: Optional[Trade] = None
+    position: Trade | None = None
     trades: list = field(default_factory=list)
     equity_curve: list = field(default_factory=list)
     wins: int = 0
@@ -95,6 +98,7 @@ class BacktestState:
 # DATA LOADING
 # =============================================================================
 
+
 def load_timeframe_data(symbol: str, timeframe: str) -> pl.DataFrame:
     """Load derivatives data for a symbol/timeframe."""
     path = DERIVATIVES_DIR / f"symbol={symbol}" / f"timeframe={timeframe}"
@@ -106,8 +110,9 @@ def load_timeframe_data(symbol: str, timeframe: str) -> pl.DataFrame:
     return df
 
 
-def align_timeframes(df_primary: pl.DataFrame, df_secondary: pl.DataFrame,
-                     primary_tf: str, secondary_tf: str) -> pl.DataFrame:
+def align_timeframes(
+    df_primary: pl.DataFrame, df_secondary: pl.DataFrame, primary_tf: str, secondary_tf: str
+) -> pl.DataFrame:
     """
     Align two timeframes by matching secondary to primary timestamps.
 
@@ -116,11 +121,13 @@ def align_timeframes(df_primary: pl.DataFrame, df_secondary: pl.DataFrame,
     """
     # Get the columns we need from secondary
     secondary_cols = ["time", "close_velocity_zscore", "close_acceleration_zscore"]
-    df_sec = df_secondary.select(secondary_cols).rename({
-        "close_velocity_zscore": "sec_velocity_zscore",
-        "close_acceleration_zscore": "sec_accel_zscore",
-        "time": "sec_time"
-    })
+    df_sec = df_secondary.select(secondary_cols).rename(
+        {
+            "close_velocity_zscore": "sec_velocity_zscore",
+            "close_acceleration_zscore": "sec_accel_zscore",
+            "time": "sec_time",
+        }
+    )
 
     # For each primary timestamp, find the latest secondary timestamp <= primary
     # Using asof join
@@ -128,7 +135,7 @@ def align_timeframes(df_primary: pl.DataFrame, df_secondary: pl.DataFrame,
         df_sec,
         left_on="time",
         right_on="sec_time",
-        strategy="backward"  # Get most recent secondary candle
+        strategy="backward",  # Get most recent secondary candle
     )
 
     return result
@@ -137,6 +144,7 @@ def align_timeframes(df_primary: pl.DataFrame, df_secondary: pl.DataFrame,
 # =============================================================================
 # SIGNAL DETECTION
 # =============================================================================
+
 
 def detect_entry_signal(row: dict, config: MTFConfig) -> tuple[bool, bool]:
     """
@@ -149,18 +157,16 @@ def detect_entry_signal(row: dict, config: MTFConfig) -> tuple[bool, bool]:
     acc = row.get("close_acceleration_zscore")
 
     primary_signal = False
-    if vel is not None and acc is not None:
-        if not (np.isnan(vel) or np.isnan(acc)):
-            primary_signal = vel < config.entry_velocity_threshold and acc > config.entry_accel_threshold
+    if vel is not None and acc is not None and not (np.isnan(vel) or np.isnan(acc)):
+        primary_signal = vel < config.entry_velocity_threshold and acc > config.entry_accel_threshold
 
     # Secondary timeframe signal
     sec_vel = row.get("sec_velocity_zscore")
     sec_acc = row.get("sec_accel_zscore")
 
     secondary_signal = False
-    if sec_vel is not None and sec_acc is not None:
-        if not (np.isnan(sec_vel) or np.isnan(sec_acc)):
-            secondary_signal = sec_vel < config.entry_velocity_threshold and sec_acc > config.entry_accel_threshold
+    if sec_vel is not None and sec_acc is not None and not (np.isnan(sec_vel) or np.isnan(sec_acc)):
+        secondary_signal = sec_vel < config.entry_velocity_threshold and sec_acc > config.entry_accel_threshold
 
     return primary_signal, secondary_signal
 
@@ -181,6 +187,7 @@ def detect_exit_signal(row: dict, config: MTFConfig) -> bool:
 # =============================================================================
 # KELLY SIZING
 # =============================================================================
+
 
 def calculate_kelly(state: BacktestState, config: MTFConfig, both_confirm: bool) -> float:
     """
@@ -225,8 +232,8 @@ def calculate_kelly(state: BacktestState, config: MTFConfig, both_confirm: bool)
 # BACKTEST ENGINE
 # =============================================================================
 
-def run_mtf_backtest(df: pl.DataFrame, config: MTFConfig,
-                     mode: str = "AND", verbose: bool = True) -> BacktestState:
+
+def run_mtf_backtest(df: pl.DataFrame, config: MTFConfig, mode: str = "AND", verbose: bool = True) -> BacktestState:
     """
     Run multi-timeframe backtest.
 
@@ -271,11 +278,13 @@ def run_mtf_backtest(df: pl.DataFrame, config: MTFConfig,
         else:
             equity = state.capital
 
-        state.equity_curve.append({
-            "time": current_time,
-            "equity": equity,
-            "price": current_price,
-        })
+        state.equity_curve.append(
+            {
+                "time": current_time,
+                "equity": equity,
+                "price": current_price,
+            }
+        )
 
         # Check for exit if in position
         if state.position:
@@ -319,11 +328,10 @@ def run_mtf_backtest(df: pl.DataFrame, config: MTFConfig,
                 if primary_sig or secondary_sig:
                     should_enter = True
                     both_confirm = primary_sig and secondary_sig
-            elif mode == "PRIMARY":
+            elif mode == "PRIMARY" and primary_sig:
                 # Baseline - only primary
-                if primary_sig:
-                    should_enter = True
-                    both_confirm = False
+                should_enter = True
+                both_confirm = False
 
             if should_enter:
                 kelly_pct = calculate_kelly(state, config, both_confirm)
@@ -338,12 +346,14 @@ def run_mtf_backtest(df: pl.DataFrame, config: MTFConfig,
                     entry_reason=f"DIVERGENCE_{mode}",
                     position_size=position_size,
                     shares=shares,
-                    signal_strength=signal_str
+                    signal_strength=signal_str,
                 )
 
                 if verbose and len(state.trades) < 10:
-                    print(f"  ENTRY ({signal_str}): {current_time.strftime('%Y-%m-%d')} @ ${current_price:,.2f} | "
-                          f"Size: ${position_size:,.0f} ({kelly_pct*100:.0f}%)")
+                    print(
+                        f"  ENTRY ({signal_str}): {current_time.strftime('%Y-%m-%d')} @ ${current_price:,.2f} | "
+                        f"Size: ${position_size:,.0f} ({kelly_pct * 100:.0f}%)"
+                    )
 
     # Close any open position
     if state.position:
@@ -365,6 +375,7 @@ def run_mtf_backtest(df: pl.DataFrame, config: MTFConfig,
 # RESULTS ANALYSIS
 # =============================================================================
 
+
 def analyze_results(state: BacktestState, config: MTFConfig) -> dict:
     """Generate comprehensive statistics."""
     if not state.trades:
@@ -374,7 +385,7 @@ def analyze_results(state: BacktestState, config: MTFConfig) -> dict:
     n_wins = sum(1 for t in state.trades if t.pnl >= 0)
     win_rate = n_wins / n_trades if n_trades > 0 else 0
 
-    all_pnl_pct = [t.pnl_pct for t in state.trades]
+    [t.pnl_pct for t in state.trades]
     win_pnl = [t.pnl_pct for t in state.trades if t.pnl >= 0]
     loss_pnl = [t.pnl_pct for t in state.trades if t.pnl < 0]
 
@@ -399,11 +410,11 @@ def analyze_results(state: BacktestState, config: MTFConfig) -> dict:
         years = 1
 
     total_return = (state.capital / config.initial_capital) - 1
-    cagr = (state.capital / config.initial_capital) ** (1/years) - 1 if years > 0 else 0
+    cagr = (state.capital / config.initial_capital) ** (1 / years) - 1 if years > 0 else 0
 
     gross_profit = sum(t.pnl for t in state.trades if t.pnl > 0)
     gross_loss = abs(sum(t.pnl for t in state.trades if t.pnl < 0))
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
     expectancy = (win_rate * avg_win) + ((1 - win_rate) * avg_loss)
 
@@ -446,9 +457,9 @@ def print_comparison(results: dict, mode: str, config: MTFConfig):
     r = results["returns"]
     sig = results["by_signal_strength"]
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"MODE: {mode} | {config.primary_timeframe} + {config.secondary_timeframe}")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"Final Capital:   ${s['final_capital']:>10,.2f}")
     print(f"Total Return:    {s['total_return_pct']:>10.1f}%")
     print(f"CAGR:            {s['cagr_pct']:>10.1f}%")
@@ -460,20 +471,25 @@ def print_comparison(results: dict, mode: str, config: MTFConfig):
     print(f"Profit Factor:   {results['risk']['profit_factor']:>10.2f}")
 
     if sig["single_trades"] > 0 or sig["both_trades"] > 0:
-        print(f"\n--- By Signal Strength ---")
+        print("\n--- By Signal Strength ---")
         if sig["single_trades"] > 0:
-            print(f"Single TF trades: {sig['single_trades']:>5} | "
-                  f"Avg: {sig['single_avg_return']:+.1f}% | "
-                  f"Win: {sig['single_win_rate']:.0f}%")
+            print(
+                f"Single TF trades: {sig['single_trades']:>5} | "
+                f"Avg: {sig['single_avg_return']:+.1f}% | "
+                f"Win: {sig['single_win_rate']:.0f}%"
+            )
         if sig["both_trades"] > 0:
-            print(f"Both TF trades:   {sig['both_trades']:>5} | "
-                  f"Avg: {sig['both_avg_return']:+.1f}% | "
-                  f"Win: {sig['both_win_rate']:.0f}%")
+            print(
+                f"Both TF trades:   {sig['both_trades']:>5} | "
+                f"Avg: {sig['both_avg_return']:+.1f}% | "
+                f"Win: {sig['both_win_rate']:.0f}%"
+            )
 
 
 # =============================================================================
 # MAIN
 # =============================================================================
+
 
 def main():
     """Run multi-timeframe comparison."""
@@ -485,17 +501,17 @@ def main():
 
     # Test different timeframe combinations
     tf_combinations = [
-        ("4h", "1h"),   # Higher TF with lower TF confirmation
-        ("4h", "1d"),   # Lower TF with higher TF confirmation
+        ("4h", "1h"),  # Higher TF with lower TF confirmation
+        ("4h", "1d"),  # Lower TF with higher TF confirmation
         ("1h", "15m"),  # Fast timeframes
     ]
 
     all_results = {}
 
     for primary_tf, secondary_tf in tf_combinations:
-        print(f"\n{'#'*70}")
+        print(f"\n{'#' * 70}")
         print(f"# Testing: {primary_tf} + {secondary_tf}")
-        print(f"{'#'*70}")
+        print(f"{'#' * 70}")
 
         config = MTFConfig(
             primary_timeframe=primary_tf,
@@ -543,15 +559,17 @@ def main():
         for mode, r in modes.items():
             if "error" in r:
                 continue
-            print(f"{combo:<15} | {mode:<8} | "
-                  f"{r['summary']['total_return_pct']:>7.1f}% | "
-                  f"{r['trades']['total']:>6} | "
-                  f"{r['trades']['win_rate_pct']:>6.1f}% | "
-                  f"{r['returns']['expectancy_pct']:>6.2f}%")
+            print(
+                f"{combo:<15} | {mode:<8} | "
+                f"{r['summary']['total_return_pct']:>7.1f}% | "
+                f"{r['trades']['total']:>6} | "
+                f"{r['trades']['win_rate_pct']:>6.1f}% | "
+                f"{r['returns']['expectancy_pct']:>6.2f}%"
+            )
 
     # Save results
     results_file = RESULTS_DIR / "mtf_backtest_results.json"
-    with open(results_file, "w") as f:
+    with results_file.open("w") as f:
         json.dump(all_results, f, indent=2, default=str)
     print(f"\nResults saved to: {results_file}")
 

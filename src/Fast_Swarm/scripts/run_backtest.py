@@ -3,20 +3,20 @@ Multi-timeframe backtest with normal distribution weighting.
 """
 
 import asyncio
-import os
 import sys
+from pathlib import Path
 
 # Add both parent (for Fast_Swarm module) and current (for local_agents)
-script_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.dirname(script_dir)
-parent_of_project = os.path.dirname(project_root)
+script_dir = Path(__file__).parent
+project_root = script_dir.parent
+parent_of_project = project_root.parent
 
-sys.path.insert(0, parent_of_project)  # For Fast_Swarm imports
-sys.path.insert(0, project_root)  # For local_agents imports
+sys.path.insert(0, str(parent_of_project))  # For Fast_Swarm imports
+sys.path.insert(0, str(project_root))  # For local_agents imports
 
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(project_root, "local-utilities", ".env"))
+load_dotenv(project_root / "local-utilities" / ".env")
 
 import logging
 import statistics
@@ -201,7 +201,7 @@ def main():
     # Target: 50% of agents on 2+ windows
     agents_2plus = sum(1 for c in agent_window_counts.values() if c >= 2)
     agents_3plus = sum(1 for c in agent_window_counts.values() if c >= 3)
-    total_windows_possible = len(TIMEFRAME_CONFIG) * 3  # 2 timeframes × 3 windows
+    len(TIMEFRAME_CONFIG) * 3  # 2 timeframes x 3 windows
 
     logger.info("\n--- AGENTS ---")
     logger.info(f"Total: {len(agents)}")

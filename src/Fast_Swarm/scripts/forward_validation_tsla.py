@@ -14,8 +14,8 @@ Timeframe Combinations Tested:
 """
 
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 import polars as pl
 
@@ -23,10 +23,7 @@ import polars as pl
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
-
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 # =============================================================================
 # CONFIGURATION
@@ -125,18 +122,18 @@ def row_to_market_state(row: dict, tf1: str, tf2: str) -> MarketState:
     # Get timestamp
     ts = row.get("timestamp")
     if ts is None:
-        ts = datetime.now(timezone.utc)
+        ts = datetime.now(UTC)
 
     # TF1 values
     tf1_vel = row.get(f"tf_{tf1}_close_velocity_zscore")
     tf1_acc = row.get(f"tf_{tf1}_close_acceleration_zscore")
-    tf1_jerk = row.get(f"tf_{tf1}_close_jerk_zscore")
+    row.get(f"tf_{tf1}_close_jerk_zscore")
     tf1_adx_jerk = row.get(f"tf_{tf1}_adx_14_jerk_zscore")
 
     # TF2 values
     tf2_vel = row.get(f"tf_{tf2}_close_velocity_zscore")
     tf2_acc = row.get(f"tf_{tf2}_close_acceleration_zscore")
-    tf2_jerk = row.get(f"tf_{tf2}_close_jerk_zscore")
+    row.get(f"tf_{tf2}_close_jerk_zscore")
     tf2_adx_jerk = row.get(f"tf_{tf2}_adx_14_jerk_zscore")
 
     return MarketState(
@@ -295,8 +292,8 @@ def main():
 
     # Check data exists
     if not TSLA_DATA_DIR.exists():
-        print(f"ERROR: Test data directory not found!")
-        print(f"       Run tsla_csv_to_test_parquet.py first")
+        print("ERROR: Test data directory not found!")
+        print("       Run tsla_csv_to_test_parquet.py first")
         return
 
     # List available files

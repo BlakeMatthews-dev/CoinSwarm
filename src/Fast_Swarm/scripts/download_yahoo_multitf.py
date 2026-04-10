@@ -10,13 +10,12 @@ Yahoo limitations:
 """
 
 import sys
-from pathlib import Path
-from datetime import datetime, timedelta
 import warnings
+from pathlib import Path
 
-import yfinance as yf
-import polars as pl
 import numpy as np
+import polars as pl
+import yfinance as yf
 
 warnings.filterwarnings("ignore")
 

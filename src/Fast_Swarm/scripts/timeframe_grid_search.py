@@ -8,12 +8,9 @@ Tests different timeframe pairs for the AJ signal (acc + ADX_jerk):
 For each combo, requires BOTH timeframes to show DEFENSIVE signal.
 """
 
+import statistics
 import sys
 from pathlib import Path
-from datetime import datetime
-import statistics
-import math
-from itertools import combinations
 
 import polars as pl
 
@@ -338,7 +335,7 @@ def run_timeframe_grid():
         baseline_summary = tf_summaries.get("1h/4h", {})
 
         if best_pair == "1h/4h":
-            print(f"KEEP BASELINE: 1h/4h is already optimal")
+            print("KEEP BASELINE: 1h/4h is already optimal")
             print(f"  Avg ROI diff: {best_summary['avg_roi']:+.1f}%")
         elif best_summary["avg_roi"] > baseline_summary.get("avg_roi", 0) + 5:
             print(f"CONSIDER SWITCHING TO: {best_pair}")
@@ -346,7 +343,7 @@ def run_timeframe_grid():
             print(f"  Improvement: {best_summary['avg_roi'] - baseline_summary.get('avg_roi', 0):+.1f}%")
         else:
             print(f"MARGINAL IMPROVEMENT: {best_pair} slightly better but within noise")
-            print(f"  Recommend sticking with 1h/4h for stability")
+            print("  Recommend sticking with 1h/4h for stability")
 
 
 if __name__ == "__main__":

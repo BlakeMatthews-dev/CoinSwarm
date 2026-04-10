@@ -16,11 +16,10 @@ Full metrics suite:
 - Max drawdown
 """
 
+import math
+import statistics
 import sys
 from pathlib import Path
-from datetime import datetime
-import statistics
-import math
 
 import polars as pl
 
@@ -51,8 +50,8 @@ def compute_daily_returns(equity_curve: list) -> list:
         return []
     returns = []
     for i in range(1, len(equity_curve)):
-        if equity_curve[i-1] > 0:
-            ret = (equity_curve[i] - equity_curve[i-1]) / equity_curve[i-1]
+        if equity_curve[i - 1] > 0:
+            ret = (equity_curve[i] - equity_curve[i - 1]) / equity_curve[i - 1]
             returns.append(ret)
     return returns
 
@@ -120,7 +119,7 @@ def load_all_symbols() -> dict:
         try:
             df = pl.read_parquet(f).sort("timestamp")
             data[symbol] = {"rows": df.to_dicts()}
-        except:
+        except Exception:
             pass
     return data
 
@@ -223,11 +222,11 @@ def backtest_with_thresholds(symbol: str, rows: list, acc_thresh: float, jerk_th
 
 
 def run_jitter_test():
-    print("="*100)
+    print("=" * 100)
     print("PARAMETER JITTER TEST: Validating AJ Config Robustness")
-    print("="*100)
+    print("=" * 100)
     print()
-    print("Base thresholds: acc < %.1f, jerk < %.1f" % (BASE_ACC, BASE_JERK))
+    print(f"Base thresholds: acc < {BASE_ACC:.1f}, jerk < {BASE_JERK:.1f}")
     print("Testing +/- 30%% and +/- 50%% variations")
     print()
 
@@ -286,70 +285,78 @@ def run_jitter_test():
             }
 
     # Display results - ROI
-    print("="*100)
+    print("=" * 100)
     print("JITTER TEST RESULTS: ROI (Return on Investment)")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Jitter':<10} {'Acc':>8} {'Jerk':>8} {'ROI Diff':>12} {'Win%':>8} {'Def%':>8}")
-    print("-"*60)
+    print("-" * 60)
 
-    base_roi = jitter_results.get("base", {}).get("avg_roi_diff", 0)
+    jitter_results.get("base", {}).get("avg_roi_diff", 0)
 
     for jitter_name, _ in JITTER_LEVELS:
         if jitter_name in jitter_results:
             r = jitter_results[jitter_name]
-            print(f"{jitter_name:<10} {r['acc']:>8.2f} {r['jerk']:>8.2f} {r['avg_roi_diff']:>+11.1f}% {r['roi_win_pct']:>7.0f}% {r['avg_def_pct']:>7.1f}%")
+            print(
+                f"{jitter_name:<10} {r['acc']:>8.2f} {r['jerk']:>8.2f} {r['avg_roi_diff']:>+11.1f}% {r['roi_win_pct']:>7.0f}% {r['avg_def_pct']:>7.1f}%"
+            )
 
     # Display results - Sharpe
     print()
-    print("="*100)
+    print("=" * 100)
     print("JITTER TEST RESULTS: SHARPE RATIO")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Jitter':<10} {'CTC Sharpe':>12} {'B&H Sharpe':>12} {'Sharpe Diff':>14} {'Win%':>8}")
-    print("-"*60)
+    print("-" * 60)
 
     for jitter_name, _ in JITTER_LEVELS:
         if jitter_name in jitter_results:
             r = jitter_results[jitter_name]
-            print(f"{jitter_name:<10} {r['avg_ctc_sharpe']:>12.2f} {r['avg_bh_sharpe']:>12.2f} {r['avg_sharpe_diff']:>+13.2f} {r['sharpe_win_pct']:>7.0f}%")
+            print(
+                f"{jitter_name:<10} {r['avg_ctc_sharpe']:>12.2f} {r['avg_bh_sharpe']:>12.2f} {r['avg_sharpe_diff']:>+13.2f} {r['sharpe_win_pct']:>7.0f}%"
+            )
 
     # Display results - Sortino
     print()
-    print("="*100)
+    print("=" * 100)
     print("JITTER TEST RESULTS: SORTINO RATIO (downside risk only)")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Jitter':<10} {'CTC Sortino':>12} {'B&H Sortino':>12} {'Sortino Diff':>14} {'Win%':>8}")
-    print("-"*60)
+    print("-" * 60)
 
     for jitter_name, _ in JITTER_LEVELS:
         if jitter_name in jitter_results:
             r = jitter_results[jitter_name]
-            print(f"{jitter_name:<10} {r['avg_ctc_sortino']:>12.2f} {r['avg_bh_sortino']:>12.2f} {r['avg_sortino_diff']:>+13.2f} {r['sortino_win_pct']:>7.0f}%")
+            print(
+                f"{jitter_name:<10} {r['avg_ctc_sortino']:>12.2f} {r['avg_bh_sortino']:>12.2f} {r['avg_sortino_diff']:>+13.2f} {r['sortino_win_pct']:>7.0f}%"
+            )
 
     # Display results - Calmar
     print()
-    print("="*100)
+    print("=" * 100)
     print("JITTER TEST RESULTS: CALMAR RATIO (CAGR / Max Drawdown)")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Jitter':<10} {'CTC Calmar':>12} {'B&H Calmar':>12} {'Calmar Diff':>14} {'Win%':>8}")
-    print("-"*60)
+    print("-" * 60)
 
     for jitter_name, _ in JITTER_LEVELS:
         if jitter_name in jitter_results:
             r = jitter_results[jitter_name]
-            print(f"{jitter_name:<10} {r['avg_ctc_calmar']:>12.2f} {r['avg_bh_calmar']:>12.2f} {r['avg_calmar_diff']:>+13.2f} {r['calmar_win_pct']:>7.0f}%")
+            print(
+                f"{jitter_name:<10} {r['avg_ctc_calmar']:>12.2f} {r['avg_bh_calmar']:>12.2f} {r['avg_calmar_diff']:>+13.2f} {r['calmar_win_pct']:>7.0f}%"
+            )
 
     # Display results - Drawdown
     print()
-    print("="*100)
+    print("=" * 100)
     print("JITTER TEST RESULTS: MAX DRAWDOWN")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Jitter':<10} {'CTC DD':>12} {'B&H DD':>12} {'DD Diff':>14}")
-    print("-"*55)
+    print("-" * 55)
 
     for jitter_name, _ in JITTER_LEVELS:
         if jitter_name in jitter_results:
@@ -358,29 +365,32 @@ def run_jitter_test():
 
     # Analysis
     print()
-    print("="*100)
+    print("=" * 100)
     print("MULTI-METRIC ROBUSTNESS ANALYSIS")
-    print("="*100)
+    print("=" * 100)
     print()
 
     # Helper to get 30% range values (use 0.31 to avoid floating point issues)
     def get_30pct_values(metric_key):
-        return [jitter_results[n][metric_key] for n, m in JITTER_LEVELS
-                if n in jitter_results and (n == "base" or abs(m - 1.0) <= 0.31)]
+        return [
+            jitter_results[n][metric_key]
+            for n, m in JITTER_LEVELS
+            if n in jitter_results and (n == "base" or abs(m - 1.0) <= 0.31)
+        ]
 
     # Check each metric for robustness
     metrics_to_check = [
-        ("ROI Diff", "avg_roi_diff", True),       # True = positive is good
+        ("ROI Diff", "avg_roi_diff", True),  # True = positive is good
         ("Sharpe Diff", "avg_sharpe_diff", True),
         ("Sortino Diff", "avg_sortino_diff", True),
         ("Calmar Diff", "avg_calmar_diff", True),
-        ("DD Diff", "avg_dd_diff", False),         # False = negative is good (less DD)
+        ("DD Diff", "avg_dd_diff", False),  # False = negative is good (less DD)
     ]
 
     print("Checking if CTC beats B&H across all +/-30% threshold variations:")
     print()
     print(f"{'Metric':<15} {'Min':>10} {'Max':>10} {'All >0?':>10} {'Status':>10}")
-    print("-"*60)
+    print("-" * 60)
 
     all_pass = True
     for metric_name, metric_key, positive_is_good in metrics_to_check:
@@ -401,23 +411,25 @@ def run_jitter_test():
     print()
 
     # Summary table comparing base to jittered
-    print("="*100)
+    print("=" * 100)
     print("SUMMARY: Base vs Jittered Performance")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Jitter':<10} {'ROI':>10} {'Sharpe':>10} {'Sortino':>10} {'Calmar':>10} {'DD':>10}")
-    print("-"*65)
+    print("-" * 65)
 
     for jitter_name, _ in JITTER_LEVELS:
         if jitter_name in jitter_results:
             r = jitter_results[jitter_name]
-            print(f"{jitter_name:<10} {r['avg_roi_diff']:>+9.1f}% {r['avg_sharpe_diff']:>+9.2f} {r['avg_sortino_diff']:>+9.2f} {r['avg_calmar_diff']:>+9.2f} {r['avg_dd_diff']:>+9.1f}%")
+            print(
+                f"{jitter_name:<10} {r['avg_roi_diff']:>+9.1f}% {r['avg_sharpe_diff']:>+9.2f} {r['avg_sortino_diff']:>+9.2f} {r['avg_calmar_diff']:>+9.2f} {r['avg_dd_diff']:>+9.1f}%"
+            )
 
     # Final verdict
     print()
-    print("="*100)
+    print("=" * 100)
     print("FINAL VERDICT")
-    print("="*100)
+    print("=" * 100)
     print()
 
     if all_pass:
@@ -429,9 +441,9 @@ def run_jitter_test():
 
     # Sensitivity analysis
     print()
-    print("="*100)
+    print("=" * 100)
     print("SENSITIVITY ANALYSIS")
-    print("="*100)
+    print("=" * 100)
     print()
 
     # Compare looser vs tighter across all metrics

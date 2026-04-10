@@ -8,10 +8,11 @@ Key questions:
 4. What happens after extreme values?
 """
 
-import polars as pl
-from pathlib import Path
-import numpy as np
 from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 RESULTS_DIR = Path("c:/fast_swarm/data/analysis_results")
@@ -45,9 +46,9 @@ def main():
 
     # Add forward returns
     for h in [1, 5, 10, 30, 60]:
-        df = df.with_columns([
-            ((pl.col("close").shift(-h) - pl.col("close")) / pl.col("close") * 100).alias(f"fwd_return_{h}")
-        ])
+        df = df.with_columns(
+            [((pl.col("close").shift(-h) - pl.col("close")) / pl.col("close") * 100).alias(f"fwd_return_{h}")]
+        )
 
     # ======================================================================
     # PART 1: DO SNAP/CRACKLE/POP PREDICT FUTURE RETURNS?
@@ -247,7 +248,7 @@ def main():
 
     # Write results
     results_file = RESULTS_DIR / "snap_crackle_pop_analysis.txt"
-    with open(results_file, "w") as f:
+    with results_file.open("w") as f:
         f.write("\n".join(results))
 
     print(f"\nResults written to: {results_file}")

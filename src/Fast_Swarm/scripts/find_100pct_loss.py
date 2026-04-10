@@ -1,7 +1,8 @@
 """Find trades with -100% or worse PnL (calculation errors)."""
 
-from Fast_Swarm.Database import get_sync_session
 from sqlalchemy import text
+
+from Fast_Swarm.Database import get_sync_session
 
 # Find impossible trades
 QUERY = """

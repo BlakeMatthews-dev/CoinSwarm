@@ -3,14 +3,15 @@
 
 import asyncio
 
+from sqlmodel import select
+
 from Fast_Swarm.Database import async_session_maker
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
-from sqlmodel import select
 
 
 async def main():
     async with async_session_maker() as session:
-        result = await session.exec(select(Pattern).where(Pattern.is_active == True))
+        result = await session.exec(select(Pattern).where(Pattern.is_active))
         patterns = result.all()
         print(f"Found {len(patterns)} active patterns")
         if patterns:

@@ -4,17 +4,16 @@ Test Bear Protection Service with real data.
 Shows regime changes over time and validates the service logic.
 """
 
-import polars as pl
-from pathlib import Path
-from datetime import datetime, timezone
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
 
 # Add src directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -51,7 +50,7 @@ def load_mtf(symbol: str = "BTC"):
 def row_to_market_state(row: dict, symbol: str) -> MarketState:
     """Convert dataframe row to MarketState."""
     return MarketState(
-        time=row.get("time", datetime.now(timezone.utc)),
+        time=row.get("time", datetime.now(UTC)),
         symbol=symbol,
         tf_1h_vel=row.get("tf_1h_close_velocity_zscore"),
         tf_1h_acc=row.get("tf_1h_close_acceleration_zscore"),

@@ -327,7 +327,7 @@ DASHBOARD: Dashboard | None = None
 
 def load_config():
     """Load tokens configuration."""
-    with open(TOKENS_CONFIG, encoding="utf-8") as f:
+    with TOKENS_CONFIG.open(encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -343,7 +343,7 @@ def load_api_keys():
     # Try .env.api-keys.backup first
     env_backup = PROJECT_ROOT / ".env.api-keys.backup"
     if env_backup.exists():
-        with open(env_backup, encoding="utf-8") as f:
+        with env_backup.open(encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line.startswith("BIRDEYE_API_KEY="):
@@ -354,7 +354,7 @@ def load_api_keys():
     # Try .env.dont_delete_yet_human_said_so for Binance
     env_dont_delete = PROJECT_ROOT / ".env.dont_delete_yet_human_said_so"
     if env_dont_delete.exists():
-        with open(env_dont_delete, encoding="utf-8") as f:
+        with env_dont_delete.open(encoding="utf-8") as f:
             content = f.read()
             # Look for API Key section
             if "API Key:" in content:
@@ -363,9 +363,8 @@ def load_api_keys():
                     if line.strip() == "API Key:":
                         if i + 1 < len(lines):
                             keys["binance_api"] = lines[i + 1].strip()
-                    elif line.strip() == "Secret Key:":
-                        if i + 1 < len(lines):
-                            keys["binance_secret"] = lines[i + 1].strip()
+                    elif line.strip() == "Secret Key:" and i + 1 < len(lines):
+                        keys["binance_secret"] = lines[i + 1].strip()
             # Also get CryptoCompare if not found yet
             if not keys["cryptocompare"]:
                 for line in content.split("\n"):
@@ -902,13 +901,12 @@ async def backfill_asset(
     day_ms = 86400000  # 1 day in milliseconds
 
     # In full history mode, always fetch full range regardless of existing data
-    if FORCE_FULL_HISTORY:
-        if existing_min:
-            historical_gap = (existing_min - start_ts) / day_ms
-            if historical_gap > 7:
-                logger.info(
-                    f"Full history mode: {asset} {timeframe} - fetching {historical_gap:.0f} days before existing data"
-                )
+    if FORCE_FULL_HISTORY and existing_min:
+        historical_gap = (existing_min - start_ts) / day_ms
+        if historical_gap > 7:
+            logger.info(
+                f"Full history mode: {asset} {timeframe} - fetching {historical_gap:.0f} days before existing data"
+            )
 
     if existing_min and existing_max and not FORCE_FULL_HISTORY:
         # Check if we have recent data (within last 2 days)
@@ -1048,7 +1046,7 @@ async def backfill_canonical_periods(
     api_keys: dict,
     token_mints: dict,
     assets: list,
-    minute_timeframes: list = None,
+    minute_timeframes: list | None = None,
 ):
     """Backfill minute-level data for canonical periods (crashes, blow-offs, etc).
 
@@ -1153,10 +1151,9 @@ async def backfill_canonical_periods(
                 existing_min, existing_max = get_existing_range(conn, asset, timeframe)
 
                 # If we have data covering this period, skip
-                if existing_min and existing_max:
-                    if existing_min <= start_ts and existing_max >= end_ts:
-                        completed += 1
-                        continue
+                if existing_min and existing_max and existing_min <= start_ts and existing_max >= end_ts:
+                    completed += 1
+                    continue
 
                 # Fetch the period data
                 try:
@@ -1578,7 +1575,7 @@ async def main():
         local_env = SCRIPT_DIR / ".env"
         access_token = ""
         if local_env.exists():
-            with open(local_env, encoding="utf-8") as f:
+            with local_env.open(encoding="utf-8") as f:
                 client_id = ""
                 for line in f:
                     if line.startswith("CF_ACCESS_CLIENT_ID="):

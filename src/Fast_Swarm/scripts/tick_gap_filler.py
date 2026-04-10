@@ -92,7 +92,7 @@ def fetch_coinbase_trades(symbol: str, start_time: datetime, end_time: datetime)
     consecutive_errors = 0
     max_consecutive_errors = 3
 
-    for iteration in range(max_iterations):
+    for _iteration in range(max_iterations):
         try:
             response = requests.get(url, params=params, timeout=10)
             response.raise_for_status()
@@ -158,7 +158,7 @@ def insert_ticks(conn, trades: list[dict]):
             SELECT column_name FROM information_schema.columns
             WHERE table_name = 'exchange_ticks'
         """)
-        columns = [r[0] for r in cur.fetchall()]
+        [r[0] for r in cur.fetchall()]
 
         inserted = 0
         for trade in trades:
@@ -299,7 +299,7 @@ def fill_gaps(conn, dry_run: bool = False, threshold_min: float = DEFAULT_FILL_T
             time.sleep(1)  # Rate limit between gaps
 
 
-def rollup_all(conn, start_time: datetime = None, end_time: datetime = None):
+def rollup_all(conn, start_time: datetime | None = None, end_time: datetime | None = None):
     """Roll up all tick data to candles."""
     print("=" * 70)
     print("ROLLING UP TICKS TO CANDLES")

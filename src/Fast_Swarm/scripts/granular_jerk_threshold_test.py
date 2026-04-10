@@ -8,14 +8,15 @@ This isolates the effect of jerk threshold on bear protection performance.
 Uses AJ (Acceleration + Jerk) signal composition only.
 """
 
-import polars as pl
-from pathlib import Path
-from datetime import datetime, timezone
-from dataclasses import dataclass
-from typing import Optional, List, Tuple, Dict, Any
-from enum import Enum
-import sys
 import json
+import sys
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
@@ -33,6 +34,7 @@ class Regime(Enum):
 @dataclass
 class JerkThresholdConfig:
     """Config for testing a specific jerk threshold with AJ signals."""
+
     name: str
     jerk_threshold: float
     # Fixed parameters (optimal from grid search)
@@ -75,7 +77,7 @@ class ConfigurableBearProtection:
             return False
         return acc > self.config.entry_acc_threshold
 
-    def evaluate(self, row: dict) -> Tuple[Regime, float]:
+    def evaluate(self, row: dict) -> tuple[Regime, float]:
         exit_signals = []
         entry_signals = []
 
@@ -123,28 +125,28 @@ TEST_WINDOWS = [
         "symbol": "BTC",
         "start": datetime(2021, 1, 1, 0, 0, 0),
         "end": datetime(2021, 4, 14, 23, 59, 59),
-        "type": "bull"
+        "type": "bull",
     },
     {
         "name": "BTC 2020-2021 Recovery",
         "symbol": "BTC",
         "start": datetime(2020, 10, 1, 0, 0, 0),
         "end": datetime(2021, 1, 1, 0, 0, 0),
-        "type": "bull"
+        "type": "bull",
     },
     {
         "name": "BTC 2023 Recovery",
         "symbol": "BTC",
         "start": datetime(2023, 1, 1, 0, 0, 0),
         "end": datetime(2023, 7, 1, 0, 0, 0),
-        "type": "bull"
+        "type": "bull",
     },
     {
         "name": "BTC 2024 ETF Rally",
         "symbol": "BTC",
         "start": datetime(2024, 1, 1, 0, 0, 0),
         "end": datetime(2024, 3, 15, 0, 0, 0),
-        "type": "bull"
+        "type": "bull",
     },
     # CRASH MARKETS
     {
@@ -152,28 +154,28 @@ TEST_WINDOWS = [
         "symbol": "BTC",
         "start": datetime(2020, 2, 1, 0, 0, 0),
         "end": datetime(2020, 4, 1, 0, 0, 0),
-        "type": "crash"
+        "type": "crash",
     },
     {
         "name": "May 2021 Crash",
         "symbol": "BTC",
         "start": datetime(2021, 5, 1, 0, 0, 0),
         "end": datetime(2021, 6, 30, 0, 0, 0),
-        "type": "crash"
+        "type": "crash",
     },
     {
         "name": "Nov 2021 Top",
         "symbol": "BTC",
         "start": datetime(2021, 11, 1, 0, 0, 0),
         "end": datetime(2021, 12, 31, 0, 0, 0),
-        "type": "crash"
+        "type": "crash",
     },
     {
         "name": "Luna Collapse",
         "symbol": "BTC",
         "start": datetime(2022, 5, 1, 0, 0, 0),
         "end": datetime(2022, 6, 30, 0, 0, 0),
-        "type": "crash"
+        "type": "crash",
     },
 ]
 
@@ -191,8 +193,8 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
         print(f"  Error loading data for {symbol}: {e}")
         return None
 
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
@@ -202,12 +204,10 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -222,9 +222,9 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 
 def get_agent_from_db():
     import psycopg2
+
     conn = psycopg2.connect(
-        host="localhost", port="5432", database="coinswarm",
-        user="coinswarm", password="coinswarm_dev_2024"
+        host="localhost", port="5432", database="coinswarm", user="coinswarm", password="coinswarm_dev_2024"
     )
     cur = conn.cursor()
     cur.execute("""
@@ -236,19 +236,16 @@ def get_agent_from_db():
     conn.close()
 
     if row:
-        return {
-            "traits": row[0] or {},
-            "patterns": (row[1] or {}).get("base", [])
-        }
+        return {"traits": row[0] or {}, "patterns": (row[1] or {}).get("base", [])}
     return None
 
 
-def check_pattern_entry(pattern: dict, indicators: dict, min_confidence: float = 0.3) -> Tuple[bool, float]:
+def check_pattern_entry(pattern: dict, indicators: dict, min_confidence: float = 0.3) -> tuple[bool, float]:
     matcher = PatternMatcher(pattern=pattern, min_confidence=min_confidence)
     return matcher.should_enter(indicators)
 
 
-def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None) -> Dict[str, Any]:
+def simulate(df, traits, patterns, config: JerkThresholdConfig | None = None) -> dict[str, Any]:
     """Run backtest simulation with given config."""
     service = ConfigurableBearProtection(config) if config else None
 
@@ -305,18 +302,20 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
             if should_exit:
                 pnl = position["size"] * pnl_pct
                 capital += pnl
-                trades.append({
-                    "entry_price": entry_price,
-                    "exit_price": price,
-                    "pnl_pct": pnl_pct,
-                    "pnl": pnl,
-                    "reason": exit_reason
-                })
+                trades.append(
+                    {
+                        "entry_price": entry_price,
+                        "exit_price": price,
+                        "pnl_pct": pnl_pct,
+                        "pnl": pnl,
+                        "reason": exit_reason,
+                    }
+                )
                 position = None
 
         if not position:
             for pattern in patterns:
-                should_enter, confidence = check_pattern_entry(pattern, indicators)
+                should_enter, _confidence = check_pattern_entry(pattern, indicators)
                 if should_enter:
                     if config and regime == Regime.DEFENSIVE:
                         blocked_entries += 1
@@ -327,10 +326,7 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
                         size = min(size, capital * max_pos)
 
                     if size > 0:
-                        position = {
-                            "entry_price": price,
-                            "size": size
-                        }
+                        position = {"entry_price": price, "size": size}
                     break
 
         if capital > peak:
@@ -345,13 +341,15 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
         pnl_pct = (final_price - position["entry_price"]) / position["entry_price"]
         pnl = position["size"] * pnl_pct
         capital += pnl
-        trades.append({
-            "entry_price": position["entry_price"],
-            "exit_price": final_price,
-            "pnl_pct": pnl_pct,
-            "pnl": pnl,
-            "reason": "end_of_period"
-        })
+        trades.append(
+            {
+                "entry_price": position["entry_price"],
+                "exit_price": final_price,
+                "pnl_pct": pnl_pct,
+                "pnl": pnl,
+                "reason": "end_of_period",
+            }
+        )
 
     total_return = (capital - initial_capital) / initial_capital
     wins = len([t for t in trades if t["pnl"] > 0])
@@ -365,7 +363,7 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
         "regime_hours": regime_counts,
         "veto_exits": veto_exits,
         "blocked_entries": blocked_entries,
-        "trades": trades
+        "trades": trades,
     }
 
 
@@ -395,16 +393,12 @@ def run_granular_jerk_tests():
     all_results = {
         "metadata": {
             "run_date": datetime.now().isoformat(),
-            "fixed_params": {
-                "signals": "AJ (Acceleration + Jerk)",
-                "acceleration_threshold": -2.5,
-                "tf_confirm": 2
-            },
+            "fixed_params": {"signals": "AJ (Acceleration + Jerk)", "acceleration_threshold": -2.5, "tf_confirm": 2},
             "jerk_thresholds_tested": JERK_THRESHOLDS,
-            "windows_tested": [w["name"] for w in TEST_WINDOWS]
+            "windows_tested": [w["name"] for w in TEST_WINDOWS],
         },
         "by_window": {},
-        "by_threshold": {}
+        "by_threshold": {},
     }
 
     # Process each window
@@ -417,7 +411,7 @@ def run_granular_jerk_tests():
 
         df = load_mtf_for_period(window["symbol"], window["start"], window["end"])
         if df is None or len(df) == 0:
-            print(f"  No data available")
+            print("  No data available")
             continue
 
         total_hours = len(df)
@@ -432,7 +426,7 @@ def run_granular_jerk_tests():
             "type": window_type,
             "total_hours": total_hours,
             "baseline": baseline_result,
-            "thresholds": {}
+            "thresholds": {},
         }
 
         # Test each jerk threshold
@@ -440,10 +434,7 @@ def run_granular_jerk_tests():
         print(f"  {'-' * 65}")
 
         for jerk_thresh in JERK_THRESHOLDS:
-            config = JerkThresholdConfig(
-                name=f"jerk_{abs(jerk_thresh):.1f}",
-                jerk_threshold=jerk_thresh
-            )
+            config = JerkThresholdConfig(name=f"jerk_{abs(jerk_thresh):.1f}", jerk_threshold=jerk_thresh)
 
             result = simulate(df, traits, patterns, config)
             bp_delta = result["total_return"] - baseline_return
@@ -451,7 +442,9 @@ def run_granular_jerk_tests():
             defensive_hours = result["regime_hours"]["DEFENSIVE"]
             defensive_pct = defensive_hours / total_hours * 100 if total_hours > 0 else 0
 
-            print(f"  {jerk_thresh:<8.1f} | {result['total_return']:>+8.2%} | {bp_delta:>+8.2%} | {defensive_pct:>8.1f}% | {result['total_trades']:>6} | {result['veto_exits']:>6}")
+            print(
+                f"  {jerk_thresh:<8.1f} | {result['total_return']:>+8.2%} | {bp_delta:>+8.2%} | {defensive_pct:>8.1f}% | {result['total_trades']:>6} | {result['veto_exits']:>6}"
+            )
 
             all_results["by_window"][window_name]["thresholds"][f"{jerk_thresh:.1f}"] = {
                 "total_return": result["total_return"],
@@ -460,7 +453,7 @@ def run_granular_jerk_tests():
                 "defensive_pct": defensive_pct,
                 "veto_exits": result["veto_exits"],
                 "blocked_entries": result["blocked_entries"],
-                "regime_hours": result["regime_hours"]
+                "regime_hours": result["regime_hours"],
             }
 
     # Aggregate by threshold
@@ -471,7 +464,7 @@ def run_granular_jerk_tests():
     bull_windows = [w["name"] for w in TEST_WINDOWS if w["type"] == "bull"]
     crash_windows = [w["name"] for w in TEST_WINDOWS if w["type"] == "crash"]
 
-    print(f"\n--- BULL MARKETS (minimize drag) ---")
+    print("\n--- BULL MARKETS (minimize drag) ---")
     print(f"{'Jerk':<8} | {'Avg BP Delta':<12} | {'Avg DEFENS %':<12} | {'Avg Trades':<10}")
     print("-" * 50)
 
@@ -493,16 +486,18 @@ def run_granular_jerk_tests():
         avg_defensive = sum(defensive_pcts) / len(defensive_pcts) if defensive_pcts else 0
         avg_trades = sum(trades) / len(trades) if trades else 0
 
-        bull_analysis.append({
-            "threshold": jerk_thresh,
-            "avg_bp_delta": avg_bp_delta,
-            "avg_defensive_pct": avg_defensive,
-            "avg_trades": avg_trades
-        })
+        bull_analysis.append(
+            {
+                "threshold": jerk_thresh,
+                "avg_bp_delta": avg_bp_delta,
+                "avg_defensive_pct": avg_defensive,
+                "avg_trades": avg_trades,
+            }
+        )
 
         print(f"{jerk_thresh:<8.1f} | {avg_bp_delta:>+10.2%} | {avg_defensive:>10.1f}% | {avg_trades:>8.1f}")
 
-    print(f"\n--- CRASH MARKETS (maximize protection) ---")
+    print("\n--- CRASH MARKETS (maximize protection) ---")
     print(f"{'Jerk':<8} | {'Avg BP Delta':<12} | {'Avg DEFENS %':<12} | {'Avg Vetoes':<10}")
     print("-" * 50)
 
@@ -524,12 +519,14 @@ def run_granular_jerk_tests():
         avg_defensive = sum(defensive_pcts) / len(defensive_pcts) if defensive_pcts else 0
         avg_vetoes = sum(vetoes) / len(vetoes) if vetoes else 0
 
-        crash_analysis.append({
-            "threshold": jerk_thresh,
-            "avg_bp_delta": avg_bp_delta,
-            "avg_defensive_pct": avg_defensive,
-            "avg_vetoes": avg_vetoes
-        })
+        crash_analysis.append(
+            {
+                "threshold": jerk_thresh,
+                "avg_bp_delta": avg_bp_delta,
+                "avg_defensive_pct": avg_defensive,
+                "avg_vetoes": avg_vetoes,
+            }
+        )
 
         print(f"{jerk_thresh:<8.1f} | {avg_bp_delta:>+10.2%} | {avg_defensive:>10.1f}% | {avg_vetoes:>8.1f}")
 
@@ -553,13 +550,15 @@ def run_granular_jerk_tests():
     # Find sweet spot
     print("\n--- FINDING SWEET SPOT (Bull drag < 2% AND positive crash protection) ---")
     candidates = []
-    for bull, crash in zip(bull_analysis, crash_analysis):
+    for bull, crash in zip(bull_analysis, crash_analysis, strict=False):
         net = bull["avg_bp_delta"] + crash["avg_bp_delta"]
         is_candidate = bull["avg_bp_delta"] > -0.02 and crash["avg_bp_delta"] > 0
         marker = " <-- CANDIDATE" if is_candidate else ""
         if is_candidate:
             candidates.append(bull["threshold"])
-        print(f"jerk < {bull['threshold']:.1f}: Bull {bull['avg_bp_delta']:+.2%} + Crash {crash['avg_bp_delta']:+.2%} = Net {net:+.2%}{marker}")
+        print(
+            f"jerk < {bull['threshold']:.1f}: Bull {bull['avg_bp_delta']:+.2%} + Crash {crash['avg_bp_delta']:+.2%} = Net {net:+.2%}{marker}"
+        )
 
     if candidates:
         print(f"\nRECOMMENDED: jerk < {candidates[0]:.1f} (first threshold meeting criteria)")
@@ -570,13 +569,13 @@ def run_granular_jerk_tests():
         "crash": crash_analysis,
         "best_for_bulls": best_bull,
         "best_for_crashes": best_crash,
-        "sweet_spot_candidates": candidates
+        "sweet_spot_candidates": candidates,
     }
 
     output_path = Path(__file__).parent.parent.parent.parent.parent / "data" / "granular_jerk_results.json"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(output_path, "w") as f:
+    with output_path.open("w") as f:
         json.dump(all_results, f, indent=2, default=str)
 
     print(f"\n\nResults saved to: {output_path}")

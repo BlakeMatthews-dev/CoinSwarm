@@ -25,7 +25,7 @@ def get_model_name():
     try:
         resp = httpx.get(f"{VLLM_URL}/v1/models", timeout=5.0)
         return resp.json()["data"][0]["id"]
-    except:
+    except Exception:
         return None
 
 
@@ -116,7 +116,7 @@ def test_real_candles(model: str, max_candles: int = 50):
                     continue
 
                 entry_price = float(candle["close"])
-                mfe, mae, _ = calculate_mfe_mae(forward[1:], entry_price)
+                mfe, _mae, _ = calculate_mfe_mae(forward[1:], entry_price)
 
                 prompt = format_entry_prompt([], candle, regime)
                 resp = httpx.post(

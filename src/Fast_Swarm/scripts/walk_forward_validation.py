@@ -14,11 +14,10 @@ This is different from jitter test:
 - Walk-forward = time realism ("would this thermometer have predicted winter?")
 """
 
+import math
+import statistics
 import sys
 from pathlib import Path
-from datetime import datetime
-import statistics
-import math
 
 import polars as pl
 
@@ -42,8 +41,8 @@ def compute_daily_returns(equity_curve: list) -> list:
         return []
     returns = []
     for i in range(1, len(equity_curve)):
-        if equity_curve[i-1] > 0:
-            ret = (equity_curve[i] - equity_curve[i-1]) / equity_curve[i-1]
+        if equity_curve[i - 1] > 0:
+            ret = (equity_curve[i] - equity_curve[i - 1]) / equity_curve[i - 1]
             returns.append(ret)
     return returns
 
@@ -92,7 +91,7 @@ def load_all_symbols() -> dict:
         try:
             df = pl.read_parquet(f).sort("timestamp")
             data[symbol] = df.to_dicts()
-        except:
+        except Exception:
             pass
     return data
 
@@ -172,9 +171,9 @@ def backtest_period(rows: list) -> dict:
 
 
 def run_walk_forward():
-    print("="*100)
+    print("=" * 100)
     print("WALK-FORWARD VALIDATION: Time-Pure Out-of-Sample Testing")
-    print("="*100)
+    print("=" * 100)
     print()
     print("Testing if AJ config (acc < -1.5, jerk < -0.5) would have worked")
     print("BEFORE the crises it was designed to handle.")
@@ -242,23 +241,27 @@ def run_walk_forward():
 
     # Display results
     print()
-    print("="*100)
+    print("=" * 100)
     print("WALK-FORWARD RESULTS BY YEAR")
-    print("="*100)
+    print("=" * 100)
     print()
-    print(f"{'Year':<8} {'Stocks':>8} {'ROI Diff':>12} {'Win%':>8} {'DD Diff':>12} {'Sharpe':>10} {'Sortino':>10} {'Def%':>8}")
-    print("-"*90)
+    print(
+        f"{'Year':<8} {'Stocks':>8} {'ROI Diff':>12} {'Win%':>8} {'DD Diff':>12} {'Sharpe':>10} {'Sortino':>10} {'Def%':>8}"
+    )
+    print("-" * 90)
 
     for year in TEST_YEARS:
         if year in yearly_results:
             r = yearly_results[year]
-            print(f"{year:<8} {r['n_stocks']:>8} {r['avg_roi_diff']:>+11.1f}% {r['roi_win_pct']:>7.0f}% {r['avg_dd_diff']:>+11.1f}% {r['avg_sharpe_diff']:>+9.2f} {r['avg_sortino_diff']:>+9.2f} {r['avg_def_pct']:>7.1f}%")
+            print(
+                f"{year:<8} {r['n_stocks']:>8} {r['avg_roi_diff']:>+11.1f}% {r['roi_win_pct']:>7.0f}% {r['avg_dd_diff']:>+11.1f}% {r['avg_sharpe_diff']:>+9.2f} {r['avg_sortino_diff']:>+9.2f} {r['avg_def_pct']:>7.1f}%"
+            )
 
     # Summary statistics
     print()
-    print("="*100)
+    print("=" * 100)
     print("SUMMARY: Does AJ config work across all OOS years?")
-    print("="*100)
+    print("=" * 100)
     print()
 
     if yearly_results:
@@ -267,7 +270,7 @@ def run_walk_forward():
         all_sharpe_diffs = [yearly_results[y]["avg_sharpe_diff"] for y in yearly_results]
 
         positive_years = sum(1 for d in all_roi_diffs if d > 0)
-        negative_years = len(all_roi_diffs) - positive_years
+        len(all_roi_diffs) - positive_years
 
         print(f"Years CTC beats B&H: {positive_years}/{len(all_roi_diffs)}")
         print(f"Average ROI diff across all years: {statistics.mean(all_roi_diffs):+.1f}%")
@@ -276,9 +279,9 @@ def run_walk_forward():
         print()
 
         # Crisis year analysis
-        print("="*100)
+        print("=" * 100)
         print("CRISIS YEAR ANALYSIS")
-        print("="*100)
+        print("=" * 100)
         print()
         print("Key test: Does it shine during crisis years?")
         print()
@@ -313,14 +316,16 @@ def run_walk_forward():
 
     # Final verdict
     print()
-    print("="*100)
+    print("=" * 100)
     print("WALK-FORWARD VERDICT")
-    print("="*100)
+    print("=" * 100)
     print()
 
     if yearly_results:
         avg_roi = statistics.mean(all_roi_diffs)
-        crisis_helped = all(yearly_results.get(y, {}).get("avg_roi_diff", 0) > 0 for y in [2020, 2022] if y in yearly_results)
+        crisis_helped = all(
+            yearly_results.get(y, {}).get("avg_roi_diff", 0) > 0 for y in [2020, 2022] if y in yearly_results
+        )
 
         if avg_roi > 0 and crisis_helped:
             print("PASS: Strategy shows positive edge across OOS years")

@@ -6,19 +6,17 @@ Key question: What happens AFTER the DEFENSIVE signal fires?
 - Losers: Stock immediately bounces back (CTC sold at the bottom)
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DATA_DIR = PROJECT_ROOT / "data" / "test_data" / "SP50_DOW30"
 
@@ -30,29 +28,40 @@ def load_all_symbols() -> dict:
         symbol = f.stem.replace("_1d", "")
         try:
             df = pl.read_parquet(f).sort("timestamp")
-            deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                          "close_jerk_zscore", "ADX_14_jerk_zscore"]
+            deriv_cols = [
+                "close_velocity_zscore",
+                "close_acceleration_zscore",
+                "close_jerk_zscore",
+                "ADX_14_jerk_zscore",
+            ]
             actual = [c for c in deriv_cols if c in df.columns]
             data[symbol] = {"df": df, "rows": df.to_dicts(), "deriv_cols": actual}
-        except:
+        except Exception:
             pass
     return data
 
 
 def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState:
     ts = row.get("timestamp", datetime.now())
+
     def get_val(target):
         for c in deriv_cols:
             if target.lower() in c.lower() and c in row:
                 return row[c]
         return None
+
     return MarketState(
-        time=ts, symbol=symbol,
-        tf_1h_vel=get_val("velocity"), tf_1h_acc=get_val("acceleration"),
+        time=ts,
+        symbol=symbol,
+        tf_1h_vel=get_val("velocity"),
+        tf_1h_acc=get_val("acceleration"),
         tf_1h_adx_jerk=get_val("adx"),
-        tf_4h_vel=get_val("velocity"), tf_4h_acc=get_val("acceleration"),
+        tf_4h_vel=get_val("velocity"),
+        tf_4h_acc=get_val("acceleration"),
         tf_4h_adx_jerk=get_val("adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
@@ -86,17 +95,19 @@ def analyze_post_defensive(symbol: str, prices: list, rows_by_ts: dict, deriv_co
                 returns_20d = (prices[i + 20] - price_at_signal) / price_at_signal * 100
 
             # Track the minimum price in next 20 days (max loss avoided)
-            min_price_20d = min(prices[i:min(i+21, len(prices))])
+            min_price_20d = min(prices[i : min(i + 21, len(prices))])
             max_loss_avoided = (price_at_signal - min_price_20d) / price_at_signal * 100
 
-            defensive_events.append({
-                "date": ts,
-                "price": price_at_signal,
-                "ret_5d": returns_5d,
-                "ret_10d": returns_10d,
-                "ret_20d": returns_20d,
-                "max_loss_avoided": max_loss_avoided,
-            })
+            defensive_events.append(
+                {
+                    "date": ts,
+                    "price": price_at_signal,
+                    "ret_5d": returns_5d,
+                    "ret_10d": returns_10d,
+                    "ret_20d": returns_20d,
+                    "max_loss_avoided": max_loss_avoided,
+                }
+            )
 
     if not defensive_events:
         return None
@@ -108,8 +119,12 @@ def analyze_post_defensive(symbol: str, prices: list, rows_by_ts: dict, deriv_co
     avg_loss_avoided = statistics.mean([e["max_loss_avoided"] for e in defensive_events])
 
     # How often did price go DOWN after DEFENSIVE?
-    down_5d = sum(1 for e in defensive_events if e["ret_5d"] is not None and e["ret_5d"] < 0) / len([e for e in defensive_events if e["ret_5d"] is not None])
-    down_10d = sum(1 for e in defensive_events if e["ret_10d"] is not None and e["ret_10d"] < 0) / len([e for e in defensive_events if e["ret_10d"] is not None])
+    down_5d = sum(1 for e in defensive_events if e["ret_5d"] is not None and e["ret_5d"] < 0) / len(
+        [e for e in defensive_events if e["ret_5d"] is not None]
+    )
+    down_10d = sum(1 for e in defensive_events if e["ret_10d"] is not None and e["ret_10d"] < 0) / len(
+        [e for e in defensive_events if e["ret_10d"] is not None]
+    )
 
     return {
         "symbol": symbol,
@@ -124,9 +139,9 @@ def analyze_post_defensive(symbol: str, prices: list, rows_by_ts: dict, deriv_co
 
 
 def run_analysis():
-    print("="*100)
+    print("=" * 100)
     print("ANALYZING WHAT HAPPENS AFTER DEFENSIVE SIGNALS")
-    print("="*100)
+    print("=" * 100)
     print()
 
     data = load_all_symbols()
@@ -135,7 +150,7 @@ def run_analysis():
     # Common timestamps
     all_ts = None
     for sym in symbols:
-        ts_set = set(row["timestamp"] for row in data[sym]["rows"])
+        ts_set = {row["timestamp"] for row in data[sym]["rows"]}
         all_ts = ts_set if all_ts is None else all_ts & ts_set
     common_ts = sorted(all_ts)
 
@@ -149,10 +164,26 @@ def run_analysis():
 
     # Known CTC results (from previous analysis)
     ctc_results = {
-        "META": +69.7, "GS": +50.0, "CSCO": +46.6, "CAT": +46.4, "BAC": +32.7,
-        "TXN": +30.0, "XOM": +28.0, "AAPL": +27.8, "NFLX": +27.6, "SPY": +26.7,
-        "NVDA": -178.0, "AVGO": -116.6, "LLY": -34.9, "AMD": -21.8, "ABBV": -21.4,
-        "MSFT": -19.7, "NOW": -19.4, "AMZN": -13.9, "IBM": -11.5, "DHR": -11.2,
+        "META": +69.7,
+        "GS": +50.0,
+        "CSCO": +46.6,
+        "CAT": +46.4,
+        "BAC": +32.7,
+        "TXN": +30.0,
+        "XOM": +28.0,
+        "AAPL": +27.8,
+        "NFLX": +27.6,
+        "SPY": +26.7,
+        "NVDA": -178.0,
+        "AVGO": -116.6,
+        "LLY": -34.9,
+        "AMD": -21.8,
+        "ABBV": -21.4,
+        "MSFT": -19.7,
+        "NOW": -19.4,
+        "AMZN": -13.9,
+        "IBM": -11.5,
+        "DHR": -11.2,
     }
 
     print("Analyzing post-DEFENSIVE behavior...")
@@ -167,28 +198,34 @@ def run_analysis():
     results.sort(key=lambda x: -x["ctc_improvement"])
 
     print()
-    print("="*100)
+    print("=" * 100)
     print("POST-DEFENSIVE BEHAVIOR: What happens after selling?")
-    print("="*100)
+    print("=" * 100)
     print()
-    print(f"{'Symbol':<8} {'CTC Gain':>10} {'Signals':>8} {'5d Ret':>10} {'10d Ret':>10} {'20d Ret':>10} {'Down@5d':>10} {'MaxLossAvoid':>12}")
-    print("-"*90)
+    print(
+        f"{'Symbol':<8} {'CTC Gain':>10} {'Signals':>8} {'5d Ret':>10} {'10d Ret':>10} {'20d Ret':>10} {'Down@5d':>10} {'MaxLossAvoid':>12}"
+    )
+    print("-" * 90)
 
     # Top 15 winners
     print("\nTOP CTC WINNERS:")
     for r in results[:15]:
-        print(f"{r['symbol']:<8} {r['ctc_improvement']:>+9.1f}% {r['num_signals']:>8} {r['avg_ret_5d']:>+9.1f}% {r['avg_ret_10d']:>+9.1f}% {r['avg_ret_20d']:>+9.1f}% {r['down_5d_pct']:>9.0f}% {r['avg_max_loss_avoided']:>11.1f}%")
+        print(
+            f"{r['symbol']:<8} {r['ctc_improvement']:>+9.1f}% {r['num_signals']:>8} {r['avg_ret_5d']:>+9.1f}% {r['avg_ret_10d']:>+9.1f}% {r['avg_ret_20d']:>+9.1f}% {r['down_5d_pct']:>9.0f}% {r['avg_max_loss_avoided']:>11.1f}%"
+        )
 
     # Bottom 15 losers
     print("\nBOTTOM CTC LOSERS:")
     for r in results[-15:]:
-        print(f"{r['symbol']:<8} {r['ctc_improvement']:>+9.1f}% {r['num_signals']:>8} {r['avg_ret_5d']:>+9.1f}% {r['avg_ret_10d']:>+9.1f}% {r['avg_ret_20d']:>+9.1f}% {r['down_5d_pct']:>9.0f}% {r['avg_max_loss_avoided']:>11.1f}%")
+        print(
+            f"{r['symbol']:<8} {r['ctc_improvement']:>+9.1f}% {r['num_signals']:>8} {r['avg_ret_5d']:>+9.1f}% {r['avg_ret_10d']:>+9.1f}% {r['avg_ret_20d']:>+9.1f}% {r['down_5d_pct']:>9.0f}% {r['avg_max_loss_avoided']:>11.1f}%"
+        )
 
     # Correlation analysis
     print()
-    print("="*100)
+    print("=" * 100)
     print("KEY METRICS COMPARISON")
-    print("="*100)
+    print("=" * 100)
 
     winners = [r for r in results if r["ctc_improvement"] > 10]
     losers = [r for r in results if r["ctc_improvement"] < -10]
@@ -196,7 +233,7 @@ def run_analysis():
     if winners and losers:
         print()
         print(f"{'Metric':<30} {'Winners (CTC +10%+)':>20} {'Losers (CTC -10%-)':>20}")
-        print("-"*75)
+        print("-" * 75)
 
         w_5d = statistics.mean([r["avg_ret_5d"] for r in winners])
         l_5d = statistics.mean([r["avg_ret_5d"] for r in losers])
@@ -223,9 +260,9 @@ def run_analysis():
         print(f"{'Avg # of DEFENSIVE signals':<30} {w_sigs:>19.1f} {l_sigs:>19.1f}")
 
     print()
-    print("="*100)
+    print("=" * 100)
     print("INSIGHT")
-    print("="*100)
+    print("=" * 100)
     print()
     print("The key difference is what happens AFTER the DEFENSIVE signal:")
     print()

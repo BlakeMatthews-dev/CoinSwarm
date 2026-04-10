@@ -8,17 +8,15 @@ Test Bear Protection on FULL BTC CYCLE (2020-2023).
 - Recovery (2023)
 """
 
-import polars as pl
-from pathlib import Path
-from datetime import datetime, timezone
 import sys
-import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -28,8 +26,7 @@ def get_agent_from_db():
     import psycopg2
 
     conn = psycopg2.connect(
-        host="localhost", port="5432", database="coinswarm",
-        user="coinswarm", password="coinswarm_dev_2024"
+        host="localhost", port="5432", database="coinswarm", user="coinswarm", password="coinswarm_dev_2024"
     )
     cur = conn.cursor()
     cur.execute("""
@@ -41,10 +38,7 @@ def get_agent_from_db():
     conn.close()
 
     if row:
-        return {
-            "traits": row[0] or {},
-            "patterns": (row[1] or {}).get("base", [])
-        }
+        return {"traits": row[0] or {}, "patterns": (row[1] or {}).get("base", [])}
     return None
 
 
@@ -58,20 +52,18 @@ def load_full_cycle():
     df_4h = pl.read_parquet(base_path / "timeframe=4h").sort("time")
     df_1d = pl.read_parquet(base_path / "timeframe=1d").sort("time")
 
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     df = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -155,7 +147,7 @@ def evaluate_conditions(indicators, conditions):
                 matches += 1
             elif operator == "==" and abs(ind_value - threshold) < 0.01:
                 matches += 1
-        except:
+        except Exception:
             continue
 
     # Need at least 1 condition evaluated and 50% match rate
@@ -193,7 +185,7 @@ def simulate(df, traits, patterns, use_bp):
         # Check regime
         if use_bp:
             state = MarketState(
-                time=row.get("time", datetime.now(timezone.utc)),
+                time=row.get("time", datetime.now(UTC)),
                 symbol="BTC",
                 tf_1h_vel=row.get("tf_1h_close_velocity_zscore"),
                 tf_1h_acc=row.get("tf_1h_close_acceleration_zscore"),
@@ -310,7 +302,7 @@ def main():
         print("Agent not found!")
         return
 
-    print(f"\nAgent: Fade_Bold_Switch_G1")
+    print("\nAgent: Fade_Bold_Switch_G1")
     print(f"Patterns: {len(agent['patterns'])}")
 
     # Run simulations
@@ -331,8 +323,12 @@ def main():
 
     print(f"\n{'Metric':<25} {'WITHOUT BP':>15} {'WITH BP':>15} {'DELTA':>15}")
     print("-" * 75)
-    print(f"{'Total Return':<25} {result_no_bp['return']:>14.1f}% {result_with_bp['return']:>14.1f}% {delta_return:>+14.1f}%")
-    print(f"{'Max Drawdown':<25} {result_no_bp['max_dd']:>14.1f}% {result_with_bp['max_dd']:>14.1f}% {-delta_dd:>+14.1f}%")
+    print(
+        f"{'Total Return':<25} {result_no_bp['return']:>14.1f}% {result_with_bp['return']:>14.1f}% {delta_return:>+14.1f}%"
+    )
+    print(
+        f"{'Max Drawdown':<25} {result_no_bp['max_dd']:>14.1f}% {result_with_bp['max_dd']:>14.1f}% {-delta_dd:>+14.1f}%"
+    )
     print(f"{'Trades':<25} {result_no_bp['trades']:>15} {result_with_bp['trades']:>15}")
     print(f"{'Win Rate':<25} {result_no_bp['win_rate']:>14.1f}% {result_with_bp['win_rate']:>14.1f}%")
     print(f"{'Final Capital':<25} ${result_no_bp['final']:>13,.0f} ${result_with_bp['final']:>13,.0f}")
@@ -357,7 +353,9 @@ def main():
     print("-" * 55)
     print(f"{'BTC Buy & Hold':<25} {bh_return:>+14.1f}%")
     print(f"{'Agent (no BP)':<25} {result_no_bp['return']:>+14.1f}% {result_no_bp['return'] - bh_return:>+14.1f}%")
-    print(f"{'Agent (WITH BP)':<25} {result_with_bp['return']:>+14.1f}% {result_with_bp['return'] - bh_return:>+14.1f}%")
+    print(
+        f"{'Agent (WITH BP)':<25} {result_with_bp['return']:>+14.1f}% {result_with_bp['return'] - bh_return:>+14.1f}%"
+    )
 
     # Conclusion
     print("\n" + "=" * 100)

@@ -9,13 +9,13 @@ Uses 3 timeframes with tiered Kelly sizing:
 Author: Coinswarm Research
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional
-import json
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 RESULTS_DIR = Path("c:/fast_swarm/data/analysis_results")
@@ -25,13 +25,14 @@ RESULTS_DIR.mkdir(exist_ok=True)
 @dataclass
 class TripleTFConfig:
     """Triple timeframe backtest parameters."""
+
     initial_capital: float = 10000.0
     stop_loss_pct: float = 0.25
 
     # Tiered Kelly based on confirmation count
-    kelly_1tf: float = 0.33    # 1/3 Kelly for single TF
-    kelly_2tf: float = 0.66    # 2/3 Kelly for two TFs
-    kelly_3tf: float = 1.0     # Full Kelly for all three
+    kelly_1tf: float = 0.33  # 1/3 Kelly for single TF
+    kelly_2tf: float = 0.66  # 2/3 Kelly for two TFs
+    kelly_3tf: float = 1.0  # Full Kelly for all three
 
     # Signal thresholds
     entry_velocity_threshold: float = -1.5
@@ -58,9 +59,9 @@ class Trade:
     shares: float
     confirmation_count: int  # 1, 2, or 3
 
-    exit_time: Optional[datetime] = None
-    exit_price: Optional[float] = None
-    exit_reason: Optional[str] = None
+    exit_time: datetime | None = None
+    exit_price: float | None = None
+    exit_reason: str | None = None
     pnl: float = 0.0
     pnl_pct: float = 0.0
     max_drawdown_pct: float = 0.0
@@ -76,7 +77,7 @@ class Trade:
 @dataclass
 class BacktestState:
     capital: float
-    position: Optional[Trade] = None
+    position: Trade | None = None
     trades: list = field(default_factory=list)
     equity_curve: list = field(default_factory=list)
     wins: int = 0
@@ -93,40 +94,32 @@ def load_timeframe_data(symbol: str, timeframe: str) -> pl.DataFrame:
     return df.sort("time")
 
 
-def align_three_timeframes(df_primary: pl.DataFrame,
-                           df_mid: pl.DataFrame,
-                           df_high: pl.DataFrame) -> pl.DataFrame:
+def align_three_timeframes(df_primary: pl.DataFrame, df_mid: pl.DataFrame, df_high: pl.DataFrame) -> pl.DataFrame:
     """Align three timeframes to the primary (lowest) timeframe."""
 
     # Get columns from mid timeframe
-    df_m = df_mid.select([
-        pl.col("time").alias("mid_time"),
-        pl.col("close_velocity_zscore").alias("mid_velocity_zscore"),
-        pl.col("close_acceleration_zscore").alias("mid_accel_zscore"),
-    ])
+    df_m = df_mid.select(
+        [
+            pl.col("time").alias("mid_time"),
+            pl.col("close_velocity_zscore").alias("mid_velocity_zscore"),
+            pl.col("close_acceleration_zscore").alias("mid_accel_zscore"),
+        ]
+    )
 
     # Get columns from high timeframe
-    df_h = df_high.select([
-        pl.col("time").alias("high_time"),
-        pl.col("close_velocity_zscore").alias("high_velocity_zscore"),
-        pl.col("close_acceleration_zscore").alias("high_accel_zscore"),
-    ])
+    df_h = df_high.select(
+        [
+            pl.col("time").alias("high_time"),
+            pl.col("close_velocity_zscore").alias("high_velocity_zscore"),
+            pl.col("close_acceleration_zscore").alias("high_accel_zscore"),
+        ]
+    )
 
     # Join mid to primary
-    result = df_primary.join_asof(
-        df_m,
-        left_on="time",
-        right_on="mid_time",
-        strategy="backward"
-    )
+    result = df_primary.join_asof(df_m, left_on="time", right_on="mid_time", strategy="backward")
 
     # Join high to result
-    result = result.join_asof(
-        df_h,
-        left_on="time",
-        right_on="high_time",
-        strategy="backward"
-    )
+    result = result.join_asof(df_h, left_on="time", right_on="high_time", strategy="backward")
 
     return result
 
@@ -149,34 +142,21 @@ def count_confirmations(row: dict, config: TripleTFConfig, is_entry: bool = True
     count = 0
 
     # Primary (low) timeframe
-    if detect_signal(
-        row.get("close_velocity_zscore"),
-        row.get("close_acceleration_zscore"),
-        config, is_entry
-    ):
+    if detect_signal(row.get("close_velocity_zscore"), row.get("close_acceleration_zscore"), config, is_entry):
         count += 1
 
     # Mid timeframe
-    if detect_signal(
-        row.get("mid_velocity_zscore"),
-        row.get("mid_accel_zscore"),
-        config, is_entry
-    ):
+    if detect_signal(row.get("mid_velocity_zscore"), row.get("mid_accel_zscore"), config, is_entry):
         count += 1
 
     # High timeframe
-    if detect_signal(
-        row.get("high_velocity_zscore"),
-        row.get("high_accel_zscore"),
-        config, is_entry
-    ):
+    if detect_signal(row.get("high_velocity_zscore"), row.get("high_accel_zscore"), config, is_entry):
         count += 1
 
     return count
 
 
-def get_kelly_for_confirmations(count: int, state: BacktestState,
-                                 config: TripleTFConfig) -> float:
+def get_kelly_for_confirmations(count: int, state: BacktestState, config: TripleTFConfig) -> float:
     """Get Kelly fraction based on confirmation count."""
     # Base Kelly from historical performance
     if state.wins + state.losses < 5:
@@ -208,9 +188,9 @@ def get_kelly_for_confirmations(count: int, state: BacktestState,
     return max(config.min_position_pct, min(config.max_position_pct, kelly))
 
 
-def run_triple_tf_backtest(df: pl.DataFrame, config: TripleTFConfig,
-                           min_confirmations: int = 1,
-                           verbose: bool = True) -> BacktestState:
+def run_triple_tf_backtest(
+    df: pl.DataFrame, config: TripleTFConfig, min_confirmations: int = 1, verbose: bool = True
+) -> BacktestState:
     """Run backtest requiring minimum confirmations to enter."""
     state = BacktestState(capital=config.initial_capital)
     rows = df.to_dicts()
@@ -223,7 +203,7 @@ def run_triple_tf_backtest(df: pl.DataFrame, config: TripleTFConfig,
         print(f"Kelly tiers: 1TF={config.kelly_1tf}x, 2TF={config.kelly_2tf}x, 3TF={config.kelly_3tf}x")
         print("-" * 60)
 
-    for i, row in enumerate(rows):
+    for _i, row in enumerate(rows):
         current_time = row["time"]
         current_price = row["close"]
 
@@ -252,9 +232,7 @@ def run_triple_tf_backtest(df: pl.DataFrame, config: TripleTFConfig,
                 exit_reason = "STOP_LOSS"
             # Exit signal on primary timeframe
             elif detect_signal(
-                row.get("close_velocity_zscore"),
-                row.get("close_acceleration_zscore"),
-                config, is_entry=False
+                row.get("close_velocity_zscore"), row.get("close_acceleration_zscore"), config, is_entry=False
             ):
                 exit_reason = "EXIT_SIGNAL"
 
@@ -287,12 +265,14 @@ def run_triple_tf_backtest(df: pl.DataFrame, config: TripleTFConfig,
                     entry_reason=f"DIVERGENCE_{confirmations}TF",
                     position_size=position_size,
                     shares=shares,
-                    confirmation_count=confirmations
+                    confirmation_count=confirmations,
                 )
 
                 if verbose and len(state.trades) < 10:
-                    print(f"  ENTRY ({confirmations}TF): {current_time.strftime('%Y-%m-%d')} @ "
-                          f"${current_price:,.2f} | Size: ${position_size:,.0f} ({kelly_pct*100:.0f}%)")
+                    print(
+                        f"  ENTRY ({confirmations}TF): {current_time.strftime('%Y-%m-%d')} @ "
+                        f"${current_price:,.2f} | Size: ${position_size:,.0f} ({kelly_pct * 100:.0f}%)"
+                    )
 
     # Close any open position
     if state.position:
@@ -318,7 +298,7 @@ def analyze_results(state: BacktestState, config: TripleTFConfig) -> dict:
     n_wins = sum(1 for t in state.trades if t.pnl >= 0)
     win_rate = n_wins / n_trades if n_trades > 0 else 0
 
-    all_pnl_pct = [t.pnl_pct for t in state.trades]
+    [t.pnl_pct for t in state.trades]
     win_pnl = [t.pnl_pct for t in state.trades if t.pnl >= 0]
     loss_pnl = [t.pnl_pct for t in state.trades if t.pnl < 0]
 
@@ -348,11 +328,11 @@ def analyze_results(state: BacktestState, config: TripleTFConfig) -> dict:
         years = 1
 
     total_return = (state.capital / config.initial_capital) - 1
-    cagr = (state.capital / config.initial_capital) ** (1/years) - 1 if years > 0 else 0
+    cagr = (state.capital / config.initial_capital) ** (1 / years) - 1 if years > 0 else 0
 
     gross_profit = sum(t.pnl for t in state.trades if t.pnl > 0)
     gross_loss = abs(sum(t.pnl for t in state.trades if t.pnl < 0))
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
     expectancy = (win_rate * avg_win) + ((1 - win_rate) * avg_loss)
 
@@ -387,9 +367,9 @@ def print_results(results: dict, label: str):
     r = results["returns"]
     by_conf = results.get("by_confirmation", {})
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"{label}")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"Final Capital:   ${s['final_capital']:>10,.2f}")
     print(f"Total Return:    {s['total_return_pct']:>10.1f}%")
     print(f"CAGR:            {s['cagr_pct']:>10.1f}%")
@@ -401,13 +381,13 @@ def print_results(results: dict, label: str):
     print(f"Profit Factor:   {results['risk']['profit_factor']:>10.2f}")
 
     if by_conf:
-        print(f"\n--- By Confirmation Count ---")
+        print("\n--- By Confirmation Count ---")
         for conf in [1, 2, 3]:
             if conf in by_conf:
                 c = by_conf[conf]
-                print(f"  {conf} TF: {c['trades']:>4} trades | "
-                      f"Win: {c['win_rate']:.0f}% | "
-                      f"Avg: {c['avg_return']:+.1f}%")
+                print(
+                    f"  {conf} TF: {c['trades']:>4} trades | Win: {c['win_rate']:.0f}% | Avg: {c['avg_return']:+.1f}%"
+                )
 
 
 def test_super_kelly_3tf(df_aligned: pl.DataFrame, base_config: TripleTFConfig) -> dict:
@@ -436,9 +416,7 @@ def test_super_kelly_3tf(df_aligned: pl.DataFrame, base_config: TripleTFConfig) 
             max_position_pct=0.50 * mult if mult > 1.0 else 0.50,
         )
 
-        state = run_triple_tf_backtest(df_aligned, config,
-                                       min_confirmations=1,
-                                       verbose=False)
+        state = run_triple_tf_backtest(df_aligned, config, min_confirmations=1, verbose=False)
         analysis = analyze_results(state, config)
         results[mult] = analysis
 
@@ -455,11 +433,13 @@ def test_super_kelly_3tf(df_aligned: pl.DataFrame, base_config: TripleTFConfig) 
         by_conf = r.get("by_confirmation", {})
         tf3_stats = by_conf.get(3, {"trades": 0, "win_rate": 0, "avg_return": 0})
 
-        print(f"{mult}x         | "
-              f"{r['summary']['total_return_pct']:>7.1f}% | "
-              f"{tf3_stats['trades']:>10} | "
-              f"{tf3_stats['win_rate']:>10.0f}% | "
-              f"{r['trades']['win_rate_pct']:>7.1f}%")
+        print(
+            f"{mult}x         | "
+            f"{r['summary']['total_return_pct']:>7.1f}% | "
+            f"{tf3_stats['trades']:>10} | "
+            f"{tf3_stats['win_rate']:>10.0f}% | "
+            f"{r['trades']['win_rate_pct']:>7.1f}%"
+        )
 
     return results
 
@@ -509,18 +489,10 @@ def test_tiered_super_kelly(df_aligned: pl.DataFrame, base_config: TripleTFConfi
             max_position_pct=max(0.50, case["k3"] * 0.50),
         )
 
-        state = run_triple_tf_backtest(df_aligned, config,
-                                       min_confirmations=1,
-                                       verbose=False)
+        state = run_triple_tf_backtest(df_aligned, config, min_confirmations=1, verbose=False)
         analysis = analyze_results(state, config)
 
-        results.append({
-            "name": case["name"],
-            "k1": case["k1"],
-            "k2": case["k2"],
-            "k3": case["k3"],
-            **analysis
-        })
+        results.append({"name": case["name"], "k1": case["k1"], "k2": case["k2"], "k3": case["k3"], **analysis})
 
     # Print comparison
     print(f"\n{'Config':<20} | {'Return':>8} | {'Trades':>6} | {'WinRate':>7} | {'Expect':>7} | {'MaxDD':>6}")
@@ -534,12 +506,14 @@ def test_tiered_super_kelly(df_aligned: pl.DataFrame, base_config: TripleTFConfi
         # Compute max drawdown from equity curve
         max_dd = "N/A"
 
-        print(f"{r['name']:<20} | "
-              f"{r['summary']['total_return_pct']:>7.1f}% | "
-              f"{r['trades']['total']:>6} | "
-              f"{r['trades']['win_rate_pct']:>6.1f}% | "
-              f"{r['returns']['expectancy_pct']:>6.2f}% | "
-              f"{max_dd:>6}")
+        print(
+            f"{r['name']:<20} | "
+            f"{r['summary']['total_return_pct']:>7.1f}% | "
+            f"{r['trades']['total']:>6} | "
+            f"{r['trades']['win_rate_pct']:>6.1f}% | "
+            f"{r['returns']['expectancy_pct']:>6.2f}% | "
+            f"{max_dd:>6}"
+        )
 
     return results
 
@@ -557,7 +531,7 @@ def main():
     )
 
     # Load data
-    print(f"\nLoading BTC data for 3 timeframes...")
+    print("\nLoading BTC data for 3 timeframes...")
     try:
         df_low = load_timeframe_data("BTC", config.tf_low)
         print(f"  {config.tf_low}: {len(df_low):,} candles")
@@ -581,9 +555,7 @@ def main():
 
     for min_conf in [1, 2, 3]:
         label = f"MIN {min_conf} TF CONFIRMATION"
-        state = run_triple_tf_backtest(df_aligned, config,
-                                       min_confirmations=min_conf,
-                                       verbose=False)
+        state = run_triple_tf_backtest(df_aligned, config, min_confirmations=min_conf, verbose=False)
         results = analyze_results(state, config)
         all_results[min_conf] = results
         print_results(results, label)
@@ -598,12 +570,14 @@ def main():
     for min_conf, r in all_results.items():
         if "error" in r:
             continue
-        print(f"{min_conf} TF       | "
-              f"{r['summary']['total_return_pct']:>7.1f}% | "
-              f"{r['trades']['total']:>6} | "
-              f"{r['trades']['win_rate_pct']:>6.1f}% | "
-              f"{r['returns']['expectancy_pct']:>6.2f}% | "
-              f"{r['risk']['profit_factor']:>5.2f}")
+        print(
+            f"{min_conf} TF       | "
+            f"{r['summary']['total_return_pct']:>7.1f}% | "
+            f"{r['trades']['total']:>6} | "
+            f"{r['trades']['win_rate_pct']:>6.1f}% | "
+            f"{r['returns']['expectancy_pct']:>6.2f}% | "
+            f"{r['risk']['profit_factor']:>5.2f}"
+        )
 
     # Special analysis: What if we compare the "by confirmation" breakdown?
     print("\n" + "=" * 70)
@@ -617,8 +591,7 @@ def main():
         for conf in [1, 2, 3]:
             if conf in by_conf:
                 c = by_conf[conf]
-                print(f"{conf} TF             | {c['trades']:>6} | "
-                      f"{c['win_rate']:>6.0f}% | {c['avg_return']:>+9.1f}%")
+                print(f"{conf} TF             | {c['trades']:>6} | {c['win_rate']:>6.0f}% | {c['avg_return']:>+9.1f}%")
 
     # ================================================================
     # SUPER-KELLY TESTS
@@ -628,12 +601,17 @@ def main():
 
     # Save results
     results_file = RESULTS_DIR / "triple_tf_backtest_results.json"
-    with open(results_file, "w") as f:
-        json.dump({
-            "standard": all_results,
-            "super_kelly_3tf": {str(k): v for k, v in super_kelly_results.items()},
-            "tiered_super_kelly": tiered_results,
-        }, f, indent=2, default=str)
+    with results_file.open("w") as f:
+        json.dump(
+            {
+                "standard": all_results,
+                "super_kelly_3tf": {str(k): v for k, v in super_kelly_results.items()},
+                "tiered_super_kelly": tiered_results,
+            },
+            f,
+            indent=2,
+            default=str,
+        )
     print(f"\nResults saved to: {results_file}")
 
     return all_results

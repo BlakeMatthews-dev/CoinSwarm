@@ -70,7 +70,7 @@ def load_canonical_candles(conn, limit=200):
         "regime",
         "period_name",
     ]
-    return [dict(zip(columns, row)) for row in cur.fetchall()]
+    return [dict(zip(columns, row, strict=False)) for row in cur.fetchall()]
 
 
 def get_forward_mfe(conn, time, bars=24):
@@ -107,8 +107,8 @@ def classify_signal(candle, agent_traits):
     stoch = float(candle["stoch_k"])
 
     # Get agent's thresholds
-    min_thresh = agent_traits.get("min_threshold", 0.5)
-    ai_thresh = agent_traits.get("ai_threshold", 0.9)
+    agent_traits.get("min_threshold", 0.5)
+    agent_traits.get("ai_threshold", 0.9)
 
     # Strong oversold = certain buy
     if rsi < 25 or stoch < 10:
@@ -215,8 +215,8 @@ def run_comparison(limit=100):
 
     print("\nProcessing candles...")
     for i, candle in enumerate(candles):
-        signal, confidence = classify_signal(candle, agent["traits"])
-        mfe, mae = get_forward_mfe(conn, candle["time"])
+        signal, _confidence = classify_signal(candle, agent["traits"])
+        mfe, _mae = get_forward_mfe(conn, candle["time"])
         is_winner = mfe > 1.5  # 1.5% MFE = winner
 
         if signal == "CERTAIN_BUY":
@@ -230,7 +230,7 @@ def run_comparison(limit=100):
 
         else:  # UNCERTAIN
             # Strategy A: Ask AI
-            ai_buy, ai_choice = ask_ai(candle, agent, candle["regime"])
+            ai_buy, _ai_choice = ask_ai(candle, agent, candle["regime"])
 
             if ai_buy:
                 results["uncertain_ai"]["trades"] += 1

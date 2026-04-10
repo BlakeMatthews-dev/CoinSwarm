@@ -1,7 +1,8 @@
 """Query best agents by favorable regime fitness (excluding bear/crash)."""
 
-from Fast_Swarm.Database import get_sync_session
 from sqlalchemy import text
+
+from Fast_Swarm.Database import get_sync_session
 
 QUERY = """
 SELECT
@@ -83,7 +84,7 @@ if __name__ == "__main__":
             print(f"  Overall Fitness:       {row.overall_fitness or 0:.4f}")
 
             # Performance Metrics
-            print(f"\n  PERFORMANCE METRICS:")
+            print("\n  PERFORMANCE METRICS:")
             print(f"    Sortino Ratio:    {row.sortino_ratio or 0:.4f}")
             print(f"    Sharpe Ratio:     {row.sharpe_ratio or 0:.4f}")
             print(f"    Calmar Ratio:     {row.calmar_ratio or 0:.4f}")
@@ -95,7 +96,7 @@ if __name__ == "__main__":
             wins = row.winning_trades or 0
             pnl = row.total_pnl or 0
             avg_roi = (pnl / total) if total > 0 else 0
-            print(f"\n  TRADE STATS:")
+            print("\n  TRADE STATS:")
             print(f"    Total Trades:     {total}")
             print(f"    Winning Trades:   {wins}")
             print(f"    Win Rate:         {(row.win_rate or 0) * 100:.1f}%")
@@ -105,7 +106,7 @@ if __name__ == "__main__":
 
             # Regime breakdown (favorable only)
             if row.fitness_by_regime:
-                print(f"\n  REGIME FITNESS (favorable):")
+                print("\n  REGIME FITNESS (favorable):")
                 for regime, data in row.fitness_by_regime.items():
                     if regime.lower() not in ('bear', 'crash'):
                         fitness = data.get('fitness', 0) if isinstance(data, dict) else 0
@@ -120,7 +121,7 @@ if __name__ == "__main__":
             )
             trades = trades_result.fetchall()
             if trades:
-                print(f"\n  RECENT TRADES (last 5):")
+                print("\n  RECENT TRADES (last 5):")
                 for t in trades:
                     winner = "W" if t.is_winner else "L"
                     print(f"    [{winner}] {t.symbol:10s} {t.timeframe:4s} | ROI: {t.roi_pct or 0:+.2f}% | PnL: ${t.pnl_usd or 0:+.2f}")

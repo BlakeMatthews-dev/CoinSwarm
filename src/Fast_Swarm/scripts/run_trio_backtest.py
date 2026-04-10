@@ -6,20 +6,20 @@ Tests the trio rotation strategy with synthetic cross-pair data.
 Goal: Accumulate more BTC over time by rotating between BTC/ETH/SOL.
 """
 
-import os
 import sys
+from pathlib import Path
 
 # Add both parent (for Fast_Swarm module) and current (for local_agents)
-script_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.dirname(script_dir)
-parent_of_project = os.path.dirname(project_root)
+script_dir = Path(__file__).parent
+project_root = script_dir.parent
+parent_of_project = project_root.parent
 
-sys.path.insert(0, parent_of_project)  # For Fast_Swarm imports
-sys.path.insert(0, project_root)  # For local_agents imports
+sys.path.insert(0, str(parent_of_project))  # For Fast_Swarm imports
+sys.path.insert(0, str(project_root))  # For local_agents imports
 
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(project_root, "local-utilities", ".env"))
+load_dotenv(project_root / "local-utilities" / ".env")
 
 from dataclasses import dataclass
 from datetime import datetime

@@ -112,7 +112,7 @@ def load_canonical_periods_from_db(conn) -> list:
         )
 
         rows = cur.fetchall()
-        candles = [dict(zip(cols, row)) for row in rows]
+        candles = [dict(zip(cols, row, strict=False)) for row in rows]
 
         if candles:
             results.append(
@@ -156,7 +156,7 @@ def get_forward_candles(conn, symbol: str, timeframe: str, start_time: str, num_
     )
 
     rows = cur.fetchall()
-    return [dict(zip(cols, row)) for row in rows]
+    return [dict(zip(cols, row, strict=False)) for row in rows]
 
 
 def calculate_mfe_mae(candles: list, entry_price: float) -> tuple[float, float, int]:
@@ -279,7 +279,7 @@ async def simulate_trade_with_ai(
 
     # Step 1: AI Entry Decision
     entry_prompt = format_entry_prompt(pattern_conditions, entry_candle, regime)
-    entry_decision, entry_conf, entry_reason = await get_ai_decision(client, model, ENTRY_SYSTEM_PROMPT, entry_prompt)
+    entry_decision, _entry_conf, _entry_reason = await get_ai_decision(client, model, ENTRY_SYSTEM_PROMPT, entry_prompt)
 
     if entry_decision != "CONFIRM":
         # AI rejected entry - record as skipped trade
@@ -377,12 +377,9 @@ def check_pattern_match(indicators: dict, pattern_conditions: list) -> bool:
             or (op == ">" and not (actual > val))
             or (op == "<=" and not (actual <= val))
             or (op == ">=" and not (actual >= val))
-            or (op == "==" and not (actual == val))
-        ):
+            or (op == "==" and actual != val)
+        ) or (op == "between" and isinstance(val, list) and len(val) == 2 and not (val[0] <= actual <= val[1])):
             return False
-        elif op == "between" and isinstance(val, list) and len(val) == 2:
-            if not (val[0] <= actual <= val[1]):
-                return False
 
     return True
 

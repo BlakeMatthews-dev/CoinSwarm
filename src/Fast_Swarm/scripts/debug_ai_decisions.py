@@ -63,7 +63,7 @@ def get_uncertain_candles(conn, limit=10):
         "regime",
         "period_name",
     ]
-    return [dict(zip(columns, row)) for row in cur.fetchall()]
+    return [dict(zip(columns, row, strict=False)) for row in cur.fetchall()]
 
 
 def get_forward_mfe(conn, time, bars=24):
@@ -152,7 +152,7 @@ def main():
     losers = 0
 
     for i, candle in enumerate(candles):
-        mfe, mae = get_forward_mfe(conn, candle["time"])
+        mfe, _mae = get_forward_mfe(conn, candle["time"])
         is_winner = mfe > 1.5
 
         print(f"\n{'=' * 80}")

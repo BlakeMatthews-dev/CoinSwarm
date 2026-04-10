@@ -12,10 +12,10 @@ Uses ALL available indicators and finds correlations.
 """
 
 import json
-import psycopg2
 import statistics
 from pathlib import Path
-from collections import defaultdict
+
+import psycopg2
 
 # Key indicators to include in examples (most relevant for trading)
 KEY_INDICATORS = [
@@ -72,7 +72,7 @@ def get_candle_with_all_indicators(conn, symbol, timeframe, candle_time):
 
     # Get column names
     col_names = [desc[0] for desc in cur.description]
-    return dict(zip(col_names, row))
+    return dict(zip(col_names, row, strict=False))
 
 
 def get_forward_mfe_with_exit(conn, symbol, timeframe, entry_time, bars=24):
@@ -101,7 +101,7 @@ def get_forward_mfe_with_exit(conn, symbol, timeframe, entry_time, bars=24):
     exit_time = None
     bars_to_mfe = 0
 
-    for i, (time, high, low, close) in enumerate(rows):
+    for i, (time, high, _low, _close) in enumerate(rows):
         if float(high) > max_high:
             max_high = float(high)
             exit_time = time
@@ -131,7 +131,7 @@ def find_best_entries(conn, min_mfe=2.0, limit=50):
     print(f"Checking {len(candidates)} low RSI/Stoch candidates...")
 
     best_entries = []
-    for symbol, tf, time, close, rsi, stoch in candidates:
+    for symbol, tf, time, _close, _rsi, _stoch in candidates:
         mfe, bars, exit_time = get_forward_mfe_with_exit(conn, symbol, tf, time)
         if mfe >= min_mfe and exit_time:
             entry_candle = get_candle_with_all_indicators(conn, symbol, tf, time)
@@ -169,8 +169,8 @@ def find_worst_entries(conn, max_mfe=0.5, limit=50):
     print(f"Checking {len(candidates)} high RSI/Stoch candidates...")
 
     worst_entries = []
-    for symbol, tf, time, close, rsi, stoch in candidates:
-        mfe, bars, exit_time = get_forward_mfe_with_exit(conn, symbol, tf, time)
+    for symbol, tf, time, _close, _rsi, _stoch in candidates:
+        mfe, bars, _exit_time = get_forward_mfe_with_exit(conn, symbol, tf, time)
         if mfe <= max_mfe:
             entry_candle = get_candle_with_all_indicators(conn, symbol, tf, time)
             if entry_candle:
@@ -221,8 +221,8 @@ def find_indicator_correlations(entries, threshold=0.3):
 
         if len(values) >= 10:
             # Simple correlation: mean value for high MFE vs low MFE
-            high_mfe = [v for v, m in zip(values, mfes) if m > 2.0]
-            low_mfe = [v for v, m in zip(values, mfes) if m < 1.0]
+            high_mfe = [v for v, m in zip(values, mfes, strict=False) if m > 2.0]
+            low_mfe = [v for v, m in zip(values, mfes, strict=False) if m < 1.0]
 
             if high_mfe and low_mfe:
                 high_mean = statistics.mean(high_mfe)
@@ -273,7 +273,7 @@ def generate_example(entry_data, choice, correlations):
     adx = candle.get('adx_14', 25)
     bb_pct = candle.get('bb_pct', 0.5)
     mfi = candle.get('mfi_14', 50)
-    cmf = candle.get('cmf_20', 0)
+    candle.get('cmf_20', 0)
 
     if choice in ['SB', 'B']:
         if rsi < 35:
@@ -355,7 +355,7 @@ def main():
     """)
     moderate = []
     for symbol, tf, time in moderate_cur.fetchall():
-        mfe, bars, exit_time = get_forward_mfe_with_exit(conn, symbol, tf, time)
+        mfe, bars, _exit_time = get_forward_mfe_with_exit(conn, symbol, tf, time)
         if 1.5 <= mfe <= 2.5:
             candle = get_candle_with_all_indicators(conn, symbol, tf, time)
             if candle:

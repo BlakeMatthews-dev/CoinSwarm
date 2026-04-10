@@ -449,8 +449,6 @@ def run_with_dashboard(batch_size: int = 10, workers: int = 4):
     session_start = datetime.now()
     total_tested = 0
     total_deleted = 0
-    current_batch = []
-    last_results = []
     rate_history = []
 
     def make_dashboard(stats: dict, current: str = "") -> Layout:

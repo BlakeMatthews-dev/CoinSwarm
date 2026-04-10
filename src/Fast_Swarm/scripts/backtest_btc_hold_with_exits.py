@@ -7,11 +7,11 @@ Re-enter when bullish divergence appears.
 This captures BTC's uptrend while dodging major drawdowns.
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
 from dataclasses import dataclass
-from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -233,7 +233,7 @@ def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1,
     bh_max_dd *= 100
 
     # Time in market
-    time_in_market = sum(1 for i, row in enumerate(rows) if i < len(equity) - 1 and
+    sum(1 for i, row in enumerate(rows) if i < len(equity) - 1 and
                          (i == 0 or equity[i] != equity[i-1] or is_long)) / len(rows) * 100
 
     return {

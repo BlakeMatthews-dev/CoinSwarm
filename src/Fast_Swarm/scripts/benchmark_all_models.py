@@ -76,7 +76,7 @@ def wait_for_vllm(model: str, timeout: int = 300) -> bool:
                     loaded = data["data"][0]["id"]
                     if model in loaded or loaded in model:
                         return True
-        except:
+        except Exception:
             pass
         time.sleep(3)
     return False
@@ -143,7 +143,7 @@ async def test_model(model: str, sample_candles: list, conn, max_samples: int = 
                         data = json.loads(match.group())
                         choice = str(data.get("choice", "S")).upper().strip('"')
                         reasoning = data.get("reasoning", "") or data.get("primary_signal", "")
-                    except:
+                    except Exception:
                         pass
 
                 # Map semantic labels to buy decision
@@ -283,8 +283,6 @@ async def run_benchmark():
     print(f"Sample: {len(sample_candles)} candles from {len(periods)} periods")
     print(f"\nTesting {len(ALL_MODELS)} models...\n")
 
-    vllm_proc = None
-
     for i, model in enumerate(ALL_MODELS):
         print(f"\n[{i + 1}/{len(ALL_MODELS)}] {model}")
 
@@ -296,7 +294,7 @@ async def run_benchmark():
 
             # Start new vLLM
             print("  Starting vLLM...")
-            vllm_proc = start_vllm_wsl(model)
+            start_vllm_wsl(model)
 
             # Wait for ready
             print("  Waiting for model to load...")

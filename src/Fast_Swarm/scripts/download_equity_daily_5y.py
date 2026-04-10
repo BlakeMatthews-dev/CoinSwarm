@@ -23,7 +23,6 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from Fast_Swarm.Infrastructure.Services.indicator_calculation_service import (
     calculate_indicators,
     compute_motion_derivatives,
-    has_pandas_ta,
 )
 
 OUTPUT_DIR = PROJECT_ROOT / "data" / "test_data" / "EQUITY_DAILY_5Y"

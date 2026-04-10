@@ -13,49 +13,90 @@ Tests multiple derivative combinations:
 Shows results per-stock to identify which signals work for which stocks.
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
-from dataclasses import dataclass
-from typing import Optional
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    MarketState, Regime, RegimeConfig
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import MarketState, Regime
 
 DATA_DIR = PROJECT_ROOT / "data" / "test_data" / "SP50_DOW30"
 CAPITAL = 1000
 
 # Stock categories
 CATEGORIES = {
-    "AAPL": "Tech", "MSFT": "Tech", "NVDA": "Tech", "GOOGL": "Tech", "META": "Tech",
-    "AMZN": "Tech", "TSLA": "Tech", "NFLX": "Tech", "AMD": "Tech", "INTC": "Tech",
-    "ORCL": "Tech", "CRM": "Tech", "ADBE": "Tech", "NOW": "Tech", "QCOM": "Tech",
-    "TXN": "Tech", "AVGO": "Tech", "CSCO": "Tech", "IBM": "Tech", "INTU": "Tech",
-    "JPM": "Financial", "BAC": "Financial", "WFC": "Financial", "GS": "Financial",
-    "V": "Financial", "MA": "Financial", "AXP": "Financial",
-    "UNH": "Healthcare", "JNJ": "Healthcare", "LLY": "Healthcare", "ABBV": "Healthcare",
-    "MRK": "Healthcare", "TMO": "Healthcare", "ABT": "Healthcare", "DHR": "Healthcare",
-    "AMGN": "Healthcare", "ISRG": "Healthcare",
-    "WMT": "Consumer", "COST": "Consumer", "HD": "Consumer", "PG": "Consumer",
-    "KO": "Consumer", "PEP": "Consumer", "MCD": "Consumer", "NKE": "Consumer",
-    "DIS": "Consumer", "CMCSA": "Consumer", "PM": "Consumer",
-    "XOM": "Energy", "CVX": "Energy",
-    "CAT": "Industrial", "GE": "Industrial", "HON": "Industrial", "BA": "Industrial",
-    "MMM": "Industrial", "LIN": "Industrial", "ACN": "Industrial",
-    "SPY": "ETF", "QQQ": "ETF", "DIA": "ETF", "IWM": "ETF",
+    "AAPL": "Tech",
+    "MSFT": "Tech",
+    "NVDA": "Tech",
+    "GOOGL": "Tech",
+    "META": "Tech",
+    "AMZN": "Tech",
+    "TSLA": "Tech",
+    "NFLX": "Tech",
+    "AMD": "Tech",
+    "INTC": "Tech",
+    "ORCL": "Tech",
+    "CRM": "Tech",
+    "ADBE": "Tech",
+    "NOW": "Tech",
+    "QCOM": "Tech",
+    "TXN": "Tech",
+    "AVGO": "Tech",
+    "CSCO": "Tech",
+    "IBM": "Tech",
+    "INTU": "Tech",
+    "JPM": "Financial",
+    "BAC": "Financial",
+    "WFC": "Financial",
+    "GS": "Financial",
+    "V": "Financial",
+    "MA": "Financial",
+    "AXP": "Financial",
+    "UNH": "Healthcare",
+    "JNJ": "Healthcare",
+    "LLY": "Healthcare",
+    "ABBV": "Healthcare",
+    "MRK": "Healthcare",
+    "TMO": "Healthcare",
+    "ABT": "Healthcare",
+    "DHR": "Healthcare",
+    "AMGN": "Healthcare",
+    "ISRG": "Healthcare",
+    "WMT": "Consumer",
+    "COST": "Consumer",
+    "HD": "Consumer",
+    "PG": "Consumer",
+    "KO": "Consumer",
+    "PEP": "Consumer",
+    "MCD": "Consumer",
+    "NKE": "Consumer",
+    "DIS": "Consumer",
+    "CMCSA": "Consumer",
+    "PM": "Consumer",
+    "XOM": "Energy",
+    "CVX": "Energy",
+    "CAT": "Industrial",
+    "GE": "Industrial",
+    "HON": "Industrial",
+    "BA": "Industrial",
+    "MMM": "Industrial",
+    "LIN": "Industrial",
+    "ACN": "Industrial",
+    "SPY": "ETF",
+    "QQQ": "ETF",
+    "DIA": "ETF",
+    "IWM": "ETF",
 }
 
 # Threshold grid to test
-VEL_THRESHOLDS = [0.5, 1.0, 1.5, 2.0]        # Higher = harder to trigger
-ACC_THRESHOLDS = [-1.0, -1.5, -2.0, -2.5]    # More negative = harder to trigger
-JERK_THRESHOLDS = [0.0, -0.5, -1.0]           # More negative = harder to trigger
+VEL_THRESHOLDS = [0.5, 1.0, 1.5, 2.0]  # Higher = harder to trigger
+ACC_THRESHOLDS = [-1.0, -1.5, -2.0, -2.5]  # More negative = harder to trigger
+JERK_THRESHOLDS = [0.0, -0.5, -1.0]  # More negative = harder to trigger
 
 
 class CustomBearProtection:
@@ -120,35 +161,53 @@ def load_all_symbols() -> dict:
         symbol = f.stem.replace("_1d", "")
         try:
             df = pl.read_parquet(f).sort("timestamp")
-            deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                          "close_jerk_zscore", "ADX_14_jerk_zscore"]
+            deriv_cols = [
+                "close_velocity_zscore",
+                "close_acceleration_zscore",
+                "close_jerk_zscore",
+                "ADX_14_jerk_zscore",
+            ]
             actual = [c for c in deriv_cols if c in df.columns]
             data[symbol] = {"df": df, "rows": df.to_dicts(), "deriv_cols": actual}
-        except:
+        except Exception:
             pass
     return data
 
 
 def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState:
     ts = row.get("timestamp", datetime.now())
+
     def get_val(target):
         for c in deriv_cols:
             if target.lower() in c.lower() and c in row:
                 return row[c]
         return None
+
     return MarketState(
-        time=ts, symbol=symbol,
-        tf_1h_vel=get_val("velocity"), tf_1h_acc=get_val("acceleration"),
+        time=ts,
+        symbol=symbol,
+        tf_1h_vel=get_val("velocity"),
+        tf_1h_acc=get_val("acceleration"),
         tf_1h_adx_jerk=get_val("adx"),
-        tf_4h_vel=get_val("velocity"), tf_4h_acc=get_val("acceleration"),
+        tf_4h_vel=get_val("velocity"),
+        tf_4h_acc=get_val("acceleration"),
         tf_4h_adx_jerk=get_val("adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
-def backtest_stock_with_thresholds(symbol: str, prices: list, rows_by_ts: dict,
-                                    deriv_cols: list, common_ts: list,
-                                    vel_t: float, acc_t: float, jerk_t: float) -> dict:
+def backtest_stock_with_thresholds(
+    symbol: str,
+    prices: list,
+    rows_by_ts: dict,
+    deriv_cols: list,
+    common_ts: list,
+    vel_t: float,
+    acc_t: float,
+    jerk_t: float,
+) -> dict:
     """Run CTC v2 with custom thresholds."""
     service = CustomBearProtection(vel_t, acc_t, jerk_t)
 
@@ -204,9 +263,9 @@ def backtest_stock_with_thresholds(symbol: str, prices: list, rows_by_ts: dict,
 
 
 def run_grid_search():
-    print("="*100)
+    print("=" * 100)
     print("THRESHOLD GRID SEARCH BY SECTOR")
-    print("="*100)
+    print("=" * 100)
     print()
     print("Testing different DEFENSIVE thresholds to find optimal settings per sector.")
     print()
@@ -222,7 +281,7 @@ def run_grid_search():
     # Common timestamps
     all_ts = None
     for sym in symbols:
-        ts_set = set(row["timestamp"] for row in data[sym]["rows"])
+        ts_set = {row["timestamp"] for row in data[sym]["rows"]}
         all_ts = ts_set if all_ts is None else all_ts & ts_set
     common_ts = sorted(all_ts)
 
@@ -262,9 +321,7 @@ def run_grid_search():
 
                     for sym in sector_symbols:
                         r = backtest_stock_with_thresholds(
-                            sym, prices[sym], rows_by_ts[sym],
-                            data[sym]["deriv_cols"], common_ts,
-                            vel_t, acc_t, jerk_t
+                            sym, prices[sym], rows_by_ts[sym], data[sym]["deriv_cols"], common_ts, vel_t, acc_t, jerk_t
                         )
                         roi_diffs.append(r["roi_diff"])
                         dd_diffs.append(r["dd_diff"])
@@ -285,26 +342,30 @@ def run_grid_search():
                         }
 
         sector_results[sector] = best_config
-        print(f"Best: vel={best_config['vel']}, acc={best_config['acc']}, jerk={best_config['jerk']} -> {best_config['avg_roi_diff']:+.1f}% ROI")
+        print(
+            f"Best: vel={best_config['vel']}, acc={best_config['acc']}, jerk={best_config['jerk']} -> {best_config['avg_roi_diff']:+.1f}% ROI"
+        )
 
     # Summary
     print()
-    print("="*100)
+    print("=" * 100)
     print("OPTIMAL THRESHOLDS BY SECTOR")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Sector':<15} {'Vel':>8} {'Acc':>8} {'Jerk':>8} {'Avg ROI':>12} {'Avg DD':>12} {'Win%':>8}")
-    print("-"*75)
+    print("-" * 75)
 
     for sector in sorted(sector_results.keys()):
         r = sector_results[sector]
-        print(f"{sector:<15} {r['vel']:>8.1f} {r['acc']:>8.1f} {r['jerk']:>8.1f} {r['avg_roi_diff']:>+11.1f}% {r['avg_dd_diff']:>+11.1f}% {r['win_pct']:>7.0f}%")
+        print(
+            f"{sector:<15} {r['vel']:>8.1f} {r['acc']:>8.1f} {r['jerk']:>8.1f} {r['avg_roi_diff']:>+11.1f}% {r['avg_dd_diff']:>+11.1f}% {r['win_pct']:>7.0f}%"
+        )
 
     # Compare to default crypto thresholds
     print()
-    print("="*100)
+    print("=" * 100)
     print("COMPARISON: Default Crypto Thresholds (vel=1.0, acc=-2.0, jerk=-0.5)")
-    print("="*100)
+    print("=" * 100)
     print()
 
     default_vel, default_acc, default_jerk = 1.0, -2.0, -0.5
@@ -313,9 +374,14 @@ def run_grid_search():
         roi_diffs = []
         for sym in sector_symbols:
             r = backtest_stock_with_thresholds(
-                sym, prices[sym], rows_by_ts[sym],
-                data[sym]["deriv_cols"], common_ts,
-                default_vel, default_acc, default_jerk
+                sym,
+                prices[sym],
+                rows_by_ts[sym],
+                data[sym]["deriv_cols"],
+                common_ts,
+                default_vel,
+                default_acc,
+                default_jerk,
             )
             roi_diffs.append(r["roi_diff"])
 
@@ -323,13 +389,15 @@ def run_grid_search():
         optimal = sector_results[sector]
         improvement = optimal["avg_roi_diff"] - default_roi
 
-        print(f"{sector:<15}: Default {default_roi:>+6.1f}% -> Optimal {optimal['avg_roi_diff']:>+6.1f}% (improvement: {improvement:>+5.1f}%)")
+        print(
+            f"{sector:<15}: Default {default_roi:>+6.1f}% -> Optimal {optimal['avg_roi_diff']:>+6.1f}% (improvement: {improvement:>+5.1f}%)"
+        )
 
     # High-growth vs value analysis
     print()
-    print("="*100)
+    print("=" * 100)
     print("INSIGHT: Sensitivity Patterns")
-    print("="*100)
+    print("=" * 100)
     print()
 
     # Group results by threshold characteristics

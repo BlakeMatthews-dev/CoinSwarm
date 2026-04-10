@@ -13,11 +13,11 @@ Usage:
 """
 
 import argparse
-import os
 import sys
+from pathlib import Path
 
 # Add project root to path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 # ANSI color codes for terminal
@@ -81,7 +81,7 @@ def get_best_regime(matrix: dict) -> tuple:
     return best_regime, best_avg, best_tfs
 
 
-def print_heatmap(agents: list[dict], regimes: list[str] = None, timeframes: list[str] = None):
+def print_heatmap(agents: list[dict], regimes: list[str] | None = None, timeframes: list[str] | None = None):
     """Print the regime x timeframe heatmap for multiple agents."""
 
     # Default regimes and timeframes to display
@@ -154,7 +154,7 @@ def print_heatmap(agents: list[dict], regimes: list[str] = None, timeframes: lis
     print()
 
 
-def print_single_agent_matrix(agent: dict, timeframes: list[str] = None):
+def print_single_agent_matrix(agent: dict, timeframes: list[str] | None = None):
     """Print detailed matrix for a single agent."""
 
     if timeframes is None:

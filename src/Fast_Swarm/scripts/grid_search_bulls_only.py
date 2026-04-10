@@ -4,14 +4,14 @@ Grid Search: Bear Protection - BULL WINDOWS ONLY.
 Tests all 28 signal composition configs on bull market periods.
 """
 
-import polars as pl
-from pathlib import Path
-from datetime import datetime, timezone
-from dataclasses import dataclass
-from typing import Optional, List, Tuple
-from enum import Enum
-import sys
 import json
+import sys
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
@@ -77,7 +77,7 @@ class ConfigurableBearProtection:
             conditions_met.append(acc > self.config.entry_acc_threshold)
         return all(conditions_met) if conditions_met else False
 
-    def evaluate(self, row: dict) -> Tuple[Regime, float]:
+    def evaluate(self, row: dict) -> tuple[Regime, float]:
         exit_signals = []
         entry_signals = []
 
@@ -112,7 +112,7 @@ class ConfigurableBearProtection:
         return new_regime, self.config.neutral_max
 
 
-def generate_all_configs() -> List[GridSearchConfig]:
+def generate_all_configs() -> list[GridSearchConfig]:
     configs = []
     compositions = [
         ("V", True, False, False),
@@ -133,18 +133,20 @@ def generate_all_configs() -> List[GridSearchConfig]:
         for thresh_name, exit_v, exit_a, exit_j, entry_v, entry_a in thresholds:
             for tf_conf in tf_confirms:
                 name = f"{comp_name}_{thresh_name}_TF{tf_conf}"
-                configs.append(GridSearchConfig(
-                    name=name,
-                    use_velocity=use_v,
-                    use_acceleration=use_a,
-                    use_jerk=use_j,
-                    exit_vel_threshold=exit_v,
-                    exit_acc_threshold=exit_a,
-                    exit_jerk_threshold=exit_j,
-                    entry_vel_threshold=entry_v,
-                    entry_acc_threshold=entry_a,
-                    defensive_tf_confirm=tf_conf,
-                ))
+                configs.append(
+                    GridSearchConfig(
+                        name=name,
+                        use_velocity=use_v,
+                        use_acceleration=use_a,
+                        use_jerk=use_j,
+                        exit_vel_threshold=exit_v,
+                        exit_acc_threshold=exit_a,
+                        exit_jerk_threshold=exit_j,
+                        entry_vel_threshold=entry_v,
+                        entry_acc_threshold=entry_a,
+                        defensive_tf_confirm=tf_conf,
+                    )
+                )
 
     return configs
 
@@ -197,8 +199,8 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
         print(f"  Error loading data for {symbol}: {e}")
         return None
 
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
@@ -208,12 +210,10 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -228,9 +228,9 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 
 def get_agent_from_db():
     import psycopg2
+
     conn = psycopg2.connect(
-        host="localhost", port="5432", database="coinswarm",
-        user="coinswarm", password="coinswarm_dev_2024"
+        host="localhost", port="5432", database="coinswarm", user="coinswarm", password="coinswarm_dev_2024"
     )
     cur = conn.cursor()
     cur.execute("""
@@ -242,19 +242,16 @@ def get_agent_from_db():
     conn.close()
 
     if row:
-        return {
-            "traits": row[0] or {},
-            "patterns": (row[1] or {}).get("base", [])
-        }
+        return {"traits": row[0] or {}, "patterns": (row[1] or {}).get("base", [])}
     return None
 
 
-def check_pattern_entry(pattern: dict, indicators: dict, min_confidence: float = 0.3) -> Tuple[bool, float]:
+def check_pattern_entry(pattern: dict, indicators: dict, min_confidence: float = 0.3) -> tuple[bool, float]:
     matcher = PatternMatcher(pattern=pattern, min_confidence=min_confidence)
     return matcher.should_enter(indicators)
 
 
-def simulate(df, traits, patterns, config: Optional[GridSearchConfig] = None):
+def simulate(df, traits, patterns, config: GridSearchConfig | None = None):
     service = ConfigurableBearProtection(config) if config else None
 
     risk_tolerance = traits.get("risk_tolerance", 0.5)
@@ -322,7 +319,7 @@ def simulate(df, traits, patterns, config: Optional[GridSearchConfig] = None):
                         break
             else:
                 for pattern in patterns:
-                    should_enter, confidence = check_pattern_entry(pattern, indicators)
+                    should_enter, _confidence = check_pattern_entry(pattern, indicators)
                     if should_enter:
                         size = capital * position_size * max_pos
                         if size > 0:
@@ -401,22 +398,22 @@ def main():
         print("Agent not found!")
         return
 
-    print(f"\nUsing agent: Fade_Bold_Switch")
+    print("\nUsing agent: Fade_Bold_Switch")
     print(f"Patterns: {len(agent['patterns'])}")
 
     config_results = {c.name: {"bp_deltas": [], "dd_saved": [], "blocked": [], "windows": 0} for c in configs}
     window_results = []
 
     for window in BULL_WINDOWS:
-        print(f"\n{'='*120}")
+        print(f"\n{'=' * 120}")
         print(f"Window: {window['name']}")
         print(f"Period: {window['start'].date()} to {window['end'].date()}")
         print("=" * 120)
 
-        df = load_mtf_for_period(window['symbol'], window['start'], window['end'])
+        df = load_mtf_for_period(window["symbol"], window["start"], window["end"])
 
         if df is None or len(df) == 0:
-            print(f"  [!] No data available")
+            print("  [!] No data available")
             continue
 
         print(f"  Loaded {len(df):,} candles for {window['symbol']}")
@@ -425,11 +422,13 @@ def main():
         result_no_bp = simulate(df, agent["traits"], agent["patterns"], config=None)
         bh = calculate_buy_and_hold(df)
 
-        print(f"\n  BASELINE (No BP): Return={result_no_bp['return']:+.1f}%, DD={result_no_bp['max_dd']:.1f}%, Trades={result_no_bp['trades']}")
+        print(
+            f"\n  BASELINE (No BP): Return={result_no_bp['return']:+.1f}%, DD={result_no_bp['max_dd']:.1f}%, Trades={result_no_bp['trades']}"
+        )
         print(f"  Buy & Hold:       Return={bh['return']:+.1f}%, DD={bh['max_dd']:.1f}%")
 
-        if result_no_bp['trades'] == 0:
-            print(f"  [!] NO TRADES in baseline - pattern conditions not met during bull")
+        if result_no_bp["trades"] == 0:
+            print("  [!] NO TRADES in baseline - pattern conditions not met during bull")
             # Still test configs to see regime behavior
 
         window_config_results = []
@@ -445,32 +444,38 @@ def main():
             config_results[config.name]["blocked"].append(result["blocked_entries"])
             config_results[config.name]["windows"] += 1
 
-            window_config_results.append({
-                "config": config.name,
-                "return": result["return"],
-                "bp_delta": bp_delta,
-                "dd_saved": dd_saved,
-                "trades": result["trades"],
-                "blocked": result["blocked_entries"],
-                "veto_exits": result["veto_exits"],
-                "regimes": result["regime_counts"],
-            })
+            window_config_results.append(
+                {
+                    "config": config.name,
+                    "return": result["return"],
+                    "bp_delta": bp_delta,
+                    "dd_saved": dd_saved,
+                    "trades": result["trades"],
+                    "blocked": result["blocked_entries"],
+                    "veto_exits": result["veto_exits"],
+                    "regimes": result["regime_counts"],
+                }
+            )
 
         # Sort by return (best performance in bulls)
         sorted_results = sorted(window_config_results, key=lambda x: x["return"], reverse=True)
 
-        print(f"\n  Top 5 configs (by RETURN - best for bulls):")
+        print("\n  Top 5 configs (by RETURN - best for bulls):")
         print(f"  {'Config':<25} {'Return':>10} {'BP Delta':>10} {'Trades':>8} {'Blocked':>8} {'Veto':>6}")
         print("  " + "-" * 75)
         for r in sorted_results[:5]:
-            print(f"  {r['config']:<25} {r['return']:>+9.1f}% {r['bp_delta']:>+9.1f}% {r['trades']:>8} {r['blocked']:>8} {r['veto_exits']:>6}")
+            print(
+                f"  {r['config']:<25} {r['return']:>+9.1f}% {r['bp_delta']:>+9.1f}% {r['trades']:>8} {r['blocked']:>8} {r['veto_exits']:>6}"
+            )
 
         # Also show WORST for bulls (most restrictive)
-        print(f"\n  Bottom 5 configs (WORST for bulls - most restrictive):")
+        print("\n  Bottom 5 configs (WORST for bulls - most restrictive):")
         print(f"  {'Config':<25} {'Return':>10} {'BP Delta':>10} {'Trades':>8} {'Blocked':>8} {'Veto':>6}")
         print("  " + "-" * 75)
         for r in sorted_results[-5:]:
-            print(f"  {r['config']:<25} {r['return']:>+9.1f}% {r['bp_delta']:>+9.1f}% {r['trades']:>8} {r['blocked']:>8} {r['veto_exits']:>6}")
+            print(
+                f"  {r['config']:<25} {r['return']:>+9.1f}% {r['bp_delta']:>+9.1f}% {r['trades']:>8} {r['blocked']:>8} {r['veto_exits']:>6}"
+            )
 
         # Show regime distribution for best config
         if sorted_results:
@@ -482,13 +487,15 @@ def main():
                 pct = count / total * 100 if total > 0 else 0
                 print(f"    {regime}: {count} ({pct:.1f}%)")
 
-        window_results.append({
-            "window": window["name"],
-            "bh_return": bh["return"],
-            "no_bp_return": result_no_bp["return"],
-            "no_bp_trades": result_no_bp["trades"],
-            "results": sorted_results,
-        })
+        window_results.append(
+            {
+                "window": window["name"],
+                "bh_return": bh["return"],
+                "no_bp_return": result_no_bp["return"],
+                "no_bp_trades": result_no_bp["trades"],
+                "results": sorted_results,
+            }
+        )
 
     # AGGREGATE
     print("\n" + "=" * 120)
@@ -508,13 +515,15 @@ def main():
 
         # For bulls, we want HIGHEST return (least restrictive)
         # Score = total_bp_delta (higher = better for bulls)
-        aggregate_scores.append({
-            "config": name,
-            "total_bp_delta": total_bp_delta,
-            "avg_bp_delta": avg_bp_delta,
-            "total_blocked": total_blocked,
-            "windows": data["windows"],
-        })
+        aggregate_scores.append(
+            {
+                "config": name,
+                "total_bp_delta": total_bp_delta,
+                "avg_bp_delta": avg_bp_delta,
+                "total_blocked": total_blocked,
+                "windows": data["windows"],
+            }
+        )
 
     # Sort by BP delta (highest = best for bulls)
     aggregate_scores.sort(key=lambda x: x["total_bp_delta"], reverse=True)
@@ -524,7 +533,9 @@ def main():
 
     for i, r in enumerate(aggregate_scores, 1):
         marker = "*** BEST FOR BULLS" if i <= 3 else ""
-        print(f"{i:<5} {r['config']:<25} {r['total_bp_delta']:>+14.1f}% {r['avg_bp_delta']:>+11.1f}% {r['total_blocked']:>10} {marker}")
+        print(
+            f"{i:<5} {r['config']:<25} {r['total_bp_delta']:>+14.1f}% {r['avg_bp_delta']:>+11.1f}% {r['total_blocked']:>10} {marker}"
+        )
         if i == 10:
             print("-" * 70)
 
@@ -553,7 +564,7 @@ def main():
         "window_results": window_results,
     }
 
-    with open(output_path, "w") as f:
+    with output_path.open("w") as f:
         json.dump(output_data, f, indent=2, default=str)
 
     print(f"\n\nResults saved to: {output_path}")

@@ -1,13 +1,14 @@
 """
 ETH 16-Combination Backtest.
 
-Tests top 4 exit filters × top 4 entry filters on ETH data.
+Tests top 4 exit filters x top 4 entry filters on ETH data.
 Based on discoveries from BTC MTF analysis.
 """
 
-import polars as pl
-import numpy as np
 from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -235,7 +236,7 @@ def main(symbol: str = "ETH"):
         print(f"{ex_name:<20}", end="")
         for en_name, en_filt in entry_options:
             r = run_backtest(df, exit_filter=ex_filt, entry_filter=en_filt, min_exit_tf=1, min_entry_tf=1)
-            key = f"{ex_name} × {en_name}"
+            key = f"{ex_name} x {en_name}"
             results[key] = r
             print(f"{r['return']:>12.0f}% {r['sortino']:>4.1f}", end="")
         print()
@@ -275,19 +276,19 @@ def main(symbol: str = "ETH"):
     df_btc = load_mtf("BTC")
 
     # Run best ETH strategy on BTC
-    best_ex_name, best_ex_filt = None, None
-    best_en_name, best_en_filt = None, None
+    _best_ex_name, best_ex_filt = None, None
+    _best_en_name, best_en_filt = None, None
 
     # Parse best strategy
     best_combo = best_return[0]
-    ex_part, en_part = best_combo.split(" × ")
+    ex_part, en_part = best_combo.split(" x ")
 
     for name, filt in exit_options:
         if name == ex_part:
-            best_ex_name, best_ex_filt = name, filt
+            _best_ex_name, best_ex_filt = name, filt
     for name, filt in entry_options:
         if name == en_part:
-            best_en_name, best_en_filt = name, filt
+            _best_en_name, best_en_filt = name, filt
 
     btc_result = run_backtest(df_btc, exit_filter=best_ex_filt, entry_filter=best_en_filt, min_exit_tf=1, min_entry_tf=1)
     sym_result = best_return[1]

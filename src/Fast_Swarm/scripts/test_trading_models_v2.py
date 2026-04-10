@@ -111,7 +111,7 @@ def parse_model_response(response: str) -> dict:
                 "reasoning": data.get("reasoning", ""),
                 "expected_rr": float(data.get("expected_rr", 1.0)),
             }
-    except:
+    except Exception:
         pass
 
     # Fallback parsing
@@ -182,10 +182,12 @@ async def test_single_trade(
 async def evaluate_model(
     trades: list[dict],
     model: str,
-    confidence_thresholds: list[float] = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85],
+    confidence_thresholds: list[float] | None = None,
     concurrency: int = 16,
 ) -> dict:
     """Evaluate model across different confidence thresholds."""
+    if confidence_thresholds is None:
+        confidence_thresholds = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85]
     print(f"\n  Testing {len(trades)} signals...")
 
     semaphore = asyncio.Semaphore(concurrency)

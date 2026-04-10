@@ -1,7 +1,8 @@
 """Trace how agents reach 100% drawdown."""
 
-from Fast_Swarm.Database import get_sync_session
 from sqlalchemy import text
+
+from Fast_Swarm.Database import get_sync_session
 
 # Find an agent with ~100% drawdown
 AGENT_QUERY = """

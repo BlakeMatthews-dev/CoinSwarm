@@ -11,11 +11,12 @@ Focus areas:
 Author: Coinswarm Research
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
-from datetime import datetime
 import json
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 # Paths
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
@@ -24,9 +25,7 @@ RESULTS_DIR.mkdir(exist_ok=True)
 
 
 def load_derivatives(
-    symbols: list[str] | None = None,
-    timeframes: list[str] | None = None,
-    sample_frac: float | None = None
+    symbols: list[str] | None = None, timeframes: list[str] | None = None, sample_frac: float | None = None
 ) -> pl.DataFrame:
     """
     Load derivatives from partitioned Parquet files.
@@ -65,25 +64,25 @@ def load_derivatives(
     return df
 
 
-def add_forward_returns(df: pl.DataFrame, horizons: list[int] = [1, 5, 10, 30, 60]) -> pl.DataFrame:
+def add_forward_returns(df: pl.DataFrame, horizons: list[int] | None = None) -> pl.DataFrame:
     """
     Add forward return columns for multiple horizons.
 
     Forward return = (future_close - current_close) / current_close
     """
+    if horizons is None:
+        horizons = [1, 5, 10, 30, 60]
     print(f"Adding forward returns for horizons: {horizons}")
 
     for h in horizons:
-        df = df.with_columns([
-            # Percentage return
-            ((pl.col("close").shift(-h) - pl.col("close")) / pl.col("close") * 100)
-            .alias(f"fwd_return_{h}"),
-
-            # Binary direction (1 = up, 0 = down)
-            (pl.col("close").shift(-h) > pl.col("close"))
-            .cast(pl.Int8)
-            .alias(f"fwd_up_{h}"),
-        ])
+        df = df.with_columns(
+            [
+                # Percentage return
+                ((pl.col("close").shift(-h) - pl.col("close")) / pl.col("close") * 100).alias(f"fwd_return_{h}"),
+                # Binary direction (1 = up, 0 = down)
+                (pl.col("close").shift(-h) > pl.col("close")).cast(pl.Int8).alias(f"fwd_up_{h}"),
+            ]
+        )
 
     return df
 
@@ -133,20 +132,18 @@ def get_zscore_columns(df: pl.DataFrame, order: str | None = None) -> list[str]:
     return cols
 
 
-def analyze_forward_correlation(
-    df: pl.DataFrame,
-    horizons: list[int] = [1, 5, 10, 30],
-    top_n: int = 30
-) -> dict:
+def analyze_forward_correlation(df: pl.DataFrame, horizons: list[int] | None = None, top_n: int = 30) -> dict:
     """
     Find which derivatives correlate with future returns.
 
     This is THE most important analysis - directly answers
     "what predicts price movement?"
     """
-    print("\n" + "="*60)
+    if horizons is None:
+        horizons = [1, 5, 10, 30]
+    print("\n" + "=" * 60)
     print("FORWARD RETURN CORRELATION ANALYSIS")
-    print("="*60)
+    print("=" * 60)
 
     # Get all derivative columns (use z-scores for comparability)
     deriv_cols = get_zscore_columns(df)
@@ -176,13 +173,15 @@ def analyze_forward_correlation(
             corr = pair_df.select(pl.corr(col, target)).item()
 
             if corr is not None and not np.isnan(corr):
-                correlations.append({
-                    "feature": col,
-                    "correlation": corr,
-                    "abs_corr": abs(corr),
-                    "n_samples": len(pair_df),
-                    "direction": "positive" if corr > 0 else "negative"
-                })
+                correlations.append(
+                    {
+                        "feature": col,
+                        "correlation": corr,
+                        "abs_corr": abs(corr),
+                        "n_samples": len(pair_df),
+                        "direction": "positive" if corr > 0 else "negative",
+                    }
+                )
 
         # Sort by absolute correlation
         correlations.sort(key=lambda x: -x["abs_corr"])
@@ -191,26 +190,25 @@ def analyze_forward_correlation(
         print(f"  Top {min(top_n, len(correlations))} predictors:")
         for i, c in enumerate(correlations[:top_n]):
             sign = "+" if c["correlation"] > 0 else ""
-            print(f"    {i+1:2}. {c['feature'][:50]:50} {sign}{c['correlation']:.4f} (n={c['n_samples']:,})")
+            print(f"    {i + 1:2}. {c['feature'][:50]:50} {sign}{c['correlation']:.4f} (n={c['n_samples']:,})")
 
         results[horizon] = correlations[:top_n]
 
     return results
 
 
-def analyze_accel_jerk_divergence(
-    df: pl.DataFrame,
-    indicators: list[str] = ["close", "rsi_14", "macd_histogram", "obv"]
-) -> dict:
+def analyze_accel_jerk_divergence(df: pl.DataFrame, indicators: list[str] | None = None) -> dict:
     """
     Analyze the core hypothesis: accel-jerk divergence predicts regime change.
 
     Divergence = when acceleration and jerk have opposite signs.
     Theory: This indicates the rate of change is slowing, predicting reversal.
     """
-    print("\n" + "="*60)
+    if indicators is None:
+        indicators = ["close", "rsi_14", "macd_histogram", "obv"]
+    print("\n" + "=" * 60)
     print("ACCEL-JERK DIVERGENCE ANALYSIS")
-    print("="*60)
+    print("=" * 60)
     print("Hypothesis: When accel and jerk have opposite signs, regime change is imminent")
 
     results = {}
@@ -226,21 +224,19 @@ def analyze_accel_jerk_divergence(
         print(f"\n--- Indicator: {indicator} ---")
 
         # Create divergence flag
-        df_analysis = df.with_columns([
-            # Divergence: opposite signs
-            ((pl.col(accel_col) > 0) != (pl.col(jerk_col) > 0))
-            .alias("divergent"),
-
-            # Sign of each
-            pl.when(pl.col(accel_col) > 0).then(1).otherwise(-1).alias("accel_sign"),
-            pl.when(pl.col(jerk_col) > 0).then(1).otherwise(-1).alias("jerk_sign"),
-        ])
+        df_analysis = df.with_columns(
+            [
+                # Divergence: opposite signs
+                ((pl.col(accel_col) > 0) != (pl.col(jerk_col) > 0)).alias("divergent"),
+                # Sign of each
+                pl.when(pl.col(accel_col) > 0).then(1).otherwise(-1).alias("accel_sign"),
+                pl.when(pl.col(jerk_col) > 0).then(1).otherwise(-1).alias("jerk_sign"),
+            ]
+        )
 
         # Filter to valid rows
         valid_df = df_analysis.filter(
-            pl.col(accel_col).is_not_null() &
-            pl.col(jerk_col).is_not_null() &
-            pl.col("fwd_return_10").is_not_null()
+            pl.col(accel_col).is_not_null() & pl.col(jerk_col).is_not_null() & pl.col("fwd_return_10").is_not_null()
         )
 
         n_total = len(valid_df)
@@ -248,8 +244,8 @@ def analyze_accel_jerk_divergence(
         n_aligned = n_total - n_divergent
 
         print(f"  Total valid samples: {n_total:,}")
-        print(f"  Divergent (opposite signs): {n_divergent:,} ({n_divergent/n_total*100:.1f}%)")
-        print(f"  Aligned (same signs): {n_aligned:,} ({n_aligned/n_total*100:.1f}%)")
+        print(f"  Divergent (opposite signs): {n_divergent:,} ({n_divergent / n_total * 100:.1f}%)")
+        print(f"  Aligned (same signs): {n_aligned:,} ({n_aligned / n_total * 100:.1f}%)")
 
         # Compare outcomes
         for horizon in [5, 10, 30]:
@@ -259,48 +255,60 @@ def analyze_accel_jerk_divergence(
             if target not in df.columns:
                 continue
 
-            div_stats = valid_df.filter(pl.col("divergent")).select([
-                pl.col(target).mean().alias("mean_return"),
-                pl.col(target).std().alias("std_return"),
-                pl.col(target_up).mean().alias("p_up"),
-                pl.len().alias("n")
-            ]).to_dicts()[0] if n_divergent > 0 else {}
+            div_stats = (
+                valid_df.filter(pl.col("divergent"))
+                .select(
+                    [
+                        pl.col(target).mean().alias("mean_return"),
+                        pl.col(target).std().alias("std_return"),
+                        pl.col(target_up).mean().alias("p_up"),
+                        pl.len().alias("n"),
+                    ]
+                )
+                .to_dicts()[0]
+                if n_divergent > 0
+                else {}
+            )
 
-            align_stats = valid_df.filter(~pl.col("divergent")).select([
-                pl.col(target).mean().alias("mean_return"),
-                pl.col(target).std().alias("std_return"),
-                pl.col(target_up).mean().alias("p_up"),
-                pl.len().alias("n")
-            ]).to_dicts()[0] if n_aligned > 0 else {}
+            align_stats = (
+                valid_df.filter(~pl.col("divergent"))
+                .select(
+                    [
+                        pl.col(target).mean().alias("mean_return"),
+                        pl.col(target).std().alias("std_return"),
+                        pl.col(target_up).mean().alias("p_up"),
+                        pl.len().alias("n"),
+                    ]
+                )
+                .to_dicts()[0]
+                if n_aligned > 0
+                else {}
+            )
 
             print(f"\n  Forward {horizon} candles:")
             if div_stats:
-                print(f"    Divergent: mean={div_stats['mean_return']:.4f}%, p(up)={div_stats['p_up']*100:.1f}%")
+                print(f"    Divergent: mean={div_stats['mean_return']:.4f}%, p(up)={div_stats['p_up'] * 100:.1f}%")
             if align_stats:
-                print(f"    Aligned:   mean={align_stats['mean_return']:.4f}%, p(up)={align_stats['p_up']*100:.1f}%")
+                print(f"    Aligned:   mean={align_stats['mean_return']:.4f}%, p(up)={align_stats['p_up'] * 100:.1f}%")
 
             if div_stats and align_stats:
-                edge = div_stats['p_up'] - align_stats['p_up']
-                print(f"    Edge (divergent vs aligned): {edge*100:+.2f}%")
+                edge = div_stats["p_up"] - align_stats["p_up"]
+                print(f"    Edge (divergent vs aligned): {edge * 100:+.2f}%")
 
         # Detailed breakdown by divergence type
-        print(f"\n  Divergence type breakdown (10-candle horizon):")
+        print("\n  Divergence type breakdown (10-candle horizon):")
 
         # Type 1: Accel positive, Jerk negative (slowing up-move)
-        type1 = valid_df.filter(
-            (pl.col("accel_sign") == 1) & (pl.col("jerk_sign") == -1)
-        )
+        type1 = valid_df.filter((pl.col("accel_sign") == 1) & (pl.col("jerk_sign") == -1))
         if len(type1) > 0:
             stats = type1.select([pl.col("fwd_up_10").mean()]).item()
-            print(f"    Accel+ Jerk- (slowing uptrend): n={len(type1):,}, p(up)={stats*100:.1f}%")
+            print(f"    Accel+ Jerk- (slowing uptrend): n={len(type1):,}, p(up)={stats * 100:.1f}%")
 
         # Type 2: Accel negative, Jerk positive (slowing down-move)
-        type2 = valid_df.filter(
-            (pl.col("accel_sign") == -1) & (pl.col("jerk_sign") == 1)
-        )
+        type2 = valid_df.filter((pl.col("accel_sign") == -1) & (pl.col("jerk_sign") == 1))
         if len(type2) > 0:
             stats = type2.select([pl.col("fwd_up_10").mean()]).item()
-            print(f"    Accel- Jerk+ (slowing downtrend): n={len(type2):,}, p(up)={stats*100:.1f}%")
+            print(f"    Accel- Jerk+ (slowing downtrend): n={len(type2):,}, p(up)={stats * 100:.1f}%")
 
         results[indicator] = {
             "n_total": n_total,
@@ -311,27 +319,26 @@ def analyze_accel_jerk_divergence(
     return results
 
 
-def analyze_higher_order_derivatives(
-    df: pl.DataFrame,
-    horizons: list[int] = [5, 10, 30]
-) -> dict:
+def analyze_higher_order_derivatives(df: pl.DataFrame, horizons: list[int] | None = None) -> dict:
     """
     Analyze snap, crackle, and pop - the NOVEL part of this research.
 
     These are 4th, 5th, and 6th order derivatives that aren't used
     in traditional technical analysis.
     """
-    print("\n" + "="*60)
+    if horizons is None:
+        horizons = [5, 10, 30]
+    print("\n" + "=" * 60)
     print("HIGHER-ORDER DERIVATIVES ANALYSIS (SNAP, CRACKLE, POP)")
-    print("="*60)
+    print("=" * 60)
     print("These are 4th-6th order derivatives - largely unexplored in trading")
 
     results = {}
 
     for order in ["snap", "crackle", "pop"]:
-        print(f"\n{'='*40}")
-        print(f"  {order.upper()} (derivative order: {['snap','crackle','pop'].index(order) + 4})")
-        print(f"{'='*40}")
+        print(f"\n{'=' * 40}")
+        print(f"  {order.upper()} (derivative order: {['snap', 'crackle', 'pop'].index(order) + 4})")
+        print(f"{'=' * 40}")
 
         # Get all columns for this order
         order_cols = [c for c in df.columns if f"_{order}_zscore" in c]
@@ -364,26 +371,24 @@ def analyze_higher_order_derivatives(
 
         results[order] = {
             "n_columns": len(order_cols),
-            "columns": order_cols[:10]  # Sample
+            "columns": order_cols[:10],  # Sample
         }
 
     return results
 
 
-def analyze_extreme_values(
-    df: pl.DataFrame,
-    percentile: float = 95,
-    horizons: list[int] = [5, 10, 30]
-) -> dict:
+def analyze_extreme_values(df: pl.DataFrame, percentile: float = 95, horizons: list[int] | None = None) -> dict:
     """
     What happens after extreme derivative values?
 
     When jerk/snap/crackle/pop is in the extreme percentile,
     does it predict reversal or continuation?
     """
-    print("\n" + "="*60)
+    if horizons is None:
+        horizons = [5, 10, 30]
+    print("\n" + "=" * 60)
     print(f"EXTREME VALUE ANALYSIS (>{percentile}th percentile)")
-    print("="*60)
+    print("=" * 60)
 
     results = {}
 
@@ -404,8 +409,8 @@ def analyze_extreme_values(
 
         # Get threshold
         valid_df = df.filter(pl.col(col).is_not_null())
-        high_thresh = valid_df.select(pl.col(col).quantile(percentile/100)).item()
-        low_thresh = valid_df.select(pl.col(col).quantile((100-percentile)/100)).item()
+        high_thresh = valid_df.select(pl.col(col).quantile(percentile / 100)).item()
+        low_thresh = valid_df.select(pl.col(col).quantile((100 - percentile) / 100)).item()
 
         print(f"  Thresholds: low={low_thresh:.2f}, high={high_thresh:.2f}")
 
@@ -418,18 +423,14 @@ def analyze_extreme_values(
             # Extreme low
             low_df = valid_df.filter(pl.col(col) < low_thresh)
             # Normal
-            normal_df = valid_df.filter(
-                (pl.col(col) >= low_thresh) & (pl.col(col) <= high_thresh)
-            )
+            normal_df = valid_df.filter((pl.col(col) >= low_thresh) & (pl.col(col) <= high_thresh))
 
             def get_stats(subset):
                 if len(subset) == 0:
                     return None
-                return subset.select([
-                    pl.col(target).mean().alias("mean"),
-                    pl.col(target_up).mean().alias("p_up"),
-                    pl.len().alias("n")
-                ]).to_dicts()[0]
+                return subset.select(
+                    [pl.col(target).mean().alias("mean"), pl.col(target_up).mean().alias("p_up"), pl.len().alias("n")]
+                ).to_dicts()[0]
 
             high_stats = get_stats(high_df)
             low_stats = get_stats(low_df)
@@ -437,11 +438,17 @@ def analyze_extreme_values(
 
             print(f"\n  {horizon}-candle forward:")
             if high_stats:
-                print(f"    Extreme HIGH (>{percentile}%ile): n={high_stats['n']:,}, p(up)={high_stats['p_up']*100:.1f}%, mean={high_stats['mean']:.3f}%")
+                print(
+                    f"    Extreme HIGH (>{percentile}%ile): n={high_stats['n']:,}, p(up)={high_stats['p_up'] * 100:.1f}%, mean={high_stats['mean']:.3f}%"
+                )
             if low_stats:
-                print(f"    Extreme LOW  (<{100-percentile}%ile): n={low_stats['n']:,}, p(up)={low_stats['p_up']*100:.1f}%, mean={low_stats['mean']:.3f}%")
+                print(
+                    f"    Extreme LOW  (<{100 - percentile}%ile): n={low_stats['n']:,}, p(up)={low_stats['p_up'] * 100:.1f}%, mean={low_stats['mean']:.3f}%"
+                )
             if normal_stats:
-                print(f"    Normal:                   n={normal_stats['n']:,}, p(up)={normal_stats['p_up']*100:.1f}%, mean={normal_stats['mean']:.3f}%")
+                print(
+                    f"    Normal:                   n={normal_stats['n']:,}, p(up)={normal_stats['p_up'] * 100:.1f}%, mean={normal_stats['mean']:.3f}%"
+                )
 
         results[col] = {
             "high_threshold": high_thresh,
@@ -451,18 +458,17 @@ def analyze_extreme_values(
     return results
 
 
-def analyze_cross_indicator_divergence(
-    df: pl.DataFrame,
-    horizons: list[int] = [5, 10, 30]
-) -> dict:
+def analyze_cross_indicator_divergence(df: pl.DataFrame, horizons: list[int] | None = None) -> dict:
     """
     Do price derivatives diverging from momentum indicator derivatives predict moves?
 
     E.g., price jerk positive but RSI jerk negative = bearish divergence?
     """
-    print("\n" + "="*60)
+    if horizons is None:
+        horizons = [5, 10, 30]
+    print("\n" + "=" * 60)
     print("CROSS-INDICATOR DIVERGENCE ANALYSIS")
-    print("="*60)
+    print("=" * 60)
     print("When price derivatives diverge from momentum indicators...")
 
     results = {}
@@ -483,17 +489,13 @@ def analyze_cross_indicator_divergence(
 
         # Create divergence
         valid_df = df.filter(
-            pl.col(col1).is_not_null() &
-            pl.col(col2).is_not_null() &
-            pl.col("fwd_return_10").is_not_null()
-        ).with_columns([
-            ((pl.col(col1) > 0) != (pl.col(col2) > 0)).alias("divergent")
-        ])
+            pl.col(col1).is_not_null() & pl.col(col2).is_not_null() & pl.col("fwd_return_10").is_not_null()
+        ).with_columns([((pl.col(col1) > 0) != (pl.col(col2) > 0)).alias("divergent")])
 
         n_total = len(valid_df)
         n_div = valid_df.filter(pl.col("divergent")).height
 
-        print(f"  Total: {n_total:,}, Divergent: {n_div:,} ({n_div/n_total*100:.1f}%)")
+        print(f"  Total: {n_total:,}, Divergent: {n_div:,} ({n_div / n_total * 100:.1f}%)")
 
         for horizon in horizons:
             target_up = f"fwd_up_{horizon}"
@@ -502,9 +504,11 @@ def analyze_cross_indicator_divergence(
             align_p = valid_df.filter(~pl.col("divergent")).select(pl.col(target_up).mean()).item()
 
             edge = (div_p - align_p) * 100 if div_p and align_p else 0
-            print(f"  {horizon}-candle: Divergent p(up)={div_p*100:.1f}%, Aligned p(up)={align_p*100:.1f}%, Edge={edge:+.2f}%")
+            print(
+                f"  {horizon}-candle: Divergent p(up)={div_p * 100:.1f}%, Aligned p(up)={align_p * 100:.1f}%, Edge={edge:+.2f}%"
+            )
 
-        results[name] = {"n_divergent": n_div, "pct": n_div/n_total*100}
+        results[name] = {"n_divergent": n_div, "pct": n_div / n_total * 100}
 
     return results
 
@@ -542,11 +546,7 @@ def generate_summary_report(all_results: dict) -> str:
     return "\n".join(lines)
 
 
-def main(
-    symbols: list[str] | None = None,
-    timeframes: list[str] | None = None,
-    sample_frac: float | None = None
-):
+def main(symbols: list[str] | None = None, timeframes: list[str] | None = None, sample_frac: float | None = None):
     """Run all analyses."""
 
     print("=" * 70)
@@ -575,7 +575,7 @@ def main(
 
     # Save results
     results_file = RESULTS_DIR / f"analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-    with open(results_file, "w") as f:
+    with results_file.open("w") as f:
         # Convert to JSON-serializable format
         json_results = {}
         for k, v in all_results.items():
@@ -601,8 +601,4 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    main(
-        symbols=args.symbols,
-        timeframes=args.timeframes,
-        sample_frac=args.sample
-    )
+    main(symbols=args.symbols, timeframes=args.timeframes, sample_frac=args.sample)

@@ -5,28 +5,25 @@ Takes an actual agent from the database, runs backtests on canonical windows,
 and compares performance with bear protection enabled vs disabled.
 """
 
-import polars as pl
-from pathlib import Path
-from datetime import datetime, timezone
-import sys
 import os
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime, RegimeConfig
-)
+# Import canonical windows
+import importlib.util
+
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 # Use PRODUCTION pattern matcher - not a simplified version
 from Fast_Swarm.local_agents.backtest.pattern_matcher import (
     PatternMatcher,
-    evaluate_conditions,
-    resolve_indicator,
-    INDICATOR_ALIASES,
 )
 
-# Import canonical windows
-import importlib.util
 spec = importlib.util.spec_from_file_location(
     "canonical_windows",
     Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
@@ -38,10 +35,10 @@ CANONICAL_WINDOWS = canonical_mod.CANONICAL_WINDOWS
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
 
-def get_agent_from_db(agent_id: str = None, agent_name: str = None):
+def get_agent_from_db(agent_id: str | None = None, agent_name: str | None = None):
     """Get an agent and its patterns from the database (sync)."""
+
     import psycopg2
-    import json
 
     conn = psycopg2.connect(
         host=os.getenv("POSTGRES_HOST", "localhost"),
@@ -116,11 +113,11 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
         df_1h = pl.read_parquet(base_path / "timeframe=1h").sort("time")
         df_4h = pl.read_parquet(base_path / "timeframe=4h").sort("time")
         df_1d = pl.read_parquet(base_path / "timeframe=1d").sort("time")
-    except Exception as e:
+    except Exception:
         return None
 
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter(
         (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
@@ -153,7 +150,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 def row_to_market_state(row: dict, symbol: str) -> MarketState:
     """Convert dataframe row to MarketState."""
     return MarketState(
-        time=row.get("time", datetime.now(timezone.utc)),
+        time=row.get("time", datetime.now(UTC)),
         symbol=symbol,
         tf_1h_vel=row.get("tf_1h_close_velocity_zscore"),
         tf_1h_acc=row.get("tf_1h_close_acceleration_zscore"),
@@ -250,7 +247,7 @@ def simulate_agent(
     peak = capital
     max_dd = 0
 
-    for i, row in enumerate(rows):
+    for _i, row in enumerate(rows):
         price = row.get("close", 0)
         if price <= 0:
             continue

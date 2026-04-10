@@ -5,10 +5,11 @@ Tests whether filtering exits by ADX jerk neutral (|j| < threshold)
 improves the strategy from forward return analysis.
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
 from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -270,7 +271,7 @@ def main():
     baseline = results[0][1]
     filtered = results[1][1]
 
-    print(f"\nStrict + ADX Jerk Neutral Filter (|j|<0.5) vs Baseline:")
+    print("\nStrict + ADX Jerk Neutral Filter (|j|<0.5) vs Baseline:")
     print(f"  Return:  {baseline['strategy_return']:.1f}% -> {filtered['strategy_return']:.1f}% "
           f"(delta: {filtered['strategy_return'] - baseline['strategy_return']:+.1f}%)")
     print(f"  Alpha:   {baseline['alpha']:+.1f}% -> {filtered['alpha']:+.1f}% "
@@ -284,7 +285,7 @@ def main():
 
     agg_base = results[3][1]
     agg_filt = results[4][1]
-    print(f"\nAggressive + ADX Filter (|j|<0.5) vs Aggressive Baseline:")
+    print("\nAggressive + ADX Filter (|j|<0.5) vs Aggressive Baseline:")
     print(f"  Return:  {agg_base['strategy_return']:.1f}% -> {agg_filt['strategy_return']:.1f}% "
           f"(delta: {agg_filt['strategy_return'] - agg_base['strategy_return']:+.1f}%)")
     print(f"  MaxDD:   {agg_base['max_dd']:.1f}% -> {agg_filt['max_dd']:.1f}% "

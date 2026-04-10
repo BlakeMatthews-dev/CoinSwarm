@@ -12,8 +12,8 @@ This is for FORWARD VALIDATION of bear protection findings on out-of-sample TSLA
 """
 
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -33,7 +33,6 @@ from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import (
     compute_derived_for_candle,
 )
 
-
 # =============================================================================
 # OUTPUT DIRECTORY - CLEARLY LABELED AS TEST DATA
 # =============================================================================
@@ -45,6 +44,7 @@ OUTPUT_DIR = PROJECT_ROOT / "data" / "test_data" / "TSLA_FORWARD_VALIDATION"
 # ENRICHMENT SERVICE DERIVED INDICATORS
 # =============================================================================
 
+
 def compute_enrichment_derived(df: pd.DataFrame) -> pd.DataFrame:
     """
     Compute derived indicators using the existing library function.
@@ -54,23 +54,23 @@ def compute_enrichment_derived(df: pd.DataFrame) -> pd.DataFrame:
 
     # Map pandas_ta column names to what the enrichment service expects
     column_mappings = {
-        'EMA_9': 'ema_9',
-        'EMA_21': 'ema_21',
-        'SMA_50': 'sma_50',
-        'SMA_200': 'sma_200',
-        'RSI_14': 'rsi_14',
-        'MACD_12_26_9': 'macd_line',
-        'MACDs_12_26_9': 'macd_signal',
-        'STOCHk_14_3_3': 'stoch_k',
-        'STOCHd_14_3_3': 'stoch_d',
-        'ADX_14': 'adx_14',
-        'DMP_14': 'plus_di',
-        'DMN_14': 'minus_di',
-        'NATR_14': 'natr_14',
-        'BBU_20_2.0': 'bb_upper',
-        'BBM_20_2.0': 'bb_middle',
-        'BBL_20_2.0': 'bb_lower',
-        'BBB_20_2.0': 'bb_width',
+        "EMA_9": "ema_9",
+        "EMA_21": "ema_21",
+        "SMA_50": "sma_50",
+        "SMA_200": "sma_200",
+        "RSI_14": "rsi_14",
+        "MACD_12_26_9": "macd_line",
+        "MACDs_12_26_9": "macd_signal",
+        "STOCHk_14_3_3": "stoch_k",
+        "STOCHd_14_3_3": "stoch_d",
+        "ADX_14": "adx_14",
+        "DMP_14": "plus_di",
+        "DMN_14": "minus_di",
+        "NATR_14": "natr_14",
+        "BBU_20_2.0": "bb_upper",
+        "BBM_20_2.0": "bb_middle",
+        "BBL_20_2.0": "bb_lower",
+        "BBB_20_2.0": "bb_width",
     }
 
     # Create mapped columns for enrichment
@@ -84,8 +84,8 @@ def compute_enrichment_derived(df: pd.DataFrame) -> pd.DataFrame:
         row_dict = result.iloc[idx].to_dict()
 
         # Add 'time' key for session detection
-        if 'timestamp' in row_dict:
-            row_dict['time'] = row_dict['timestamp']
+        if "timestamp" in row_dict:
+            row_dict["time"] = row_dict["timestamp"]
 
         derived = compute_derived_for_candle(row_dict)
 
@@ -102,6 +102,7 @@ def compute_enrichment_derived(df: pd.DataFrame) -> pd.DataFrame:
 # OHLCV RESAMPLING (1h -> 4h)
 # =============================================================================
 
+
 def resample_ohlcv(df: pd.DataFrame, source_tf: str, target_tf: str) -> pd.DataFrame:
     """
     Resample OHLCV data from source timeframe to target timeframe.
@@ -115,8 +116,14 @@ def resample_ohlcv(df: pd.DataFrame, source_tf: str, target_tf: str) -> pd.DataF
     """
     # Determine resampling rule
     tf_to_pandas = {
-        '1m': '1min', '5m': '5min', '15m': '15min', '30m': '30min',
-        '1h': '1h', '4h': '4h', '6h': '6h', '1d': '1D'
+        "1m": "1min",
+        "5m": "5min",
+        "15m": "15min",
+        "30m": "30min",
+        "1h": "1h",
+        "4h": "4h",
+        "6h": "6h",
+        "1d": "1D",
     }
 
     if target_tf not in tf_to_pandas:
@@ -126,20 +133,18 @@ def resample_ohlcv(df: pd.DataFrame, source_tf: str, target_tf: str) -> pd.DataF
 
     # Set timestamp as index for resampling
     df_copy = df.copy()
-    df_copy = df_copy.set_index('timestamp')
+    df_copy = df_copy.set_index("timestamp")
 
     # OHLCV resampling rules
-    resampled = df_copy.resample(resample_rule).agg({
-        'open': 'first',
-        'high': 'max',
-        'low': 'min',
-        'close': 'last',
-        'volume': 'sum'
-    }).dropna()
+    resampled = (
+        df_copy.resample(resample_rule)
+        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+        .dropna()
+    )
 
     # Reset index to get timestamp back as column
     resampled = resampled.reset_index()
-    resampled['timestamp_ms'] = resampled['timestamp'].apply(lambda x: int(x.timestamp() * 1000))
+    resampled["timestamp_ms"] = resampled["timestamp"].apply(lambda x: int(x.timestamp() * 1000))
 
     return resampled
 
@@ -147,6 +152,7 @@ def resample_ohlcv(df: pd.DataFrame, source_tf: str, target_tf: str) -> pd.DataF
 # =============================================================================
 # CSV LOADING AND PROCESSING
 # =============================================================================
+
 
 def load_tsla_csv(csv_path: Path) -> pd.DataFrame:
     """Load a TSLA CSV file and standardize column names."""
@@ -156,13 +162,13 @@ def load_tsla_csv(csv_path: Path) -> pd.DataFrame:
     df.columns = df.columns.str.lower()
 
     # Parse timestamp
-    if 'timestamp' in df.columns:
-        df['timestamp'] = pd.to_datetime(df['timestamp'])
-    elif 'time' in df.columns:
-        df['timestamp'] = pd.to_datetime(df['time'])
+    if "timestamp" in df.columns:
+        df["timestamp"] = pd.to_datetime(df["timestamp"])
+    elif "time" in df.columns:
+        df["timestamp"] = pd.to_datetime(df["time"])
 
     # Convert to Unix milliseconds
-    df['timestamp_ms'] = df['timestamp'].apply(lambda x: int(x.timestamp() * 1000))
+    df["timestamp_ms"] = df["timestamp"].apply(lambda x: int(x.timestamp() * 1000))
 
     return df
 
@@ -170,18 +176,18 @@ def load_tsla_csv(csv_path: Path) -> pd.DataFrame:
 def extract_timeframe_from_filename(filename: str) -> str:
     """Extract timeframe from filename like 'TSLA_1hour_sample.csv'."""
     name_lower = filename.lower()
-    if '1min' in name_lower:
-        return '1m'
-    elif '5min' in name_lower:
-        return '5m'
-    elif '30min' in name_lower:
-        return '30m'
-    elif '1hour' in name_lower:
-        return '1h'
-    elif '1day' in name_lower:
-        return '1d'
+    if "1min" in name_lower:
+        return "1m"
+    elif "5min" in name_lower:
+        return "5m"
+    elif "30min" in name_lower:
+        return "30m"
+    elif "1hour" in name_lower:
+        return "1h"
+    elif "1day" in name_lower:
+        return "1d"
     else:
-        return 'unknown'
+        return "unknown"
 
 
 def process_single_csv(csv_path: Path) -> tuple:
@@ -194,9 +200,9 @@ def process_single_csv(csv_path: Path) -> tuple:
     3. Compute enrichment-service derived indicators
     4. Compute motion derivatives (velocity through pop) for ALL indicators
     """
-    print(f"\n{'='*70}")
+    print(f"\n{'=' * 70}")
     print(f"Processing: {csv_path.name}")
-    print('='*70)
+    print("=" * 70)
 
     # Load CSV
     df = load_tsla_csv(csv_path)
@@ -206,25 +212,25 @@ def process_single_csv(csv_path: Path) -> tuple:
     print(f"  Date range: {df['timestamp'].min()} to {df['timestamp'].max()}")
 
     # Add metadata
-    df['symbol'] = 'TSLA'
-    df['timeframe'] = timeframe
-    df['exchange'] = 'TEST'  # Clearly marked as test data
+    df["symbol"] = "TSLA"
+    df["timeframe"] = timeframe
+    df["exchange"] = "TEST"  # Clearly marked as test data
 
     # Step 1: Compute base indicators (130+ via pandas_ta)
-    print(f"  [STEP 1/4] Computing base indicators (pandas_ta)...")
+    print("  [STEP 1/4] Computing base indicators (pandas_ta)...")
     df = calculate_indicators(df, verbose=True)
     print(f"    Result: {len(df.columns)} columns after base indicators")
 
     # Step 2: Compute enrichment-service derived indicators
-    print(f"  [STEP 2/4] Computing enrichment derived indicators...")
+    print("  [STEP 2/4] Computing enrichment derived indicators...")
     df = compute_enrichment_derived(df)
 
     # Step 3: Compute motion derivatives (THE KEY PART)
-    print(f"  [STEP 3/4] Computing motion derivatives (velocity -> pop)...")
+    print("  [STEP 3/4] Computing motion derivatives (velocity -> pop)...")
     df = compute_motion_derivatives(df, verbose=True)
 
     # Step 4: Clean up
-    print(f"  [STEP 4/4] Final cleanup...")
+    print("  [STEP 4/4] Final cleanup...")
 
     # Replace inf with NaN
     df = df.replace([np.inf, -np.inf], np.nan)
@@ -247,10 +253,11 @@ def find_tsla_csvs() -> list[Path]:
 # MAIN
 # =============================================================================
 
+
 def main():
-    print("="*70)
+    print("=" * 70)
     print("TSLA CSV TO TEST PARQUET CONVERTER")
-    print("="*70)
+    print("=" * 70)
     print()
     print("*** THIS IS TEST DATA FOR FORWARD VALIDATION ***")
     print(f"*** Output: {OUTPUT_DIR} ***")
@@ -295,7 +302,7 @@ def main():
             all_results[timeframe] = df
 
             # Keep raw 1h data for resampling to 4h, 6h
-            if timeframe == '1h':
+            if timeframe == "1h":
                 raw_1h_df = load_tsla_csv(csv_path)
 
             # Save individual parquet file
@@ -306,44 +313,45 @@ def main():
         except Exception as e:
             print(f"  ERROR processing {csv_path.name}: {e}")
             import traceback
+
             traceback.print_exc()
 
     # ==========================================================================
     # RESAMPLE 1h -> 4h and 6h for multi-timeframe testing
     # ==========================================================================
     if raw_1h_df is not None:
-        resample_targets = ['4h', '6h']
+        resample_targets = ["4h", "6h"]
 
         for target_tf in resample_targets:
             try:
-                print(f"\n{'='*70}")
+                print(f"\n{'=' * 70}")
                 print(f"Resampling: 1h -> {target_tf}")
-                print('='*70)
+                print("=" * 70)
 
                 # Resample raw OHLCV
-                resampled_df = resample_ohlcv(raw_1h_df, '1h', target_tf)
+                resampled_df = resample_ohlcv(raw_1h_df, "1h", target_tf)
                 print(f"  Resampled to {len(resampled_df)} candles")
 
                 # Add metadata
-                resampled_df['symbol'] = 'TSLA'
-                resampled_df['timeframe'] = target_tf
-                resampled_df['exchange'] = 'TEST'
+                resampled_df["symbol"] = "TSLA"
+                resampled_df["timeframe"] = target_tf
+                resampled_df["exchange"] = "TEST"
 
                 # Compute indicators
-                print(f"  [STEP 1/4] Computing base indicators...")
+                print("  [STEP 1/4] Computing base indicators...")
                 resampled_df = calculate_indicators(resampled_df, verbose=True)
                 print(f"    Result: {len(resampled_df.columns)} columns")
 
                 # Compute enrichment derived
-                print(f"  [STEP 2/4] Computing enrichment derived indicators...")
+                print("  [STEP 2/4] Computing enrichment derived indicators...")
                 resampled_df = compute_enrichment_derived(resampled_df)
 
                 # Compute motion derivatives
-                print(f"  [STEP 3/4] Computing motion derivatives...")
+                print("  [STEP 3/4] Computing motion derivatives...")
                 resampled_df = compute_motion_derivatives(resampled_df, verbose=True)
 
                 # Cleanup
-                print(f"  [STEP 4/4] Final cleanup...")
+                print("  [STEP 4/4] Final cleanup...")
                 resampled_df = resampled_df.replace([np.inf, -np.inf], np.nan)
 
                 # Convert to Polars and save
@@ -358,6 +366,7 @@ def main():
             except Exception as e:
                 print(f"  ERROR resampling to {target_tf}: {e}")
                 import traceback
+
                 traceback.print_exc()
     else:
         print("\nWARNING: No 1h data found - skipping 4h/6h resampling")
@@ -372,7 +381,7 @@ def main():
 This directory contains TEST DATA for forward validation of bear protection.
 
 Source: TSLA CSV files (external data, not from production database)
-Date processed: {datetime.now(timezone.utc).isoformat()}
+Date processed: {datetime.now(UTC).isoformat()}
 
 Purpose: Forward validation testing of bear protection jerk threshold findings
          discovered on BTC/ETH crypto data.
@@ -399,17 +408,17 @@ Files:
 ================================================================================
 """
 
-    with open(readme_path, 'w') as f:
+    with readme_path.open("w") as f:
         f.write(readme_content)
 
     print()
-    print("="*70)
+    print("=" * 70)
     print("CONVERSION COMPLETE")
-    print("="*70)
+    print("=" * 70)
     print(f"Output directory: {OUTPUT_DIR}")
     print(f"Files created: {len(all_results)}")
     for tf, df in all_results.items():
-        deriv_cols = len([c for c in df.columns if '_jerk' in c or '_velocity' in c or '_acceleration' in c])
+        deriv_cols = len([c for c in df.columns if "_jerk" in c or "_velocity" in c or "_acceleration" in c])
         print(f"  - TSLA_{tf}_test.parquet: {len(df)} rows, {len(df.columns)} cols ({deriv_cols} derivative cols)")
     print()
     print("Next step: Run forward validation test")

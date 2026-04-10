@@ -142,7 +142,7 @@ def format_entry_prompt(pattern_conditions: list, indicators: dict, regime: str)
     def to_float(val, default=0):
         try:
             return float(val) if val is not None else default
-        except:
+        except Exception:
             return default
 
     # Get key indicators
@@ -263,8 +263,8 @@ def format_exit_prompt(
     macd_entry = entry_indicators.get("macd_histogram", 0)
     macd_now = current_indicators.get("macd_histogram", 0)
 
-    adx_now = current_indicators.get("adx_14", 0)
-    supertrend = current_indicators.get("supertrend_direction", 0)
+    current_indicators.get("adx_14", 0)
+    current_indicators.get("supertrend_direction", 0)
 
     # Key indicators now
     ind_lines = []

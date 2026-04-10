@@ -1,12 +1,12 @@
 import asyncio
-import os
 import sys
+from pathlib import Path
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 # Ensure we can import from project root
-sys.path.append(os.getcwd())
+sys.path.append(str(Path.cwd()))
 
 from Fast_Swarm.Database import DATABASE_URL
 

@@ -1,6 +1,7 @@
 """Find trades causing 100% drawdown."""
-from Fast_Swarm.Database import get_sync_session
 from sqlalchemy import text
+
+from Fast_Swarm.Database import get_sync_session
 
 with get_sync_session() as s:
     # Check distribution of pnl values

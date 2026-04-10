@@ -109,7 +109,7 @@ def main():
     base_ts = 1700000000
 
     for i in range(200):
-        rsi = 50.0 + 25.0 * (i % 50) / 50.0 if i % 50 < 25 else 50.0 + 25.0 * (50 - i % 50) / 50.0
+        50.0 + 25.0 * (i % 50) / 50.0 if i % 50 < 25 else 50.0 + 25.0 * (50 - i % 50) / 50.0
         price_change = 100.0 * (i % 20 - 10) / 10.0
         close = base_price + price_change
 
@@ -130,7 +130,7 @@ def main():
 
     backtest_results = []
     engine = LocalBacktestEngine()
-    config = BacktestConfig(
+    BacktestConfig(
         min_confidence=0.3,
         exit_strategy=ExitStrategy.TRAILING_2PCT,
         trailing_stop_pct=2.0,
@@ -140,13 +140,7 @@ def main():
         if not agent.pattern_ids:
             continue
 
-        pattern_id = agent.pattern_ids[0]
-        pattern = {
-            "pattern_id": pattern_id,
-            "entry_conditions": [{"indicator": "rsi", "min": 30, "max": 70}],
-            "exit_conditions": [{"indicator": "rsi", "min": 70, "max": 100}],
-            "direction": "long",
-        }
+        agent.pattern_ids[0]
 
         try:
             result = engine.run(

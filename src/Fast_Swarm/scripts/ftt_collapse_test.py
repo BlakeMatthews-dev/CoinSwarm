@@ -11,11 +11,11 @@ FTT Timeline:
 - Nov 11: FTX bankruptcy
 """
 
-import requests
-from datetime import datetime, timezone
-from pathlib import Path
 import statistics
-import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import requests
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 
@@ -127,7 +127,7 @@ def compute_adx(highs, lows, closes, period=14):
 
 def enhance_candles(candles):
     """Add indicators to candles."""
-    times = [datetime.fromtimestamp(c["time"], tz=timezone.utc) for c in candles]
+    times = [datetime.fromtimestamp(c["time"], tz=UTC) for c in candles]
     closes = [c["close"] for c in candles]
     highs = [c["high"] for c in candles]
     lows = [c["low"] for c in candles]
@@ -195,7 +195,7 @@ def run_ftt_test():
     print("=" * 80)
 
     # Fetch data
-    to_ts = int(datetime(2022, 12, 31, tzinfo=timezone.utc).timestamp())
+    to_ts = int(datetime(2022, 12, 31, tzinfo=UTC).timestamp())
 
     print("\nFetching FTT/USD 1h data...")
     candles_1h = fetch_crypto_compare("FTT", "USD", "histohour", 2000, to_ts)
@@ -232,8 +232,8 @@ def run_ftt_test():
     print(f"Date range: {rows_1h[0]['time'].date()} to {rows_1h[-1]['time'].date()}")
 
     # Crash stats
-    crash_start = datetime(2022, 11, 6, tzinfo=timezone.utc)
-    crash_end = datetime(2022, 11, 14, tzinfo=timezone.utc)
+    crash_start = datetime(2022, 11, 6, tzinfo=UTC)
+    crash_end = datetime(2022, 11, 14, tzinfo=UTC)
 
     pre_crash = [r for r in rows_1h if r["time"] < crash_start]
     crash_rows = [r for r in rows_1h if crash_start <= r["time"] <= crash_end]
@@ -322,7 +322,7 @@ def run_ftt_test():
 
         # Show crash signals
         crash_sigs = [s for s in result_1h['signals'] if crash_start <= s[0] <= crash_end]
-        pre_sigs = [s for s in result_1h['signals'] if datetime(2022, 11, 1, tzinfo=timezone.utc) < s[0] < crash_start]
+        pre_sigs = [s for s in result_1h['signals'] if datetime(2022, 11, 1, tzinfo=UTC) < s[0] < crash_start]
 
         if pre_sigs:
             print(f"\nPre-crash signals (Nov 1-5): {len(pre_sigs)}")
@@ -414,13 +414,13 @@ def run_ftt_test():
     pre_signals = [
         s
         for s in signals
-        if datetime(2022, 11, 1, tzinfo=timezone.utc) < s[0] < crash_start
+        if datetime(2022, 11, 1, tzinfo=UTC) < s[0] < crash_start
     ]
 
     print(f"\nTotal signals: {len(signals)}")
 
     if pre_signals:
-        print(f"\nPRE-CRASH SIGNALS (Nov 1-5):")
+        print("\nPRE-CRASH SIGNALS (Nov 1-5):")
         for t, p, action, acc, jerk in pre_signals[-5:]:
             if acc is not None:
                 print(f"  {t.strftime('%Y-%m-%d %H:%M')}: {action} at ${p:.2f} (acc={acc:.2f}, jerk={jerk:.2f})")
@@ -428,7 +428,7 @@ def run_ftt_test():
                 print(f"  {t.strftime('%Y-%m-%d %H:%M')}: {action} at ${p:.2f}")
 
     if crash_signals:
-        print(f"\nCRASH SIGNALS (Nov 6-14):")
+        print("\nCRASH SIGNALS (Nov 6-14):")
         for t, p, action, acc, jerk in crash_signals[:5]:
             if acc is not None:
                 print(f"  {t.strftime('%Y-%m-%d %H:%M')}: {action} at ${p:.2f} (acc={acc:.2f}, jerk={jerk:.2f})")
@@ -447,7 +447,7 @@ def run_ftt_test():
     elif protection > 0:
         print(f"PROTECTED: +{protection:.1f}% saved vs holding FTT")
     else:
-        print(f"FAILED: Bear Protection did not help on FTT")
+        print("FAILED: Bear Protection did not help on FTT")
 
 
 if __name__ == "__main__":

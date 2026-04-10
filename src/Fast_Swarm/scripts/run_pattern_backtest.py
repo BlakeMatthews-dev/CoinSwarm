@@ -3,20 +3,20 @@ Pattern backtest - test 500 random active patterns over same windows as agents.
 """
 
 import asyncio
-import os
 import random
 import sys
+from pathlib import Path
 
-script_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.dirname(script_dir)
-parent_of_project = os.path.dirname(project_root)
+script_dir = Path(__file__).parent
+project_root = script_dir.parent
+parent_of_project = project_root.parent
 
-sys.path.insert(0, parent_of_project)
-sys.path.insert(0, project_root)
+sys.path.insert(0, str(parent_of_project))
+sys.path.insert(0, str(project_root))
 
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(project_root, "local-utilities", ".env"))
+load_dotenv(project_root / "local-utilities" / ".env")
 
 import logging
 import statistics
@@ -66,7 +66,7 @@ def calculate_pattern_fitness(trades) -> float:
 async def load_patterns(limit: int = 500):
     async with async_session_maker() as session:
         result = await session.exec(
-            select(Pattern).where(Pattern.is_active == True).where(Pattern.entry_conditions.isnot(None))
+            select(Pattern).where(Pattern.is_active).where(Pattern.entry_conditions.isnot(None))
         )
         all_patterns = list(result.all())
 

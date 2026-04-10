@@ -17,7 +17,6 @@ Usage:
 import argparse
 import csv
 import io
-import os
 import time
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -129,7 +128,7 @@ def download_monthly_file(symbol: str, year: int, month: int, output_dir: Path) 
         response = requests.get(url, stream=True, timeout=60)
         response.raise_for_status()
 
-        total_size = int(response.headers.get("content-length", 0))
+        int(response.headers.get("content-length", 0))
         downloaded = 0
 
         with open(output_path, "wb") as f:
@@ -167,7 +166,7 @@ def download_daily_file(symbol: str, date: datetime, output_dir: Path) -> Path |
             for chunk in response.iter_content(chunk_size=8192):
                 f.write(chunk)
 
-        size_mb = os.path.getsize(output_path) / (1024 * 1024)
+        size_mb = Path(output_path).stat().st_size / (1024 * 1024)
         print(f"OK ({size_mb:.1f} MB)")
         return output_path
 
@@ -204,7 +203,7 @@ def stream_import_trades(conn, zip_path: Path, our_symbol: str, chunk_size: int 
                         if len(row) < 6:
                             continue
                         try:
-                            trade_id, price, qty, quote_qty, ts_ms, is_buyer_maker = row[:6]
+                            trade_id, price, qty, _quote_qty, ts_ms, is_buyer_maker = row[:6]
 
                             # Skip header row
                             if trade_id == "id":
@@ -239,12 +238,14 @@ def stream_import_trades(conn, zip_path: Path, our_symbol: str, chunk_size: int 
 
                             # Insert chunk when full
                             if len(chunk) >= actual_chunk_size:
-                                with conn.cursor() as cur:
-                                    with cur.copy(
+                                with (
+                                    conn.cursor() as cur,
+                                    cur.copy(
                                         "COPY exchange_ticks (time, symbol, price, size, side, trade_id, exchange) FROM STDIN"
-                                    ) as copy:
-                                        for t in chunk:
-                                            copy.write_row(t)
+                                    ) as copy,
+                                ):
+                                    for t in chunk:
+                                        copy.write_row(t)
                                 conn.commit()
                                 inserted += len(chunk)
                                 chunk = []
@@ -258,12 +259,12 @@ def stream_import_trades(conn, zip_path: Path, our_symbol: str, chunk_size: int 
 
     # Insert remaining trades
     if chunk:
-        with conn.cursor() as cur:
-            with cur.copy(
-                "COPY exchange_ticks (time, symbol, price, size, side, trade_id, exchange) FROM STDIN"
-            ) as copy:
-                for t in chunk:
-                    copy.write_row(t)
+        with (
+            conn.cursor() as cur,
+            cur.copy("COPY exchange_ticks (time, symbol, price, size, side, trade_id, exchange) FROM STDIN") as copy,
+        ):
+            for t in chunk:
+                copy.write_row(t)
         conn.commit()
         inserted += len(chunk)
 
@@ -339,7 +340,7 @@ def parse_trades_csv(zip_path: Path, our_symbol: str) -> list[dict]:
                         if len(row) < 6:
                             continue
                         try:
-                            trade_id, price, qty, quote_qty, ts_ms, is_buyer_maker = row[:6]
+                            trade_id, price, qty, _quote_qty, ts_ms, is_buyer_maker = row[:6]
 
                             if trade_id == "id":
                                 continue
