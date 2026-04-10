@@ -18,3 +18,34 @@ server_canonical.log
 stats_history.json
 baseline*.json
 test_admin_state.json
+
+# Dead-mirror cleanup (Phase 4): exclude the legacy top-level mirror tree
+# and the archive workflow's staging directory so neither gets baked into
+# the runtime image. Once Phase 5f deletes _archive/, the mirror entries
+# below remain as belt-and-suspenders against accidental reintroduction.
+_archive/
+/Agents/
+/Backtest/
+/Config/
+/Constants/
+/Evolution/
+/Infrastructure/
+/Patterns/
+/Shared/
+/System/
+/Tests/
+/exchanges/
+/local_agents/
+/scripts/
+/utilities/
+/Database.py
+/Main.py
+/Docker.py
+/db_service.py
+/llm_service.py
+/logging_config_postgres.py
+/run.py
+/Dependencies.py
+/check_stats.py
+/list_tables.py
+/verify_app.py
