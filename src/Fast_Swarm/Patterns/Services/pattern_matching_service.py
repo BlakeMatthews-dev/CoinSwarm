@@ -837,7 +837,6 @@ def calculate_all_indicators(
     if not candles:
         return {}
 
-    opens = [c.get("open", 0) for c in candles]
     highs = [c.get("high", 0) for c in candles]
     lows = [c.get("low", 0) for c in candles]
     closes = [c.get("close", 0) for c in candles]
@@ -930,9 +929,8 @@ def validate_condition(condition: dict[str, Any]) -> tuple[bool, str]:
     min_val = condition.get("min")
     max_val = condition.get("max")
 
-    if min_val is not None and max_val is not None:
-        if min_val > max_val:
-            return False, f"min ({min_val}) > max ({max_val})"
+    if min_val is not None and max_val is not None and min_val > max_val:
+        return False, f"min ({min_val}) > max ({max_val})"
 
     return True, ""
 

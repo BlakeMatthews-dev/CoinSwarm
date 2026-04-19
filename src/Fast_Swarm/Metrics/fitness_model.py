@@ -20,15 +20,12 @@ from Fast_Swarm.Metrics.metrics_constants import (
     CLASSIFICATION_MIN_SCORE,
     EV_BREAKPOINTS,
     INTERACTION_PENALTIES,
-    NON_SPECIALIST_REGIMES,
     RISK_DISCIPLINE_THRESHOLDS,
     SPECIALIST_DEPTH_SUBWEIGHTS,
     SPECIALIST_REGIMES,
-    WEIGHTS_V4,
 )
 from Fast_Swarm.Metrics.normalization import diminishing_returns
 from Fast_Swarm.Metrics.signal_quality import calculate_signal_quality
-
 
 # =============================================================================
 # EV Gate (Hard Gate - Fixed Bug)
@@ -209,9 +206,8 @@ def calculate_uniqueness(agent_returns: list[float], population_returns: list[fl
 
     # Calculate R-squared
     mean_a = sum(agent) / len(agent)
-    mean_p = sum(pop) / len(pop)
 
-    ss_res = sum((a - p) ** 2 for a, p in zip(agent, pop))
+    ss_res = sum((a - p) ** 2 for a, p in zip(agent, pop, strict=False))
     ss_tot = sum((a - mean_a) ** 2 for a in agent)
 
     if ss_tot == 0:

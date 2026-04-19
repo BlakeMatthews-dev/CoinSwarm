@@ -100,9 +100,8 @@ def validate_conditions(conditions: list[dict]) -> tuple[bool, str]:
         min_val = cond.get("min")
         max_val = cond.get("max")
 
-        if min_val is not None and max_val is not None:
-            if min_val > max_val:
-                return False, f"Condition {i}: min ({min_val}) > max ({max_val})"
+        if min_val is not None and max_val is not None and min_val > max_val:
+            return False, f"Condition {i}: min ({min_val}) > max ({max_val})"
 
     return True, ""
 
@@ -515,10 +514,7 @@ def is_spawn_eligible(
 
         # Check timeframes tested
         timeframes_tested = set(pattern.get("timeframes_tested", []))
-        if not REQUIRED_TIMEFRAMES.issubset(timeframes_tested):
-            return False
-
-        return True
+        return REQUIRED_TIMEFRAMES.issubset(timeframes_tested)
 
     # Fallback for simple tier check
     if tier is not None:
@@ -565,10 +561,7 @@ def is_cull_eligible(pattern: dict[str, Any]) -> bool:
 
     # Check timeframes tested
     timeframes_tested = set(pattern.get("timeframes_tested", []))
-    if not REQUIRED_TIMEFRAMES.issubset(timeframes_tested):
-        return False
-
-    return True
+    return REQUIRED_TIMEFRAMES.issubset(timeframes_tested)
 
 
 def should_promote(fitness: float, current_tier: int, trade_count: int) -> bool:
@@ -578,18 +571,14 @@ def should_promote(fitness: float, current_tier: int, trade_count: int) -> bool:
 
     if current_tier == 3 and fitness >= FITNESS_TIER_2_THRESHOLD:
         return True
-    if current_tier == 2 and fitness >= FITNESS_TIER_1_THRESHOLD:
-        return True
-    return False
+    return bool(current_tier == 2 and fitness >= FITNESS_TIER_1_THRESHOLD)
 
 
 def should_demote(fitness: float, current_tier: int) -> bool:
     """Check if pattern should be demoted."""
     if current_tier == 1 and fitness < DEMOTION_TIER_1_THRESHOLD:
         return True
-    if current_tier == 2 and fitness < DEMOTION_TIER_2_THRESHOLD:
-        return True
-    return False
+    return bool(current_tier == 2 and fitness < DEMOTION_TIER_2_THRESHOLD)
 
 
 def should_cull(fitness: float, tier: int) -> bool:
@@ -679,9 +668,8 @@ def mutate_condition(
         mutated["max"] = mutated["max"] * (1 + change)
 
     # Ensure min <= max
-    if mutated.get("min") is not None and mutated.get("max") is not None:
-        if mutated["min"] > mutated["max"]:
-            mutated["min"], mutated["max"] = mutated["max"], mutated["min"]
+    if mutated.get("min") is not None and mutated.get("max") is not None and mutated["min"] > mutated["max"]:
+        mutated["min"], mutated["max"] = mutated["max"], mutated["min"]
 
     return mutated
 
@@ -1074,9 +1062,8 @@ def mutate_condition_dict(
         mutated["max"] = max(bounds[0], min(bounds[1], new_val))
 
     # Ensure min <= max
-    if mutated.get("min") is not None and mutated.get("max") is not None:
-        if mutated["min"] > mutated["max"]:
-            mutated["min"], mutated["max"] = mutated["max"], mutated["min"]
+    if mutated.get("min") is not None and mutated.get("max") is not None and mutated["min"] > mutated["max"]:
+        mutated["min"], mutated["max"] = mutated["max"], mutated["min"]
 
     return mutated
 
@@ -1202,7 +1189,7 @@ def apply_selection_pressure_dict(
     culled = []
     survivors = []
 
-    for i, p in enumerate(sorted_patterns):
+    for _i, p in enumerate(sorted_patterns):
         fitness = p.get("fitness_score", 0)
         # Cull if in bottom 30% AND fitness < cull threshold
         if fitness < FITNESS_CULL_THRESHOLD:
