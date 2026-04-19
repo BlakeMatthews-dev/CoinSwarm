@@ -55,12 +55,12 @@ class TestSingleTradeHandling:
     """CONTRACT: Single trade edge case handling."""
 
     def test_calculate_metrics_single_trade(self):
-        """CONTRACT: Single trade produces valid metrics."""
+        """CONTRACT: Single trade is below MINIMUM_TRADE_COUNT=10 and returns DIES with guard breakdown."""
         trades = TradeFactory.single_trade(pnl_pct=5.0)
         result = calculate_fitness(trades)
-        assert math.isfinite(result.fitness_score), "Single trade should produce finite fitness"
-        assert result.metrics.win_rate == 100.0, "Single winning trade should have 100% win rate"
-        assert result.metrics.ev == 5.0, "Single 5% trade should have 5% EV"
+        assert math.isfinite(result.fitness_score), "Guard path must still produce finite fitness"
+        assert result.tier == "DIES"
+        assert result.component_breakdown.get("insufficient_trades") == 1
 
     def test_sharpe_single_trade(self):
         """CONTRACT: Single trade returns sharpe = None (need >= 2)."""

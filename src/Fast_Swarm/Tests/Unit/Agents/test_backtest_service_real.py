@@ -10,12 +10,10 @@ Only external services (OHLCVLoader, LocalBacktestEngine) are mocked.
 """
 
 import uuid
-from datetime import datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -24,10 +22,8 @@ from Fast_Swarm.Agents.Services.backtest_service import (
     AgentBacktestService,
     _extract_pattern_refs,
 )
-from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 from Fast_Swarm.Trades.Models.trade_models import BacktestTrade
-
 
 # =============================================================================
 # Helpers
@@ -239,9 +235,11 @@ class TestCalculateMetrics:
         assert result["sharpe_ratio"] is None
 
     def test_all_winning_trades(self):
-        trades = [_FakeTrade(pnl_pct=p) for p in [2.0, 3.0, 1.5, 4.0, 2.5]]
+        # MINIMUM_TRADE_COUNT=10 in fitness_service — feed 10 winners so the
+        # guard doesn't downgrade to DIES and tank fitness_score.
+        trades = [_FakeTrade(pnl_pct=p) for p in [2.0, 3.0, 1.5, 4.0, 2.5, 3.5, 1.8, 2.2, 4.5, 2.8]]
         result = self.service._calculate_metrics(trades)
-        assert result["total_trades"] == 5
+        assert result["total_trades"] == 10
         assert result["win_rate"] == 1.0
         assert result["total_pnl"] > 0
         assert result["fitness_score"] > 0
@@ -446,7 +444,7 @@ async def test_backtest_agents_hydrates_pattern_refs(db_session: AsyncSession):
         mock_persist.return_value = 1
 
         service = AgentBacktestService()
-        results = await service.backtest_agents(db_session, [aid])
+        await service.backtest_agents(db_session, [aid])
 
     # Agent should now have hydrated patterns
     refreshed = await db_session.get(Agent, agent.id)
@@ -505,7 +503,7 @@ async def test_backtest_agents_per_regime_fitness(db_session: AsyncSession):
         mock_persist.return_value = 12
 
         service = AgentBacktestService()
-        results = await service.backtest_agents(db_session, [aid])
+        await service.backtest_agents(db_session, [aid])
 
     refreshed = await db_session.get(Agent, agent.id)
     fbr = refreshed.fitness_by_regime

@@ -246,17 +246,21 @@ class TestInfNaNResilience:
         """
         CONTRACT: Infinite PnL filtered from metric calculations.
 
-        Scenario: Mix of valid trades and Inf PnL trade.
+        Scenario: Mix of >=10 valid trades (to clear MINIMUM_TRADE_COUNT)
+        and an Inf PnL trade.
         Risk: Inf pollutes averages and sums.
-        Expected: Finite result based on valid trades only.
+        Expected: Finite, positive result based on valid trades only.
         """
-        trades = TradeFactory.with_inf()
+        # 10 valid winning trades + 1 inf. Inf must be filtered before the
+        # trade-count gate, so 10 remain and fitness must be > 0.
+        trades = TradeFactory.all_winners(10, pnl_pct=5.0) + [
+            TradeData(pnl=float("inf"), pnl_pct=float("inf"), is_win=True),
+        ]
         result = calculate_fitness(trades)
 
         assert math.isfinite(result.fitness_score), (
             f"Fitness must be finite when Inf is filtered, got {result.fitness_score}"
         )
-        # With 2 valid winning trades at 5.0 and 3.0 PnL, should pass EV gate
         assert result.fitness_score > 0, "Valid trades should produce positive fitness"
 
     def test_nan_pnl_filtered_from_metrics(self):

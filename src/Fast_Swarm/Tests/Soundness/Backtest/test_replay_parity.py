@@ -34,12 +34,12 @@ class TestMetricsCalculation:
         assert result.tier == "DIES"
 
     def test_single_winning_trade(self):
-        """CONTRACT: Single winning trade should produce positive metrics."""
+        """CONTRACT: Single trade hits the MINIMUM_TRADE_COUNT=10 guard and returns DIES."""
         trades = TradeFactory.single_trade(pnl_pct=5.0)
         result = calculate_fitness(trades)
-        assert result.metrics.ev > 0
-        assert result.metrics.win_rate == 100.0
-        assert result.fitness_score >= 0.0
+        assert result.tier == "DIES"
+        assert result.fitness_score == 0.0
+        assert result.component_breakdown.get("insufficient_trades") == 1
 
     def test_single_losing_trade(self):
         """CONTRACT: Single losing trade should produce appropriate metrics."""

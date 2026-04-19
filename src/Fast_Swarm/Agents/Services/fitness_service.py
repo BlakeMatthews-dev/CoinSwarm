@@ -7,7 +7,7 @@ Implements the 100-Point Fitness Model from Master_plan.md:
 - Signed Components: Alpha (±35), Calibration (±10)
 - Unsigned Components: Win Rate (10), Sortino (15), Drawdown (10),
                        Exit Efficiency (10), Loss Sizing (5), AI Accuracy (5)
-- Formula: (signed + unsigned) × EV_multiplier, clamped to [0, 100]
+- Formula: (signed + unsigned) x EV_multiplier, clamped to [0, 100]
 """
 
 import math
@@ -15,8 +15,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from Fast_Swarm.Metrics.metrics_engine import (
-    calculate_sortino as _qs_sortino,
+    calculate_kelly as _qs_kelly,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
     calculate_max_drawdown as _qs_max_drawdown,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
+    calculate_sortino as _qs_sortino,
 )
 
 # =============================================================================
@@ -60,6 +65,7 @@ class FitnessResult:
     metrics: FitnessMetrics
     ev_multiplier: float
     component_breakdown: dict[str, float]
+    kelly_fraction: float = 0.0  # Kelly criterion for position sizing
 
 
 # =============================================================================
@@ -441,14 +447,14 @@ def calculate_fitness(
     trades: list[TradeData],
     benchmark_pct: float = 0.0,
     calibration_score: float = 0.5,
-    exit_efficiency: float = None,
-    loss_sizing: float = None,
-    ai_accuracy: float = None,
+    exit_efficiency: float | None = None,
+    loss_sizing: float | None = None,
+    ai_accuracy: float | None = None,
 ) -> FitnessResult:
     """
     Calculate fitness score using the 100-point model.
 
-    Formula: (signed + unsigned) × EV_multiplier, clamped to [0, 100]
+    Formula: (signed + unsigned) x EV_multiplier, clamped to [0, 100]
 
     Args:
         trades: List of trade data
@@ -467,6 +473,29 @@ def calculate_fitness(
     # Handle no trades case
     if not valid_trades:
         return _zero_fitness_result("No valid trades")
+
+    # Minimum trade count enforcement
+    MINIMUM_TRADE_COUNT = 10
+    trade_count = len(valid_trades)
+    if trade_count < MINIMUM_TRADE_COUNT:
+        return FitnessResult(
+            fitness_score=0.0,
+            tier="DIES",
+            metrics=FitnessMetrics(
+                ev=0.0,
+                win_rate=0.0,
+                sortino=0.0,
+                max_drawdown=0.0,
+                alpha=0.0,
+                calibration=0.0,
+                exit_efficiency=0.0,
+                loss_sizing=0.0,
+                ai_accuracy=0.0,
+            ),
+            ev_multiplier=0.0,
+            component_breakdown={"insufficient_trades": trade_count},
+            kelly_fraction=0.0,
+        )
 
     # Auto-derive components from trade data if not explicitly provided
     if exit_efficiency is None:
@@ -489,6 +518,10 @@ def calculate_fitness(
     # Calculate EV multiplier based on alpha (not raw EV)
     # Strategies that outperform benchmark get amplified
     ev_multiplier = calculate_ev_multiplier(alpha_ev)
+
+    # Calculate Kelly criterion for position sizing guidance
+    returns = [t.pnl_pct / 100.0 for t in valid_trades if _is_valid_number(t.pnl_pct)]
+    kelly_fraction = _qs_kelly(returns) if len(returns) >= 2 else 0.0
 
     # Calculate metrics
     win_rate = calculate_win_rate(valid_trades)
@@ -555,6 +588,7 @@ def calculate_fitness(
             "raw_total": raw_score,
             "ev_multiplier": ev_multiplier,
         },
+        kelly_fraction=kelly_fraction,
     )
 
 
@@ -642,6 +676,7 @@ def _zero_fitness_result(reason: str) -> FitnessResult:
         ),
         ev_multiplier=0.0,
         component_breakdown={"reason": 0.0},
+        kelly_fraction=0.0,
     )
 
 
