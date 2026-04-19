@@ -39,6 +39,7 @@ if OTEL_ENABLED:
         if os.getenv("OTEL_EXPORTER") == "jaeger":
             try:
                 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
                 exporter = OTLPSpanExporter(endpoint=os.getenv("OTEL_ENDPOINT", "localhost:4317"))
                 print("[OTel] Using OTLP/Jaeger exporter")
             except ImportError:
@@ -55,7 +56,9 @@ if OTEL_ENABLED:
         print("[OTel] Tracing enabled")
     except ImportError as e:
         print(f"[OTel] OpenTelemetry not installed: {e}")
-        print("[OTel] Install with: pip install opentelemetry-api opentelemetry-sdk opentelemetry-instrumentation-fastapi")
+        print(
+            "[OTel] Install with: pip install opentelemetry-api opentelemetry-sdk opentelemetry-instrumentation-fastapi"
+        )
         OTEL_ENABLED = False
         OTEL_TRACER = None
 else:
@@ -81,7 +84,7 @@ from Fast_Swarm.local_agents.backtest.windows import refresh_and_extend as refre
 from Fast_Swarm.Patterns.Routers import pattern_router as patterns_router
 from Fast_Swarm.System.Routers import system_router, taskmaster_router
 from Fast_Swarm.System.Services.orchestrator import get_orchestrator
-from Fast_Swarm.System.Services.taskmaster_service import get_taskmaster, ComponentStatus
+from Fast_Swarm.System.Services.taskmaster_service import ComponentStatus, get_taskmaster
 from Fast_Swarm.Tests.Router import router as test_runner_router
 from Fast_Swarm.Trades.Routers import trade_router as trades_router
 from Fast_Swarm.Trading.Routers import trading_router
@@ -175,16 +178,30 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
         LIMIT 1
     """)
 
-    result = await session.execute(
-        query,
-        {"symbols": symbol_patterns, "timeframe": timeframe}
-    )
+    result = await session.execute(query, {"symbols": symbol_patterns, "timeframe": timeframe})
     row = result.mappings().first()
 
     if not row:
         return None
 
     candle = dict(row)
+
+    # DR 2026-04-06: freshness guard. Without this, paper trading happily reads
+    # 4-day-old candles when enrichment is broken (the 2026-04-02 incident).
+    # Allow 5x the timeframe duration before declaring it stale.
+    _tf_seconds = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
+    _max_age = _tf_seconds.get(timeframe, 3600) * 5
+    _candle_time = candle.get("time")
+    if _candle_time is not None:
+        try:
+            from datetime import datetime as _dt, timezone as _tz
+            _now = _dt.now(_tz.utc)
+            _age = (_now - _candle_time.replace(tzinfo=_tz.utc) if _candle_time.tzinfo is None else _now - _candle_time).total_seconds()
+            if _age > _max_age:
+                print(f"[Stale Candle] {symbol} {timeframe}: latest is {_age:.0f}s old (max {_max_age}s) — refusing to serve stale data")
+                return None
+        except Exception as _e:
+            print(f"[Stale Candle] freshness check error for {symbol} {timeframe}: {_e}")
 
     # Check if ALL key base indicators are populated (not just a few)
     # Previously, backtest enrichment mapped ATR incorrectly, so atr_14 might be NULL
@@ -203,10 +220,7 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
         LIMIT 250
     """)
 
-    window_result = await session.execute(
-        window_query,
-        {"symbols": symbol_patterns, "timeframe": timeframe}
-    )
+    window_result = await session.execute(window_query, {"symbols": symbol_patterns, "timeframe": timeframe})
     rows = window_result.fetchall()
 
     if len(rows) < 20:
@@ -214,16 +228,14 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
         return candle
 
     # Build DataFrame (reverse to chronological order)
-    df = pd.DataFrame(
-        list(reversed(rows)),
-        columns=["time", "open", "high", "low", "close", "volume"]
-    )
+    df = pd.DataFrame(list(reversed(rows)), columns=["time", "open", "high", "low", "close", "volume"])
     for col in ["open", "high", "low", "close", "volume"]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
     # Compute indicators
     try:
         from Fast_Swarm.Infrastructure.Services.indicator_calculation_service import calculate_indicators_fast
+
         df = calculate_indicators_fast(df, verbose=False)
 
         # Rename columns to match DB column names
@@ -282,6 +294,7 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
 
         # Also compute derived indicators
         from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import compute_derived_for_candle
+
         derived = compute_derived_for_candle(enriched)
         enriched.update(derived)
 
@@ -289,6 +302,7 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
 
     except Exception as e:
         import logging
+
         logging.getLogger(__name__).warning(f"[Paper Trading] On-the-fly indicator computation failed: {e}")
         return candle
 
@@ -304,6 +318,7 @@ async def paper_trading_loop():
     DEFENSIVE mode will have positions force-closed and new entries blocked.
     """
     import logging
+
     from Fast_Swarm.Database import async_session_maker
     from Fast_Swarm.Trading.Services.agent_paper_trading_service import paper_trading_service
 
@@ -355,10 +370,23 @@ async def paper_trading_loop():
                                 tf_candle = await get_latest_enriched_candle(session, symbol, timeframe=tf)
                                 if tf_candle:
                                     for key, val in tf_candle.items():
-                                        if val is not None and key not in ("time", "exchange", "symbol", "timeframe", "open", "high", "low", "close", "volume"):
+                                        if val is not None and key not in (
+                                            "time",
+                                            "exchange",
+                                            "symbol",
+                                            "timeframe",
+                                            "open",
+                                            "high",
+                                            "low",
+                                            "close",
+                                            "volume",
+                                        ):
                                             candle[f"{key}_{tf}"] = val
                             # Multi-TF aggregator for bear protection
-                            from Fast_Swarm.Infrastructure.Services.multi_tf_aggregator_service import get_multi_tf_indicators
+                            from Fast_Swarm.Infrastructure.Services.multi_tf_aggregator_service import (
+                                get_multi_tf_indicators,
+                            )
+
                             try:
                                 base_symbol = symbol.replace("-USDT", "").replace("-USD", "")
                                 mtf = await get_multi_tf_indicators(session, base_symbol, "binance")
@@ -377,15 +405,28 @@ async def paper_trading_loop():
                     for symbol in symbols:
                         candle = candle_cache.get(symbol)
                         try:
-
                             if candle is None:
                                 logger.debug(f"[Paper Trading] No candle data for {symbol}")
                                 continue
 
                             # Log indicator availability (first iteration only for each symbol)
-                            indicator_keys = [k for k in candle if candle[k] is not None and k not in (
-                                "time", "exchange", "symbol", "timeframe", "open", "high", "low", "close", "volume"
-                            )]
+                            indicator_keys = [
+                                k
+                                for k in candle
+                                if candle[k] is not None
+                                and k
+                                not in (
+                                    "time",
+                                    "exchange",
+                                    "symbol",
+                                    "timeframe",
+                                    "open",
+                                    "high",
+                                    "low",
+                                    "close",
+                                    "volume",
+                                )
+                            ]
                             logger.debug(f"[Paper Trading] {symbol}: {len(indicator_keys)} indicators available")
 
                             # Determine regime (from candle or current market)
@@ -396,7 +437,9 @@ async def paper_trading_loop():
                                 continue
 
                             # Evaluate and potentially trade
-                            indicators_count = len([k for k in candle if candle[k] is not None]) - 9  # subtract OHLCV+meta
+                            indicators_count = (
+                                len([k for k in candle if candle[k] is not None]) - 9
+                            )  # subtract OHLCV+meta
                             result = await paper_trading_service.evaluate_and_trade(
                                 session=session,
                                 agent_id=agent_id,
@@ -407,9 +450,13 @@ async def paper_trading_loop():
                             )
 
                             if result:
-                                logger.info(f"[Paper Trading] {agent_id[:8]} {symbol}: {result.get('action', 'unknown')} @ ${current_price:.0f} ({indicators_count} indicators)")
+                                logger.info(
+                                    f"[Paper Trading] {agent_id[:8]} {symbol}: {result.get('action', 'unknown')} @ ${current_price:.0f} ({indicators_count} indicators)"
+                                )
                             else:
-                                logger.info(f"[Paper Trading] {agent_id[:8]} {symbol}: hold @ ${current_price:.0f} ({indicators_count} ind, regime={regime})")
+                                logger.info(
+                                    f"[Paper Trading] {agent_id[:8]} {symbol}: hold @ ${current_price:.0f} ({indicators_count} ind, regime={regime})"
+                                )
 
                         except Exception as e:
                             # Rollback so next agent isn't poisoned by this failure
@@ -465,7 +512,7 @@ async def lifespan(app: FastAPI):
 
     # Third: Start historical OHLCV backfill in background
     # This fills gaps in BTC/ETH/SOL data for backtesting
-    asyncio.create_task(startup_backfill())
+    asyncio.create_task(startup_backfill())  # noqa: RUF006
 
     # 4. Robustness Chaos Loop (disabled - runs random EDD tests periodically)
     # robustness_service.register_test(data_collector._flush_batches)
@@ -499,28 +546,27 @@ async def lifespan(app: FastAPI):
                 "current_phase": orch.state.phase.value,
                 "cycles_completed": orch.state.cycles_completed,
                 "is_running": orch._running,
-            }
+            },
         }
 
     taskmaster.register_component(
-        component_id="orchestrator",
-        name="Backtest Orchestrator",
-        health_check=orchestrator_health_check
+        component_id="orchestrator", name="Backtest Orchestrator", health_check=orchestrator_health_check
     )
 
     await taskmaster.start_monitoring()
 
     # 7. Start Window Pool Refresh Loop (daily at 3am, low impact)
     print("[Startup] Starting window pool refresh loop...")
-    asyncio.create_task(window_pool_refresh_loop())
+    asyncio.create_task(window_pool_refresh_loop())  # noqa: RUF006
 
     # 8. Start Paper Trading Loop (evaluates agents every 60s)
     print("[Startup] Starting paper trading loop...")
-    asyncio.create_task(paper_trading_loop())
+    asyncio.create_task(paper_trading_loop())  # noqa: RUF006
 
     # 9. Start Sentiment Collector (Fear & Greed backfill + 4h refresh)
     print("[Startup] Starting sentiment collector...")
     from Fast_Swarm.Infrastructure.Services.sentiment_collector import sentiment_collector_loop
+
     asyncio.create_task(sentiment_collector_loop())
 
     yield
