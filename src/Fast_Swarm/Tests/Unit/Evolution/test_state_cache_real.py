@@ -9,13 +9,11 @@ import uuid
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 from Fast_Swarm.System.Services.state_cache_service import StateCacheService
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -278,8 +276,8 @@ class TestCacheInvalidation:
 
     async def test_refresh_caches_reloads_both(self, db_session: AsyncSession):
         """refresh_caches should force-reload both caches."""
-        agents = await _seed_agents(db_session, count=3)
-        patterns = await _seed_patterns(db_session, count=3)
+        await _seed_agents(db_session, count=3)
+        await _seed_patterns(db_session, count=3)
 
         cache = StateCacheService()
         await cache.refresh_caches(db_session)

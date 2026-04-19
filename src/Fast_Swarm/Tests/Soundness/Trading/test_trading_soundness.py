@@ -11,10 +11,10 @@ These tests validate:
 - Economic validity (no phantom profits)
 """
 
+from datetime import UTC
 from decimal import Decimal
 
 import pytest
-
 
 # ============================================================================
 # P&L CALCULATION SOUNDNESS
@@ -300,10 +300,10 @@ class TestTradeDurationSoundness:
     @pytest.mark.soundness
     def test_duration_is_positive(self):
         """SOUNDNESS: Trade duration is always positive."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        entry_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-        exit_time = datetime(2024, 1, 1, 13, 0, 0, tzinfo=timezone.utc)
+        entry_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
+        exit_time = datetime(2024, 1, 1, 13, 0, 0, tzinfo=UTC)
 
         duration = (exit_time - entry_time).total_seconds()
 
@@ -313,9 +313,9 @@ class TestTradeDurationSoundness:
     @pytest.mark.soundness
     def test_duration_zero_for_instant_close(self):
         """SOUNDNESS: Instant close has zero duration."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        entry_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        entry_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
         exit_time = entry_time  # Same time
 
         duration = (exit_time - entry_time).total_seconds()

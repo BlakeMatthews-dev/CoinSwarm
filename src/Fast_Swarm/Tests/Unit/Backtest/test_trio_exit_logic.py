@@ -5,8 +5,7 @@ Source of truth: Implementation Plan (Part 2: Trio Engine Exit Logic)
 Tests take profit, stop loss, trailing stops, bear protection VETO, and exit priority.
 """
 
-from dataclasses import dataclass
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -15,7 +14,6 @@ from Fast_Swarm.local_agents.backtest.trio_engine import (
     TrioBacktestEngine,
     TrioPosition,
 )
-
 
 # ============================================================================
 # FIXTURES
@@ -126,7 +124,7 @@ class TestStopLoss:
             "close": 47500.0,  # -5% from 50000
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -142,7 +140,7 @@ class TestStopLoss:
             "close": 48500.0,  # -3% from 50000
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, _reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -155,7 +153,7 @@ class TestStopLoss:
             "close": 45000.0,  # -10% from 50000
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -178,7 +176,7 @@ class TestTakeProfit:
             "close": 55000.0,  # +10% from 50000
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -194,7 +192,7 @@ class TestTakeProfit:
             "close": 52500.0,  # +5% from 50000
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, _reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -207,7 +205,7 @@ class TestTakeProfit:
             "close": 60000.0,  # +20% from 50000
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -236,7 +234,7 @@ class TestTrailingStop:
             "atr_14": 0,  # No ATR to trigger fixed % fallback
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -257,7 +255,7 @@ class TestTrailingStop:
 
         # Should NOT trigger trailing (not in profit)
         # May trigger stop loss instead if threshold met
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -277,7 +275,7 @@ class TestTrailingStop:
             "atr_14": 1500.0,  # ATR available
         }
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -327,7 +325,7 @@ class TestBearProtectionVeto:
             "adx_jerk": -0.5,
         }
 
-        should_exit, confidence, reason = trio_engine_with_bear._check_exit(
+        should_exit, _confidence, reason = trio_engine_with_bear._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -351,7 +349,7 @@ class TestBearProtectionVeto:
             "adx_jerk": -0.5,
         }
 
-        should_exit, confidence, reason = trio_engine_with_bear._check_exit(
+        should_exit, _confidence, reason = trio_engine_with_bear._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -375,7 +373,7 @@ class TestBearProtectionVeto:
             "adx_jerk": 0.1,
         }
 
-        should_exit, confidence, reason = trio_engine_with_bear._check_exit(
+        should_exit, _confidence, _reason = trio_engine_with_bear._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -415,7 +413,7 @@ class TestPatternBasedExit:
             "rsi_14": 85,  # Above 80, triggers exit condition
         }
 
-        should_exit, confidence, reason = engine._check_exit(agent, indicators, position)
+        should_exit, _confidence, reason = engine._check_exit(agent, indicators, position)
 
         assert should_exit is True
         assert reason == "pattern_exit"
@@ -465,7 +463,7 @@ class TestMostProfitableExitWins:
             "atr_14": 1000.0,
         }
 
-        should_exit, confidence, reason = engine._check_exit(agent, indicators, position)
+        should_exit, _confidence, reason = engine._check_exit(agent, indicators, position)
 
         assert should_exit is True
         assert reason == "take_profit"
@@ -501,7 +499,7 @@ class TestExitEdgeCases:
 
         indicators = {"close": 50000.0}
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, _reason = trio_engine._check_exit(
             mock_agent, indicators, position
         )
 
@@ -516,7 +514,7 @@ class TestExitEdgeCases:
 
         indicators = {"close": 50000.0}
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, _reason = trio_engine._check_exit(
             mock_agent, indicators, position
         )
 
@@ -527,7 +525,7 @@ class TestExitEdgeCases:
         """CONTRACT: Handle zero current price gracefully."""
         indicators = {"close": 0.0}  # Invalid
 
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, _reason = trio_engine._check_exit(
             mock_agent, indicators, btc_position
         )
 
@@ -550,7 +548,7 @@ class TestExitEdgeCases:
         }
 
         # Should not crash
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, _reason = trio_engine._check_exit(
             agent, indicators, position
         )
 
@@ -588,7 +586,7 @@ class TestExitIntegration:
 
         # Step 2: Price drops from peak, trailing triggers
         indicators2 = {"close": 53000.0, "atr_14": 0}  # ~5.4% below highwater
-        should_exit, confidence, reason = trio_engine._check_exit(
+        should_exit, _confidence, reason = trio_engine._check_exit(
             mock_agent, indicators2, position
         )
 

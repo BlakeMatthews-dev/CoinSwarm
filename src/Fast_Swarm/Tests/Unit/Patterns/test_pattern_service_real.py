@@ -9,9 +9,7 @@ import uuid
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 from Fast_Swarm.Patterns.Services.pattern_service import (
@@ -21,7 +19,6 @@ from Fast_Swarm.Patterns.Services.pattern_service import (
     get_pattern_by_id,
     get_patterns_by_origin,
     get_patterns_by_tier,
-    get_tier_from_fitness,
     get_tiers_by_quintile,
     is_spawn_eligible,
     should_demote,
@@ -29,7 +26,6 @@ from Fast_Swarm.Patterns.Services.pattern_service import (
     soft_delete_pattern,
     update_pattern,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -295,7 +291,7 @@ class TestPatternTiers:
         initial_tiers = get_tiers_by_quintile(dicts)
 
         # Pattern with fitness=90 should be tier 1
-        top_pattern = [p for p in patterns if float(p.fitness_score) == 90.0][0]
+        top_pattern = next(p for p in patterns if float(p.fitness_score) == 90.0)
         assert initial_tiers[top_pattern.pattern_id] == 1
 
         # Now update it to lowest fitness

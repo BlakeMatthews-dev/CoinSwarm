@@ -12,21 +12,18 @@ All 18 wrapper functions must:
 import math
 
 import pandas as pd
-import pytest
-
 
 # =============================================================================
 # Import the module under test (will fail until implemented)
 # =============================================================================
-
 from Fast_Swarm.Metrics.metrics_engine import (
     calculate_alpha,
-    calculate_calmar,
     calculate_cagr,
+    calculate_calmar,
     calculate_consecutive_losses,
     calculate_cvar,
-    calculate_exposure,
     calculate_expectancy,
+    calculate_exposure,
     calculate_kelly,
     calculate_kurtosis,
     calculate_max_drawdown,
@@ -39,7 +36,6 @@ from Fast_Swarm.Metrics.metrics_engine import (
     calculate_value_at_risk,
     calculate_win_rate,
 )
-
 
 # =============================================================================
 # Shared Test Data

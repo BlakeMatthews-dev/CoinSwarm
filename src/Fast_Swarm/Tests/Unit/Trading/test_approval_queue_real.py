@@ -7,22 +7,18 @@ The service is mostly in-memory with DB persistence for execution callbacks.
 Source: src/Fast_Swarm/Trading/Services/approval_queue_service.py
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Trading.Models.trading_models import (
-    ApprovalStatus,
-    PendingTrade,
     SignalType,
     TradingConfig,
     TradingMode,
 )
 from Fast_Swarm.Trading.Services.approval_queue_service import ApprovalQueueService
-
 
 # ============================================================================
 # HELPERS
@@ -524,7 +520,7 @@ class TestExpiredTradeCleanup:
 
         # Manually expire the trade by backdating expires_at
         trade = service._find_trade(submit_result["trade_id"])
-        trade.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        trade.expires_at = datetime.now(UTC) - timedelta(minutes=5)
 
         pending = await service.get_pending_trades("agent-approval")
         assert len(pending) == 0
@@ -545,7 +541,7 @@ class TestExpiredTradeCleanup:
 
         # Expire the trade
         trade = service._find_trade(trade_id)
-        trade.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        trade.expires_at = datetime.now(UTC) - timedelta(minutes=5)
 
         result = await service.approve_trade(db_session, trade_id)
 
@@ -566,8 +562,8 @@ class TestExpiredTradeCleanup:
 
         # Expire 2 of them
         trades = service.pending_queues["agent-approval"]
-        trades[0].expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
-        trades[1].expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        trades[0].expires_at = datetime.now(UTC) - timedelta(minutes=5)
+        trades[1].expires_at = datetime.now(UTC) - timedelta(minutes=5)
 
         count = await service._cleanup_expired()
         assert count == 2
@@ -606,8 +602,8 @@ class TestQueueStats:
 
         # Submit 3 trades
         r1 = await submit_standard_trade(service, db_session, agent_id="agent-approval")
-        r2 = await submit_standard_trade(service, db_session, agent_id="agent-approval")
-        r3 = await submit_standard_trade(service, db_session, agent_id="agent-approval")
+        await submit_standard_trade(service, db_session, agent_id="agent-approval")
+        await submit_standard_trade(service, db_session, agent_id="agent-approval")
 
         # Reject one
         await service.reject_trade(r1["trade_id"])

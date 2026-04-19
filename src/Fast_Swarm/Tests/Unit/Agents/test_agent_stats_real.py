@@ -14,12 +14,10 @@ import uuid
 from typing import Any
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Agents.Services.agent_stats_service import TRAIT_KEYS, get_agent_average_stats
-
 
 # =============================================================================
 # Helpers
@@ -32,11 +30,13 @@ def make_agent(
     win_rate: float = 0.55,
     backtest_count: int = 100,
     traits: dict[str, Any] | None = None,
-    fitness_by_regime: dict[str, Any] | None = {},
+    fitness_by_regime: dict[str, Any] | None = None,
     elo_rating: float = 1500.0,
 ) -> Agent:
     """Create an Agent model instance with known values."""
-    default_traits = {k: 0.5 for k in TRAIT_KEYS}
+    if fitness_by_regime is None:
+        fitness_by_regime = {}
+    default_traits = dict.fromkeys(TRAIT_KEYS, 0.5)
     if traits:
         default_traits.update(traits)
 

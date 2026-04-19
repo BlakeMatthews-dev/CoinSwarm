@@ -165,7 +165,7 @@ class TestMultiConditionLogic:
             {"indicator": "macd", "min": 0, "max": 0.5},
             {"indicator": "atr", "min": 1, "max": 3},
         ]
-        matched, count, total = match_conditions_and(indicators, conditions)
+        matched, count, _total = match_conditions_and(indicators, conditions)
         assert matched is True
         assert count == 3
 
@@ -177,7 +177,7 @@ class TestMultiConditionLogic:
             {"indicator": "macd", "min": 0, "max": 0.5},  # FAIL: 1.0 > 0.5
             {"indicator": "atr", "min": 1, "max": 3},
         ]
-        matched, count, total = match_conditions_and(indicators, conditions)
+        matched, count, _total = match_conditions_and(indicators, conditions)
         assert matched is False
         assert count == 2
 
@@ -188,7 +188,7 @@ class TestMultiConditionLogic:
             {"indicator": "rsi", "min": 20, "max": 30},  # FAIL
             {"indicator": "macd", "min": 0, "max": 0.5},  # MATCH
         ]
-        matched, count, total = match_conditions_or(indicators, conditions)
+        matched, count, _total = match_conditions_or(indicators, conditions)
         assert matched is True
         assert count == 1
 
@@ -199,7 +199,7 @@ class TestMultiConditionLogic:
             {"indicator": "rsi", "min": 20, "max": 30},
             {"indicator": "macd", "min": 0, "max": 0.5},
         ]
-        matched, count, total = match_conditions_or(indicators, conditions)
+        matched, count, _total = match_conditions_or(indicators, conditions)
         assert matched is False
         assert count == 0
 
@@ -274,7 +274,7 @@ class TestMissingIndicatorHandling:
             {"indicator": "rsi", "min": 20, "max": 40},
             {"indicator": "macd", "min": 0, "max": 0.5},  # missing
         ]
-        matched, count, _ = match_conditions_and(indicators, conditions)
+        matched, _count, _ = match_conditions_and(indicators, conditions)
         assert matched is False
 
     def test_null_indicator_returns_no_match(self):
@@ -447,7 +447,7 @@ class TestIndicatorBounds:
     def test_macd_unbounded(self):
         """CONTRACT: MACD can be any real number."""
         # MACD is not bounded
-        min_b, max_b = INDICATOR_BOUNDS.get("macd", (float("-inf"), float("inf")))
+        min_b, _max_b = INDICATOR_BOUNDS.get("macd", (float("-inf"), float("inf")))
         assert min_b == float("-inf") or "macd" not in INDICATOR_BOUNDS
 
     def test_atr_non_negative(self):
@@ -646,10 +646,10 @@ class TestIndicatorValidation:
         is_valid, _ = validate_condition({"indicator": "rsi", "min": 20, "max": 40})
         assert is_valid is True
 
-        is_valid, error = validate_condition({"min": 20, "max": 40})  # missing indicator
+        is_valid, _error = validate_condition({"min": 20, "max": 40})  # missing indicator
         assert is_valid is False
 
-        is_valid, error = validate_condition({"indicator": "rsi", "min": 50, "max": 30})  # min > max
+        is_valid, _error = validate_condition({"indicator": "rsi", "min": 50, "max": 30})  # min > max
         assert is_valid is False
 
     def test_has_sufficient_data(self):

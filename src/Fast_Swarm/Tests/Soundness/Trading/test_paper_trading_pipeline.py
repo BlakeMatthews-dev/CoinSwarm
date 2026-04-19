@@ -29,7 +29,6 @@ from Fast_Swarm.Trading.Services.agent_paper_trading_service import (
     AgentPaperTradingService,
 )
 
-
 # ============================================================================
 # FIXTURES: Real market data generators
 # ============================================================================
@@ -44,7 +43,7 @@ def make_trending_up_ohlcv(n_candles: int = 300, start_price: float = 40000.0) -
     """
     np.random.seed(42)  # Deterministic
     prices = [start_price]
-    for i in range(n_candles - 1):
+    for _i in range(n_candles - 1):
         # Uptrend: +0.2% per candle average with noise
         change = prices[-1] * (0.002 + np.random.normal(0, 0.005))
         prices.append(prices[-1] + change)
@@ -73,7 +72,7 @@ def make_trending_down_ohlcv(n_candles: int = 300, start_price: float = 60000.0)
     """
     np.random.seed(123)
     prices = [start_price]
-    for i in range(n_candles - 1):
+    for _i in range(n_candles - 1):
         # Downtrend: -0.3% per candle average with noise
         change = prices[-1] * (-0.003 + np.random.normal(0, 0.004))
         prices.append(max(prices[-1] + change, 100))  # Floor at 100
@@ -101,7 +100,7 @@ def make_choppy_ohlcv(n_candles: int = 300, center_price: float = 50000.0) -> pd
     """
     np.random.seed(99)
     prices = [center_price]
-    for i in range(n_candles - 1):
+    for _i in range(n_candles - 1):
         # Mean-reverting: oscillate around center
         reversion = (center_price - prices[-1]) * 0.02
         change = reversion + np.random.normal(0, center_price * 0.003)

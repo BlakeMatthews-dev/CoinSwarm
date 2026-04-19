@@ -12,14 +12,11 @@ import uuid
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Agents.Hivemind.Models.coach_models import (
-    Coach,
-    CoachStatus,
-    Trio,
     TRIO_ELO_GAP_THRESHOLD,
+    Coach,
 )
 from Fast_Swarm.Agents.Hivemind.Services.trio_management_service import (
     calculate_trio_spread,
@@ -37,7 +34,6 @@ from Fast_Swarm.Agents.Hivemind.Services.trio_management_service import (
     handle_coach_death_in_trio,
     regroup_all_trios,
 )
-
 
 # =============================================================================
 # Helper: Create a real Coach in the database

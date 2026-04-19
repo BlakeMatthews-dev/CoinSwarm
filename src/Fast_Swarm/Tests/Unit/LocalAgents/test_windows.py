@@ -10,29 +10,24 @@ Tests cover:
 All DB access is mocked via _sync_initialize_for_testing.
 """
 
-import math
 from datetime import datetime, timedelta
-from unittest.mock import patch
 
 import pytest
 
+import Fast_Swarm.local_agents.backtest.windows as windows_mod
 from Fast_Swarm.local_agents.backtest.windows import (
-    COVERAGE_TARGETS,
     PRIORITY_SYMBOLS,
     TIMEFRAMES,
     WINDOW_DURATION_DAYS,
     Window,
     _calculate_windows_needed,
     _sync_initialize_for_testing,
-    generate_pool,
     get_pool_stats,
     get_windows,
     get_windows_for_symbol,
     get_windows_for_timeframe,
     verify_coverage,
 )
-import Fast_Swarm.local_agents.backtest.windows as windows_mod
-
 
 # =============================================================================
 # Helpers
@@ -114,8 +109,8 @@ class TestWindowSlicing:
         ranges = _make_data_ranges(["BTC"], ["1h"], 365)
         _sync_initialize_for_testing(ranges, seed=42)
         pool = windows_mod._POOL
-        start_ts = int(list(ranges.values())[0][0].timestamp() * 1000)
-        end_ts = int(list(ranges.values())[0][1].timestamp() * 1000)
+        start_ts = int(next(iter(ranges.values()))[0].timestamp() * 1000)
+        int(next(iter(ranges.values()))[1].timestamp() * 1000)
         # There should be a window starting near the data start
         has_start_anchor = any(abs(w.start_ts - start_ts) < 86400000 for w in pool)
         assert has_start_anchor, "No anchor window near data start"
@@ -128,7 +123,7 @@ class TestWindowSlicing:
         _init_pool(symbols=["BTC"], timeframes=["1h"], days=365, seed=42)
         pool2 = list(windows_mod._POOL)
         assert len(pool1) == len(pool2)
-        for w1, w2 in zip(pool1, pool2):
+        for w1, w2 in zip(pool1, pool2, strict=False):
             assert w1 == w2
 
     def test_generate_pool_skips_insufficient_data(self):

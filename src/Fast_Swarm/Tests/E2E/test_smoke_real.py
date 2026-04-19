@@ -13,7 +13,6 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -23,7 +22,6 @@ from Fast_Swarm.Agents.Services.ranking_service import AgentRankingService
 from Fast_Swarm.Agents.Services.spawn_service import AgentSpawnService
 from Fast_Swarm.Evolution.Models.evolution_models import EvolutionCycle, EvolutionEvent
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
-
 
 # =============================================================================
 # HELPERS
@@ -114,9 +112,9 @@ class TestE2ESmokePipeline:
         self, db_session: AsyncSession, sample_traits
     ):
         """Full pipeline: spawn -> rank -> cull -> verify survivors."""
-        spawn_service = AgentSpawnService()
+        AgentSpawnService()
         ranking_service = AgentRankingService()
-        cull_service = AgentCullService()
+        AgentCullService()
 
         # ----- Step 1: Create patterns -----
         patterns = []

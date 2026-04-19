@@ -10,11 +10,9 @@ Where W = win probability, R = win/loss ratio (payoff ratio)
 
 import math
 
-import pytest
-import quantstats as qs
-import pandas as pd
 import numpy as np
-
+import pandas as pd
+import quantstats as qs
 
 # =============================================================================
 # Kelly: Known Analytical Values

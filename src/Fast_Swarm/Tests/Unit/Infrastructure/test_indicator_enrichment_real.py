@@ -7,27 +7,21 @@ Tests the SQL batch enrichment against a real test database.
 Uses db_session fixture from conftest.py for database tests.
 """
 
-import pytest
-import pytest_asyncio
-from datetime import datetime, timezone, timedelta
-from decimal import Decimal
+from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import (
     BATCH_SIZE,
     DEFAULT_SKIP_SYMBOLS,
+    check_db_activity,
     compute_derived_for_candle,
+    compute_derived_indicators_batch,
     enrich_candle_dict,
     enrich_candle_on_demand,
-    compute_derived_indicators_batch,
-    check_db_activity,
-    wait_for_db_idle,
-    get_enrichment_status,
 )
-from Fast_Swarm.Infrastructure.Models.market_data_models import EnhancedCandle
-
 
 # ============================================================================
 # HELPERS
@@ -76,7 +70,7 @@ def _make_candle_dict(
         "bb_width": bb_width,
         "volume": volume,
         "volume_sma_20": volume_sma_20,
-        "time": time or datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc),
+        "time": time or datetime(2024, 6, 15, 10, 0, tzinfo=UTC),
     }
     candle.update(overrides)
     return candle
@@ -85,7 +79,7 @@ def _make_candle_dict(
 async def _insert_enhanced_candle(session: AsyncSession, **kwargs) -> None:
     """Insert an enhanced candle row directly via SQL for test setup."""
     defaults = {
-        "time": datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc),
+        "time": datetime(2024, 6, 15, 10, 0, tzinfo=UTC),
         "exchange": "binance",
         "symbol": "TEST",
         "timeframe": "1h",
@@ -275,7 +269,7 @@ class TestComputeDerivedForCandle:
 
     def test_session_asian(self):
         """Hour 0-7 UTC should flag Asian session."""
-        t = datetime(2024, 6, 15, 3, 0, tzinfo=timezone.utc)
+        t = datetime(2024, 6, 15, 3, 0, tzinfo=UTC)
         candle = _make_candle_dict(time=t)
         derived = compute_derived_for_candle(candle)
         assert derived["is_asian_session"] == 1
@@ -283,7 +277,7 @@ class TestComputeDerivedForCandle:
 
     def test_session_london(self):
         """Hour 8-15 UTC should flag London session."""
-        t = datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc)
+        t = datetime(2024, 6, 15, 10, 0, tzinfo=UTC)
         candle = _make_candle_dict(time=t)
         derived = compute_derived_for_candle(candle)
         assert derived["is_london_session"] == 1
@@ -291,7 +285,7 @@ class TestComputeDerivedForCandle:
 
     def test_session_us(self):
         """Hour 13-20 UTC should flag US session."""
-        t = datetime(2024, 6, 15, 15, 0, tzinfo=timezone.utc)
+        t = datetime(2024, 6, 15, 15, 0, tzinfo=UTC)
         candle = _make_candle_dict(time=t)
         derived = compute_derived_for_candle(candle)
         assert derived["is_us_session"] == 1
@@ -299,7 +293,7 @@ class TestComputeDerivedForCandle:
 
     def test_session_overlap_london_us(self):
         """Hour 15 UTC overlaps London and US sessions."""
-        t = datetime(2024, 6, 15, 15, 0, tzinfo=timezone.utc)
+        t = datetime(2024, 6, 15, 15, 0, tzinfo=UTC)
         candle = _make_candle_dict(time=t)
         derived = compute_derived_for_candle(candle)
         assert derived["is_london_session"] == 1
@@ -402,7 +396,7 @@ class TestEnrichCandleDict:
     def test_skips_already_enriched(self):
         """Should skip candles with derived_computed_at set."""
         candle = _make_candle_dict()
-        candle["derived_computed_at"] = datetime.now(timezone.utc)
+        candle["derived_computed_at"] = datetime.now(UTC)
         result = enrich_candle_dict(candle)
         # Should NOT overwrite existing derived fields
         assert "ma_cross_20_50" not in result or result.get("ma_cross_20_50") is None
@@ -465,7 +459,7 @@ class TestComputeDerivedIndicatorsBatch:
         """Batch should skip candles that already have derived_computed_at set."""
         await _insert_enhanced_candle(
             db_session, symbol="TEST", timeframe="1h",
-            derived_computed_at=datetime.now(timezone.utc),
+            derived_computed_at=datetime.now(UTC),
         )
 
         updated = await compute_derived_indicators_batch(
@@ -476,8 +470,8 @@ class TestComputeDerivedIndicatorsBatch:
     @pytest.mark.asyncio
     async def test_batch_symbol_filter(self, db_session: AsyncSession):
         """Symbol filter should only process matching rows."""
-        t1 = datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc)
-        t2 = datetime(2024, 6, 15, 11, 0, tzinfo=timezone.utc)
+        t1 = datetime(2024, 6, 15, 10, 0, tzinfo=UTC)
+        t2 = datetime(2024, 6, 15, 11, 0, tzinfo=UTC)
         await _insert_enhanced_candle(db_session, symbol="BTC", timeframe="1h", time=t1)
         await _insert_enhanced_candle(db_session, symbol="ETH", timeframe="1h", time=t2)
 
@@ -496,7 +490,7 @@ class TestComputeDerivedIndicatorsBatch:
     @pytest.mark.asyncio
     async def test_batch_multiple_candles(self, db_session: AsyncSession):
         """Batch should process multiple candles at once."""
-        base_time = datetime(2024, 6, 15, 0, 0, tzinfo=timezone.utc)
+        base_time = datetime(2024, 6, 15, 0, 0, tzinfo=UTC)
         for i in range(5):
             await _insert_enhanced_candle(
                 db_session, symbol="MULTI", timeframe="1h",
@@ -512,7 +506,7 @@ class TestComputeDerivedIndicatorsBatch:
     @pytest.mark.asyncio
     async def test_batch_respects_limit(self, db_session: AsyncSession):
         """Limit parameter should cap the number of rows processed."""
-        base_time = datetime(2024, 6, 15, 0, 0, tzinfo=timezone.utc)
+        base_time = datetime(2024, 6, 15, 0, 0, tzinfo=UTC)
         for i in range(10):
             await _insert_enhanced_candle(
                 db_session, symbol="LIM", timeframe="1h",
@@ -538,7 +532,7 @@ class TestEnrichCandleOnDemand:
     @pytest.mark.asyncio
     async def test_on_demand_computes_and_persists(self, db_session: AsyncSession):
         """On-demand enrichment should compute values and write to DB."""
-        t = datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc)
+        t = datetime(2024, 6, 15, 10, 0, tzinfo=UTC)
         await _insert_enhanced_candle(db_session, symbol="OD", timeframe="1h", time=t)
 
         candle = {
@@ -575,7 +569,7 @@ class TestEnrichCandleOnDemand:
     @pytest.mark.asyncio
     async def test_on_demand_no_persist(self, db_session: AsyncSession):
         """With persist=False, should compute but not write to DB."""
-        t = datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc)
+        t = datetime(2024, 6, 15, 10, 0, tzinfo=UTC)
         await _insert_enhanced_candle(db_session, symbol="NP", timeframe="1h", time=t)
 
         candle = {
@@ -603,7 +597,7 @@ class TestEnrichCandleOnDemand:
     async def test_on_demand_empty_candle(self, db_session: AsyncSession):
         """A candle with all None indicators should return empty derived dict."""
         candle = {
-            "time": datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc),
+            "time": datetime(2024, 6, 15, 10, 0, tzinfo=UTC),
             "exchange": "binance",
             "symbol": "EMPTY",
             "timeframe": "1h",
@@ -653,10 +647,10 @@ class TestGetEnrichmentStatus:
     @pytest.mark.asyncio
     async def test_status_with_mixed_candles(self, db_session: AsyncSession):
         """Status should correctly count enriched vs pending."""
-        t1 = datetime(2024, 6, 15, 10, 0, tzinfo=timezone.utc)
-        t2 = datetime(2024, 6, 15, 11, 0, tzinfo=timezone.utc)
-        t3 = datetime(2024, 6, 15, 12, 0, tzinfo=timezone.utc)
-        await _insert_enhanced_candle(db_session, symbol="S1", time=t1, derived_computed_at=datetime.now(timezone.utc))
+        t1 = datetime(2024, 6, 15, 10, 0, tzinfo=UTC)
+        t2 = datetime(2024, 6, 15, 11, 0, tzinfo=UTC)
+        t3 = datetime(2024, 6, 15, 12, 0, tzinfo=UTC)
+        await _insert_enhanced_candle(db_session, symbol="S1", time=t1, derived_computed_at=datetime.now(UTC))
         await _insert_enhanced_candle(db_session, symbol="S2", time=t2, derived_computed_at=None)
         await _insert_enhanced_candle(db_session, symbol="S3", time=t3, derived_computed_at=None)
 

@@ -8,7 +8,7 @@ No DB needed - this service is pure in-memory state machine
 operating on MarketState dataclasses.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -17,10 +17,8 @@ from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
     MarketState,
     Regime,
     RegimeConfig,
-    RegimeState,
     get_bear_protection,
 )
-
 
 # ============================================================================
 # HELPERS
@@ -38,7 +36,7 @@ def make_market_state(
 
     Each tf tuple is (velocity, acceleration, adx_jerk).
     """
-    time = time or datetime.now(timezone.utc)
+    time = time or datetime.now(UTC)
     return MarketState(
         time=time,
         symbol=symbol,

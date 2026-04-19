@@ -109,12 +109,12 @@ class TestTraitBounds:
 
     def test_trait_at_lower_bound_valid(self):
         """CONTRACT: Trait value of exactly 0.0 is valid."""
-        is_valid, error = validate_trait_value(0.0)
+        is_valid, _error = validate_trait_value(0.0)
         assert is_valid is True
 
     def test_trait_at_upper_bound_valid(self):
         """CONTRACT: Trait value of exactly 1.0 is valid."""
-        is_valid, error = validate_trait_value(1.0)
+        is_valid, _error = validate_trait_value(1.0)
         assert is_valid is True
 
     def test_trait_below_lower_bound_rejected(self):
@@ -372,7 +372,7 @@ class TestTraitCrossover:
 
         child = crossover_traits(parent_a, parent_b)
 
-        for trait_name, value in child.items():
+        for _trait_name, value in child.items():
             assert 0.0 <= value <= 1.0
 
     def test_crossover_deterministic_with_seed(self):
@@ -427,7 +427,7 @@ class TestTraitValidation:
 
     def test_none_value_rejected(self):
         """CONTRACT: None trait value is rejected."""
-        is_valid, error = validate_trait_value(None)
+        is_valid, _error = validate_trait_value(None)
         assert is_valid is False
 
     def test_missing_trait_filled(self):
@@ -449,7 +449,7 @@ class TestTraitValidation:
     def test_validate_all_traits_complete(self):
         """CONTRACT: validate_all_traits checks all 22."""
         complete = generate_all_traits(seed=42)
-        is_valid, error = validate_all_traits(complete)
+        is_valid, _error = validate_all_traits(complete)
         assert is_valid is True
 
     def test_validate_all_traits_missing_fails(self):

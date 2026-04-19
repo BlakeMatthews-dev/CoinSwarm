@@ -24,8 +24,13 @@ async def real_patterns(db_session: AsyncSession) -> list[dict[str, Any]]:
     """Get real patterns from PostgreSQL for testing."""
     from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 
-    result = await db_session.exec(select(Pattern).where(Pattern.is_active.is_(True)).limit(10))
-    patterns = result.all()
+    # DR 2026-04-09: was `db_session.exec(...)` which is SQLModel API.
+    # The conftest db_session fixture builds a plain SQLAlchemy AsyncSession
+    # that only exposes `.execute()`, not `.exec()`. Use .execute().scalars().all().
+    result = await db_session.execute(
+        select(Pattern).where(Pattern.is_active.is_(True)).limit(10)
+    )
+    patterns = result.scalars().all()
 
     # If no patterns exist, create test patterns
     if not patterns:
@@ -348,26 +353,82 @@ class TestPatternBacktestFlow:
         db_session: AsyncSession,
         real_patterns,
     ):
-        """Pattern can be backtested using real PostgreSQL data."""
-        from Fast_Swarm.Patterns.Services.backtest_service import PatternBacktestService
+        """
+        Pattern can be backtested using real PostgreSQL data via the live
+        PatternDiscoveryService.compute_pattern_results path.
+
+        DR 2026-04-09 (Step 38): rewritten after Patterns/Services/
+        backtest_service.py was deleted. The original test exercised the
+        dead PatternBacktestService.backtest_patterns method; this version
+        exercises PatternDiscoveryService.compute_pattern_results which is
+        what the live orchestrator's Phase 2 actually calls. Asserts that
+        the result dict has the canonical shape (total_trades, runs,
+        windows_tested, pattern_id) — content varies because of stochastic
+        windows + market data drift.
+        """
+        from Fast_Swarm.Patterns.Models.pattern_models import Pattern
+        from Fast_Swarm.Patterns.Services.discovery_service import (
+            PatternDiscoveryService,
+            PatternTestContext,
+        )
 
         if not real_patterns:
             pytest.skip("No patterns available for testing")
 
-        service = PatternBacktestService()
-        pattern_ids = [p["pattern_id"] for p in real_patterns[:1]]
-
-        results = await service.backtest_patterns(
-            session=db_session,
-            pattern_ids=pattern_ids,
-            assets=["BTC"],
-            timeframe="1h",
+        # Hydrate one Pattern model object from the test row dict so we
+        # can pass it to compute_pattern_results (which expects a model,
+        # not a dict).
+        sample = real_patterns[0]
+        pattern = Pattern(
+            pattern_id=sample["pattern_id"],
+            name=sample["name"],
+            entry_conditions=sample["entry_conditions"],
+            exit_conditions=sample["exit_conditions"],
+            origin="TECHNICAL",
+            is_active=True,
         )
 
-        assert len(results) > 0, "Should have results for patterns"
+        # One synthetic backtest window — small enough that the engine
+        # finishes fast even on cold caches. Real timestamps so the
+        # OHLCVLoader can find candles.
+        windows = [
+            {
+                "asset": "BTC",
+                "timeframe": "1h",
+                "start_ts": 1700000000000,  # 2023-11-14
+                "end_ts": 1700172800000,    # ~48h later
+                "regime": "random_1h",
+                "name": "test_window_1",
+                "days": 2,
+            }
+        ]
 
-        for pattern_id, result in results.items():
-            print(f"[Integration] Pattern {pattern_id}: {result}")
+        # PatternTestContext is the shared state object the live path uses.
+        # benchmarks={} forces alpha to compare against zero benchmark, which
+        # is fine for shape validation.
+        ctx = PatternTestContext(preloaded_candles=None, benchmarks={})
+
+        service = PatternDiscoveryService()
+        result = service.compute_pattern_results(pattern, windows, ctx)
+
+        # Shape assertions — these are the contract the orchestrator's
+        # Phase 2 inner loop depends on. Result dict MUST have these keys
+        # for the persist + tier promotion path to function.
+        assert isinstance(result, dict), "compute_pattern_results must return a dict"
+        assert "pattern_id" in result, "result missing 'pattern_id' key"
+        assert result["pattern_id"] == sample["pattern_id"], "pattern_id roundtrip mismatch"
+        assert "total_trades" in result, "result missing 'total_trades' key"
+        assert "runs" in result, "result missing 'runs' key"
+        assert isinstance(result.get("total_trades", -1), int), "total_trades must be int"
+        # trades is the raw trade list — present whether or not the pattern fired
+        assert "trades" in result, "result missing 'trades' key"
+        assert isinstance(result["trades"], list), "trades must be a list"
+
+        print(
+            f"[Integration] Pattern {sample['pattern_id'][:16]} backtest: "
+            f"trades={result.get('total_trades', 0)} "
+            f"windows={result.get('windows_tested', 0)}"
+        )
 
 
 # ============================================================================

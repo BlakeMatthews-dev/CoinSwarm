@@ -14,19 +14,15 @@ Uses `db_session` fixture with transaction rollback for isolation.
 
 import math
 import uuid
-from datetime import datetime
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from Fast_Swarm.Agents.Hivemind.Models.coach_models import (
     BACKTEST_ELO_TAX,
     ELO_K_BASE,
-    HOLD_MISS_THRESHOLD,
-    AgentInstance,
     AgentTemplate,
     Coach,
     ELOTransfer,
@@ -36,7 +32,6 @@ from Fast_Swarm.Agents.Hivemind.Models.coach_models import (
 )
 from Fast_Swarm.Agents.Hivemind.Services.elo_transfer_service import (
     TransferResult,
-    VoteOutcome,
     apply_clone_bonus,
     apply_death_elo,
     apply_elo_transfers,
@@ -48,7 +43,6 @@ from Fast_Swarm.Agents.Hivemind.Services.elo_transfer_service import (
     get_system_elo_balance,
     sqrt_scale_pnl,
 )
-
 
 # ============================================================================
 # HELPERS
@@ -281,11 +275,11 @@ class TestEvaluateTradeVote:
 
     def test_sell_profitable(self):
         """SELL with positive P&L (short was profitable)."""
-        correct, reason = evaluate_trade_vote(vote_direction=-1, confidence=0.7, pnl_pct=3.0)
+        correct, _reason = evaluate_trade_vote(vote_direction=-1, confidence=0.7, pnl_pct=3.0)
         assert correct is True
 
     def test_strong_sell_loss(self):
-        correct, reason = evaluate_trade_vote(vote_direction=-2, confidence=0.6, pnl_pct=-2.0)
+        correct, _reason = evaluate_trade_vote(vote_direction=-2, confidence=0.6, pnl_pct=-2.0)
         assert correct is False
 
     @pytest.mark.critical
@@ -295,7 +289,7 @@ class TestEvaluateTradeVote:
 
     def test_zero_pnl_is_wrong(self):
         """Exactly zero P&L counts as not profitable (pnl > 0 required)."""
-        correct, reason = evaluate_trade_vote(vote_direction=1, confidence=0.5, pnl_pct=0.0)
+        correct, _reason = evaluate_trade_vote(vote_direction=1, confidence=0.5, pnl_pct=0.0)
         assert correct is False
 
 
@@ -346,7 +340,7 @@ class TestEvaluateHoldVote:
         assert reason == "missed_opportunity"
 
     def test_zero_move_correct(self):
-        correct, reason = evaluate_hold_vote(confidence=0.5, price_change_pct=0.0)
+        correct, _reason = evaluate_hold_vote(confidence=0.5, price_change_pct=0.0)
         assert correct is True
 
 
@@ -365,13 +359,13 @@ class TestCalculateTrioTransfers:
         """Three BUY votes on a profitable entry leg."""
         coach_ids = [_make_coach_id() for _ in range(3)]
         trio_id = _make_trio_id()
-        leg_id = _make_leg_id()
+        _make_leg_id()
 
         # Create coaches in DB (needed for later apply step)
         for cid in coach_ids:
             await _create_coach(db_session, coach_id=cid)
 
-        trio = await _create_trio(db_session, coach_ids, trio_id)
+        await _create_trio(db_session, coach_ids, trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         # Create real HivemindVote objects
@@ -412,7 +406,7 @@ class TestCalculateTrioTransfers:
         for cid in coach_ids:
             await _create_coach(db_session, coach_id=cid)
 
-        trio = await _create_trio(db_session, coach_ids, trio_id)
+        await _create_trio(db_session, coach_ids, trio_id)
         leg = await _create_trade_leg(db_session, trio_id, leg_type="exit")
 
         votes = []
@@ -449,7 +443,7 @@ class TestCalculateTrioTransfers:
         for cid in coach_ids:
             await _create_coach(db_session, coach_id=cid)
 
-        trio = await _create_trio(db_session, coach_ids, trio_id)
+        await _create_trio(db_session, coach_ids, trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         votes = []
@@ -479,7 +473,7 @@ class TestCalculateTrioTransfers:
         for cid in coach_ids:
             await _create_coach(db_session, coach_id=cid)
 
-        trio = await _create_trio(db_session, coach_ids, trio_id)
+        await _create_trio(db_session, coach_ids, trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         votes = []
@@ -512,7 +506,7 @@ class TestCalculateTrioTransfers:
         # Need 3 coaches for trio
         c2 = await _create_coach(db_session)
         c3 = await _create_coach(db_session)
-        trio = await _create_trio(db_session, [coach_id, c2.coach_id, c3.coach_id], trio_id)
+        await _create_trio(db_session, [coach_id, c2.coach_id, c3.coach_id], trio_id)
 
         for leg_type in ["entry", "exit", "flip"]:
             leg = await _create_trade_leg(db_session, trio_id, leg_type=leg_type)
@@ -545,7 +539,7 @@ class TestCalculateTrioTransfers:
         await _create_coach(db_session, coach_id=coach_id)
         c2 = await _create_coach(db_session)
         c3 = await _create_coach(db_session)
-        trio = await _create_trio(db_session, [coach_id, c2.coach_id, c3.coach_id], trio_id)
+        await _create_trio(db_session, [coach_id, c2.coach_id, c3.coach_id], trio_id)
 
         for leg_type in ["add", "trim"]:
             leg = await _create_trade_leg(db_session, trio_id, leg_type=leg_type)
@@ -588,7 +582,7 @@ class TestApplyEloTransfers:
         for cid in coach_ids:
             await _create_coach(db_session, coach_id=cid, elo=1500.0)
 
-        trio = await _create_trio(db_session, coach_ids, trio_id)
+        await _create_trio(db_session, coach_ids, trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         votes = []
@@ -628,10 +622,10 @@ class TestApplyEloTransfers:
         c3_id = _make_coach_id()
         trio_id = _make_trio_id()
 
-        coach = await _create_coach(db_session, coach_id=coach_id, elo=1500.0)
+        await _create_coach(db_session, coach_id=coach_id, elo=1500.0)
         await _create_coach(db_session, coach_id=c2_id)
         await _create_coach(db_session, coach_id=c3_id)
-        trio = await _create_trio(db_session, [coach_id, c2_id, c3_id], trio_id)
+        await _create_trio(db_session, [coach_id, c2_id, c3_id], trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         vote = await _create_vote(
@@ -664,10 +658,10 @@ class TestApplyEloTransfers:
         trio_id = _make_trio_id()
 
         # Start with very low ELO
-        coach = await _create_coach(db_session, coach_id=coach_id, elo=1.0)
+        await _create_coach(db_session, coach_id=coach_id, elo=1.0)
         await _create_coach(db_session, coach_id=c2_id)
         await _create_coach(db_session, coach_id=c3_id)
-        trio = await _create_trio(db_session, [coach_id, c2_id, c3_id], trio_id)
+        await _create_trio(db_session, [coach_id, c2_id, c3_id], trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         vote = await _create_vote(
@@ -699,7 +693,7 @@ class TestApplyEloTransfers:
         await _create_coach(db_session, coach_id=winner_id, elo=1500.0)
         await _create_coach(db_session, coach_id=loser_id, elo=1500.0)
         await _create_coach(db_session, coach_id=holder_id, elo=1500.0)
-        trio = await _create_trio(db_session, [winner_id, loser_id, holder_id], trio_id)
+        await _create_trio(db_session, [winner_id, loser_id, holder_id], trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         # Winner: BUY on profitable trade
@@ -900,7 +894,7 @@ class TestApplyBacktestTax:
     @pytest.mark.asyncio
     async def test_tax_deducts_from_coaches(self, db_session: AsyncSession):
         """Tax should be split equally across trio coaches."""
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import patch
 
         coach_ids = [_make_coach_id() for _ in range(3)]
         trio_id = _make_trio_id()
@@ -945,7 +939,7 @@ class TestApplyBacktestTax:
         for cid in coach_ids:
             await _create_coach(db_session, coach_id=cid, elo=1500.0)
 
-        trio = await _create_trio(db_session, coach_ids, trio_id)
+        await _create_trio(db_session, coach_ids, trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         votes = []
@@ -1034,7 +1028,7 @@ class TestGetSystemEloBalance:
         for cid in coach_ids:
             await _create_coach(db_session, coach_id=cid, elo=1500.0)
 
-        trio = await _create_trio(db_session, coach_ids, trio_id)
+        await _create_trio(db_session, coach_ids, trio_id)
         leg = await _create_trade_leg(db_session, trio_id)
 
         votes = []

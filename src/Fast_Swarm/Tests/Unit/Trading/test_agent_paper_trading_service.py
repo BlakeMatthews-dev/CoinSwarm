@@ -6,18 +6,14 @@ Source: src/Fast_Swarm/Trading/Services/agent_paper_trading_service.py
 """
 
 import uuid
-from datetime import datetime, timezone
-from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Trading.Services.agent_paper_trading_service import (
     AgentPaperTradingService,
 )
-
 
 # ============================================================================
 # FIXTURES

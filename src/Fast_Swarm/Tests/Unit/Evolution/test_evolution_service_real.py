@@ -11,10 +11,9 @@ touching local_agents infrastructure.
 
 import uuid
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -26,7 +25,6 @@ from Fast_Swarm.Agents.Services.evolution_service import (
     reset_evolution_flag,
 )
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -397,7 +395,7 @@ class TestBatchCloneAgents:
             "Fast_Swarm.local_agents.core.state.AgentDatabase",
             return_value=MagicMock(),
         ):
-            cloned_ids, failures = await service.batch_clone_agents(db_session, parents)
+            cloned_ids, _failures = await service.batch_clone_agents(db_session, parents)
 
         # Verify all 5 children exist in DB
         result = await db_session.exec(select(Agent).where(Agent.agent_id.in_(cloned_ids)))
@@ -581,7 +579,7 @@ class TestEvolveGeneration:
     async def test_evolve_returns_correct_keys(self, db_session: AsyncSession):
         """evolve_generation returns a dict with all expected keys."""
         # Seed agents: need at least a few with varying fitness
-        agents = await _seed_agents(db_session, count=10, fitness_start=10.0)
+        await _seed_agents(db_session, count=10, fitness_start=10.0)
 
         service = AgentEvolutionService()
         with patch(
@@ -608,7 +606,7 @@ class TestEvolveGeneration:
     @pytest.mark.asyncio
     async def test_evolve_clones_top_agents(self, db_session: AsyncSession):
         """Top agents should be cloned."""
-        agents = await _seed_agents(db_session, count=10, fitness_start=10.0)
+        await _seed_agents(db_session, count=10, fitness_start=10.0)
 
         service = AgentEvolutionService()
         with patch(

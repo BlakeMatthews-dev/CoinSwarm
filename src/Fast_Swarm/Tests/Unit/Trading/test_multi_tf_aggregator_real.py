@@ -9,18 +9,15 @@ Tests the MultiTFAggregator class and helper functions:
 No DB needed for the stateful aggregator (MultiTFAggregator).
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from Fast_Swarm.Infrastructure.Services.multi_tf_aggregator_service import (
-    BEAR_PROTECTION_TIMEFRAMES,
-    MOTION_DERIVATIVE_COLUMNS,
     MultiTFAggregator,
     build_market_state_indicators,
     merge_indicators_with_tf_prefix,
 )
-
 
 # =============================================================================
 # MultiTFAggregator Tests
@@ -131,7 +128,7 @@ class TestStaleness:
 
     def test_staleness_after_update(self):
         agg = MultiTFAggregator()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         agg.update_timeframe("1h", {"close_velocity_zscore": 1.0}, timestamp=now)
         staleness = agg.get_staleness()
         # Staleness should be very small (< 2 seconds)
@@ -141,21 +138,21 @@ class TestStaleness:
 
     def test_is_fresh_all_updated(self):
         agg = MultiTFAggregator()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for tf in agg.timeframes:
             agg.update_timeframe(tf, {"close_velocity_zscore": 0.0}, timestamp=now)
         assert agg.is_fresh() is True
 
     def test_is_not_fresh_when_missing_update(self):
         agg = MultiTFAggregator()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         agg.update_timeframe("1h", {"close_velocity_zscore": 0.0}, timestamp=now)
         # 4h and 1d never updated
         assert agg.is_fresh() is False
 
     def test_is_not_fresh_when_stale(self):
         agg = MultiTFAggregator()
-        old_time = datetime.now(timezone.utc) - timedelta(hours=2)
+        old_time = datetime.now(UTC) - timedelta(hours=2)
         for tf in agg.timeframes:
             agg.update_timeframe(tf, {"close_velocity_zscore": 0.0}, timestamp=old_time)
         # 1h data older than 3700 seconds (1h + 100s buffer)

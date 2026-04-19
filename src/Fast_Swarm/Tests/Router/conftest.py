@@ -6,12 +6,8 @@ that includes all the production routers. Service-layer dependencies
 are overridden with mocks so tests never hit a real database.
 """
 
-import math
-from datetime import datetime, timezone
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
-import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -24,12 +20,12 @@ def _build_test_app() -> FastAPI:
     """Build a minimal FastAPI app with all routers, no lifespan side-effects."""
     app = FastAPI(title="CoinSwarm Test", redirect_slashes=False)
 
-    from Fast_Swarm.System.Routers.system_router import router as system_router
-    from Fast_Swarm.Trades.Routers.trade_router import router as trade_router
-    from Fast_Swarm.Agents.Routers.evolution_router import router as evolution_router
     from Fast_Swarm.Agents.Routers.agent_router import router as agent_router
+    from Fast_Swarm.Agents.Routers.evolution_router import router as evolution_router
     from Fast_Swarm.Patterns.Routers.pattern_router import router as pattern_router
+    from Fast_Swarm.System.Routers.system_router import router as system_router
     from Fast_Swarm.Tests.Router.router import router as test_runner_router
+    from Fast_Swarm.Trades.Routers.trade_router import router as trade_router
 
     app.include_router(system_router)
     app.include_router(trade_router)

@@ -6,14 +6,13 @@ Tests that paper trading simulation reflects realistic market conditions.
 """
 
 import statistics
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 
 import pytest
 
 from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
     PaperTradingClient,
 )
-
 
 # ============================================================================
 # FIXTURES
@@ -171,11 +170,11 @@ class TestFeeSoundness:
 
         # Sell at exact same price (theoretically 0 P&L)
         paper_client._prices["BTC"] = 50000.0
-        initial_balance = paper_client.balance["USD"]
+        paper_client.balance["USD"]
 
         await paper_client.place_market_order("BTC", "sell", 0.1)
 
-        final_balance = paper_client.balance["USD"]
+        paper_client.balance["USD"]
 
         # Should have lost money to fees even with 0 price change
         # Note: Due to slippage variance, we check the general direction

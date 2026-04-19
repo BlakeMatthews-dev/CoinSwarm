@@ -15,17 +15,11 @@ Tests that need a real DB are marked ``@pytest.mark.requires_db``.
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
-
-from Fast_Swarm.Trading.Services.agent_paper_trading_service import (
-    AgentPaperTradingService,
-)
 
 # Re-use helpers from the local conftest
 from .conftest import make_eval_result
@@ -48,7 +42,7 @@ def _setup_active_agent(service, agent, balance=BALANCE):
         "balance": balance,
         "symbols": [SYMBOL],
         "positions": {},
-        "started_at": datetime.now(timezone.utc),
+        "started_at": datetime.now(UTC),
         "trades_count": 0,
         "total_pnl": 0.0,
     }
@@ -67,7 +61,7 @@ def _setup_open_position(service, agent, side="long", entry_price=PRICE, size=No
         "entry_price": entry_price,
         "size": pos_size,
         "size_usd": BALANCE * KELLY,
-        "entry_time": datetime.now(timezone.utc),
+        "entry_time": datetime.now(UTC),
     }
     return trade_id
 
@@ -114,7 +108,7 @@ class TestEvaluatePatterns:
             "Fast_Swarm.Trading.Services.agent_paper_trading_service.evaluate_conditions",
             return_value=mock_result,
             create=True,
-        ) as mock_eval:
+        ):
             # Patch the import inside _evaluate_patterns
             with patch.dict(
                 "sys.modules",
@@ -154,7 +148,14 @@ class TestEvaluatePatterns:
 
     @pytest.mark.asyncio
     async def test_close_wins_over_entry(self, paper_trading_service, make_agent):
-        """Exit condition match (close_votes > 0.5) takes priority over entry signals."""
+        """Exit condition match (close_votes > 0.5) takes priority over entry signals.
+
+        2026-04-08: production now passes ``match_threshold=_PAPER_MATCH_THRESHOLD``
+        as a kwarg to evaluate_conditions. The previous side_effect signature
+        ``(conditions, data)`` rejected the extra kwarg with a TypeError that
+        the production try/except swallowed silently, leaving all votes at 0.
+        Side_effect now accepts **kwargs.
+        """
         agent = make_agent(
             assigned_patterns={
                 "p1": {
@@ -172,7 +173,7 @@ class TestEvaluatePatterns:
 
         call_count = 0
 
-        def side_effect(conditions, data):
+        def side_effect(conditions, data, **kwargs):
             nonlocal call_count
             call_count += 1
             # First call is entry, second is exit
@@ -369,7 +370,16 @@ class TestOpenPosition:
     @pytest.mark.asyncio
     @pytest.mark.requires_db
     async def test_trade_recorded_to_db(self, paper_trading_service, mock_session, sample_agent_record):
-        """A LiveTradeUnified record is added to the session with source='paper'."""
+        """A LiveTradeUnified record is added to the session with source='paper'.
+
+        2026-04-08: production now calls session.add TWICE during _open_position
+        — once for the LiveTradeUnified trade row and once for the
+        PaperTradingSession state row (so the persisted session reflects the
+        new position immediately). The previous assertion on
+        ``assert_called_once`` predates that second add.
+        """
+        from Fast_Swarm.Infrastructure.Models.exchange_models import LiveTradeUnified
+
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
@@ -377,13 +387,18 @@ class TestOpenPosition:
             mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
         )
 
-        # session.add should have been called with the trade object
-        mock_session.add.assert_called_once()
-        trade_obj = mock_session.add.call_args[0][0]
+        # Find the LiveTradeUnified add call (production also adds a
+        # PaperTradingSession row alongside it).
+        added = [c.args[0] for c in mock_session.add.call_args_list]
+        trade_objs = [obj for obj in added if isinstance(obj, LiveTradeUnified)]
+        assert len(trade_objs) == 1, f"expected exactly one LiveTradeUnified add, got {len(trade_objs)}"
+        trade_obj = trade_objs[0]
         assert trade_obj.source == "paper"
         assert trade_obj.symbol == SYMBOL
         assert trade_obj.status == "open"
-        mock_session.commit.assert_awaited_once()
+        # Production also commits the PaperTradingSession update, so the
+        # commit count is >=1 not exactly 1.
+        assert mock_session.commit.await_count >= 1
 
     @pytest.mark.asyncio
     async def test_position_tracked_in_memory(self, paper_trading_service, mock_session, sample_agent_record):
@@ -450,7 +465,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        first = await paper_trading_service._open_position(
+        await paper_trading_service._open_position(
             mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
         )
         second = await paper_trading_service._open_position(
@@ -485,7 +500,12 @@ class TestClosePosition:
 
     @pytest.mark.asyncio
     async def test_long_pnl_calculation(self, paper_trading_service, mock_session, sample_agent_record):
-        """Long P&L = (exit - entry) / entry * 100."""
+        """Long P&L = (exit - entry) / entry * 100, minus round-trip costs.
+
+        2026-04-08: production subtracts realistic trading costs from the
+        gross PnL — 0.075% taker fee + 0.02% slippage per side, doubled for
+        round-trip = 0.19% total. The test was asserting gross PnL.
+        """
         agent = sample_agent_record
         entry = 50_000.0
         exit_price = 51_000.0
@@ -502,12 +522,18 @@ class TestClosePosition:
             mock_session, agent, SYMBOL, exit_price, {}, "bull"
         )
 
-        expected_pct = (exit_price - entry) / entry * 100
+        ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
+        gross_decimal = (exit_price - entry) / entry
+        expected_pct = (gross_decimal - ROUND_TRIP_COST_PCT) * 100
         assert result["pnl_pct"] == pytest.approx(expected_pct)
 
     @pytest.mark.asyncio
     async def test_short_pnl_calculation(self, paper_trading_service, mock_session, sample_agent_record):
-        """Short P&L = (entry - exit) / entry * 100."""
+        """Short P&L = (entry - exit) / entry * 100, minus round-trip costs.
+
+        2026-04-08: same cost adjustment as test_long_pnl_calculation —
+        production subtracts 0.19% round-trip on every close.
+        """
         agent = sample_agent_record
         entry = 50_000.0
         exit_price = 49_000.0
@@ -523,7 +549,9 @@ class TestClosePosition:
             mock_session, agent, SYMBOL, exit_price, {}, "bear"
         )
 
-        expected_pct = (entry - exit_price) / entry * 100
+        ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
+        gross_decimal = (entry - exit_price) / entry
+        expected_pct = (gross_decimal - ROUND_TRIP_COST_PCT) * 100
         assert result["pnl_pct"] == pytest.approx(expected_pct)
 
     @pytest.mark.asyncio
@@ -657,32 +685,41 @@ class TestEvaluateAndTrade:
     async def test_defensive_trigger_force_closes(
         self, paper_trading_service, mock_session, sample_agent_record
     ):
-        """defensive_trigger=1 with an open position forces a close."""
+        """defensive_trigger=1 with an open position forces a close.
+
+        2026-04-08: production now does THREE exec calls in evaluate_and_trade:
+        1. Agent lookup
+        2. PaperTradingSession lookup (for circuit-breaker initial_balance)
+        3. Trade lookup in _close_position
+        The test was only setting up two. Added a real PaperTradingSession
+        mock with a numeric initial_balance so _check_circuit_breaker can do
+        a float comparison.
+        """
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
         _setup_open_position(paper_trading_service, agent, side="long", entry_price=PRICE)
 
         _mock_session_with_agent(mock_session, agent)
 
-        # Need a second exec call for the _close_position trade lookup
         trade_record = MagicMock()
+        session_record = MagicMock(initial_balance=10000.0)
 
         call_count = 0
-        original_exec = mock_session.exec
 
         async def exec_side_effect(*args, **kwargs):
             nonlocal call_count
             call_count += 1
+            proxy = MagicMock()
             if call_count == 1:
-                # First call: Agent lookup in evaluate_and_trade
-                proxy = MagicMock()
+                # Agent lookup
                 proxy.first.return_value = agent
-                return proxy
+            elif call_count == 2:
+                # PaperTradingSession lookup for circuit-breaker
+                proxy.first.return_value = session_record
             else:
-                # Second call: Trade lookup in _close_position
-                proxy = MagicMock()
+                # Trade lookup in _close_position
                 proxy.first.return_value = trade_record
-                return proxy
+            return proxy
 
         mock_session.exec = AsyncMock(side_effect=exec_side_effect)
 
@@ -757,8 +794,13 @@ class TestEvaluateAndTrade:
         _setup_active_agent(paper_trading_service, agent)
         _setup_open_position(paper_trading_service, agent, side="long", entry_price=PRICE)
 
-        # exec called twice: once for agent lookup, once for trade lookup in _close_position
+        # 2026-04-08: exec called THREE times in current production:
+        # 1. Agent lookup, 2. PaperTradingSession lookup (circuit-breaker
+        # initial_balance), 3. Trade lookup in _close_position. Test was
+        # only mocking the first two positions and the second got a generic
+        # MagicMock whose .initial_balance was unsubscriptable.
         trade_record = MagicMock()
+        session_record = MagicMock(initial_balance=10000.0)
         call_count = 0
 
         async def exec_side_effect(*args, **kwargs):
@@ -767,6 +809,8 @@ class TestEvaluateAndTrade:
             proxy = MagicMock()
             if call_count == 1:
                 proxy.first.return_value = agent
+            elif call_count == 2:
+                proxy.first.return_value = session_record
             else:
                 proxy.first.return_value = trade_record
             return proxy
@@ -827,11 +871,16 @@ class TestLifecycle:
 
     @pytest.mark.asyncio
     async def test_stop_paper_trading(self, paper_trading_service, mock_session, sample_agent_record):
-        """stop_paper_trading removes the agent from active_positions."""
+        """stop_paper_trading removes the agent from active_positions.
+
+        2026-04-08: production stop_paper_trading was changed to require a
+        session arg (it persists the cleanup to paper_trading_sessions). The
+        test was lagging the rename.
+        """
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        result = await paper_trading_service.stop_paper_trading(agent.agent_id)
+        result = await paper_trading_service.stop_paper_trading(mock_session, agent.agent_id)
 
         assert result["status"] == "stopped"
         assert agent.agent_id not in paper_trading_service.active_positions
@@ -868,9 +917,12 @@ class TestLifecycle:
         assert paper_trading_service.is_paused(agent.agent_id) is False
 
     @pytest.mark.asyncio
-    async def test_stop_nonexistent_agent(self, paper_trading_service):
-        """Stopping an agent that isn't trading returns an error."""
-        result = await paper_trading_service.stop_paper_trading("nonexistent-id")
+    async def test_stop_nonexistent_agent(self, paper_trading_service, mock_session):
+        """Stopping an agent that isn't trading returns an error.
+
+        2026-04-08: stop_paper_trading now takes (session, agent_id).
+        """
+        result = await paper_trading_service.stop_paper_trading(mock_session, "nonexistent-id")
         assert "error" in result
 
     @pytest.mark.asyncio

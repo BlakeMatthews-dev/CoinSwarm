@@ -8,15 +8,12 @@ Uses the db_session fixture for database tests.
 """
 
 import uuid
-from datetime import datetime
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 from Fast_Swarm.Patterns.Services.discovery_service import PatternDiscoveryService
-
 
 # =============================================================================
 # Helpers
@@ -96,7 +93,7 @@ class TestTierPromotions:
         db_session.add(pattern)
         await db_session.flush()
 
-        promotions = await service._check_tier_promotions(db_session)
+        await service._check_tier_promotions(db_session)
 
         await db_session.refresh(pattern)
         assert pattern.tier == 3
@@ -109,7 +106,7 @@ class TestTierPromotions:
         db_session.add(pattern)
         await db_session.flush()
 
-        promotions = await service._check_tier_promotions(db_session)
+        await service._check_tier_promotions(db_session)
 
         await db_session.refresh(pattern)
         assert pattern.tier == 1
@@ -121,7 +118,7 @@ class TestTierPromotions:
         db_session.add(pattern)
         await db_session.flush()
 
-        promotions = await service._check_tier_promotions(db_session)
+        await service._check_tier_promotions(db_session)
 
         await db_session.refresh(pattern)
         # Inactive pattern should not be promoted (query filters is_active=True)

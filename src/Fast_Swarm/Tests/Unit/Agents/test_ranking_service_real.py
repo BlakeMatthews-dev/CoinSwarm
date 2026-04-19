@@ -9,13 +9,10 @@ import uuid
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Agents.Services.ranking_service import AgentRankingService
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -83,7 +80,7 @@ class TestRankAgents:
 
     async def test_rank_agents_descending_by_fitness(self, db_session: AsyncSession):
         """Agents should be ranked in descending fitness order."""
-        agents = await _insert_agents(db_session, [
+        await _insert_agents(db_session, [
             {"fitness": 10.0},
             {"fitness": 90.0},
             {"fitness": 50.0},
@@ -155,7 +152,7 @@ class TestRankAgents:
         ranked = await svc.rank_agents(session=db_session)
 
         assert len(ranked) == 2
-        agent_ids = [r["agent_id"] for r in ranked]
+        [r["agent_id"] for r in ranked]
         # The retired (95.0) and culled (5.0) should be absent
 
 

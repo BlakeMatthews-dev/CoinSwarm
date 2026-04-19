@@ -13,13 +13,9 @@ Key differences:
 
 import math
 
-import numpy as np
-import pandas as pd
-import pytest
 import quantstats as qs
 
 from Fast_Swarm.local_agents.shared.fitness import calculate_calmar_ratio
-
 
 # =============================================================================
 # Helper: Inline Calmar from pattern_backtest.py
@@ -128,7 +124,7 @@ class TestCalmarVsQuantStats:
         from Fast_Swarm.local_agents.shared.metrics import calculate_max_drawdown_from_returns
         max_dd = calculate_max_drawdown_from_returns(crash_scenario_returns) * 100
 
-        our_calmar = calculate_calmar_ratio(annualized_pct, max_dd)
+        calculate_calmar_ratio(annualized_pct, max_dd)
 
         # Crash should produce low Calmar
         if not math.isnan(qs_calmar):

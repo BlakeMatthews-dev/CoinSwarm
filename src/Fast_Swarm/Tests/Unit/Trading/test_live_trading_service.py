@@ -5,17 +5,12 @@ Covers initialization, pattern evaluation, order placement, fill polling,
 emergency exits, and error handling. All exchange API calls are mocked.
 """
 
-import asyncio
-import uuid
-from datetime import datetime, timezone
-from decimal import Decimal
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
-
 
 # =============================================================================
 # Fixtures
@@ -202,14 +197,14 @@ class TestEvaluate:
             "symbols": ["BTC-USDT"],
             "positions": {},
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
             "paused": True,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 0,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
         result = await initialized_service.evaluate_and_execute(
             mock_session, "agent-001", "BTC-USDT", 50000.0, sample_candle_data
@@ -227,14 +222,14 @@ class TestEvaluate:
             "symbols": ["BTC-USDT"],
             "positions": {},
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 10,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 10,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
         result = await initialized_service.evaluate_and_execute(
             mock_session, "agent-001", "BTC-USDT", 50000.0, sample_candle_data
@@ -252,14 +247,14 @@ class TestEvaluate:
             "symbols": ["BTC-USDT"],
             "positions": {},
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 0,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
         with patch.object(initialized_service, "_evaluate_patterns", return_value="hold"):
             result = await initialized_service.evaluate_and_execute(
@@ -283,18 +278,18 @@ class TestEvaluate:
                     "size": 0.01,
                     "entry_price": 49000.0,
                     "size_usd": 490.0,
-                    "entry_time": datetime.now(timezone.utc),
+                    "entry_time": datetime.now(UTC),
                 }
             },
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 1,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 1,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
         candle = {"defensive_trigger": 1}
         result = await initialized_service.evaluate_and_execute(
@@ -314,14 +309,14 @@ class TestEvaluate:
             "symbols": ["BTC-USDT"],
             "positions": {},
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 0,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
         candle = {"defensive_trigger": 1}
         result = await initialized_service.evaluate_and_execute(
@@ -362,14 +357,14 @@ class TestOrderPlacement:
             "symbols": ["BTC-USDT"],
             "positions": {},
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 0,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
 
     @pytest.mark.asyncio
@@ -542,17 +537,17 @@ class TestFillPolling:
                     "size": 0.01,
                     "size_usd": 500.0,
                     "regime": "bull",
-                    "placed_at": datetime.now(timezone.utc),
+                    "placed_at": datetime.now(UTC),
                 }
             },
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 0,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
 
     @pytest.mark.asyncio
@@ -611,14 +606,14 @@ class TestFillPolling:
         # Make the order appear old
         agent_info = initialized_service.active_agents["agent-001"]
         agent_info["open_orders"]["ord-123"]["placed_at"] = (
-            datetime.now(timezone.utc) - timedelta(seconds=400)
+            datetime.now(UTC) - timedelta(seconds=400)
         )
         mock_client.get_order_status.return_value = {
             "order_id": "ord-123",
             "status": "pending",
         }
 
-        events = await initialized_service.check_order_fills(mock_session)
+        await initialized_service.check_order_fills(mock_session)
         # Should attempt to cancel the stale order
         mock_client.cancel_order.assert_awaited()
 
@@ -652,18 +647,18 @@ class TestEmergencyExit:
                     "size": 0.01,
                     "entry_price": 49000.0,
                     "size_usd": 490.0,
-                    "entry_time": datetime.now(timezone.utc),
+                    "entry_time": datetime.now(UTC),
                 }
             },
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 1,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 1,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
 
     @pytest.mark.asyncio
@@ -717,14 +712,14 @@ class TestEmergencyExit:
             "symbols": ["BTC-USDT"],
             "positions": {},
             "open_orders": {},
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": 0.25,
             "max_daily_trades": 10,
             "daily_trades": 0,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
         result = await initialized_service._emergency_close(
             mock_session, "agent-001", "BTC-USDT", 50000.0, "defensive"

@@ -6,17 +6,15 @@ JSON parsing must be safe and validated.
 """
 
 import json
-import math
 import uuid
 from datetime import datetime
 
 import pytest
 from pydantic import ValidationError
 
-from Fast_Swarm.Agents.Models.agent_models import Agent, EvolutionRunRequest, SpawnAgentsResponse
-from Fast_Swarm.Agents.Models.memory_models import AgentMemory, MemoryCreateRequest, MemoryType
+from Fast_Swarm.Agents.Models.agent_models import EvolutionRunRequest, SpawnAgentsResponse
 from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS
-from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, PatternFactory
 
 # ============================================================================
 # JSON SAFETY CONTRACT
@@ -37,7 +35,7 @@ class TestMalformedJSONHandling:
         ]
         for invalid in invalid_jsons:
             try:
-                result = json.loads(invalid)
+                json.loads(invalid)
                 # "null" and "" (empty) may parse; that's OK
             except (json.JSONDecodeError, TypeError):
                 pass  # Expected - graceful failure
@@ -93,7 +91,7 @@ class TestJSONRecursionDepth:
         depth = 990  # Near Python's 1000 default recursion limit
         deeply_nested = '{"a":' * depth + '1' + '}' * depth
         try:
-            result = json.loads(deeply_nested)
+            json.loads(deeply_nested)
             # If it parses, that's fine
         except RecursionError:
             pass  # Expected for very deep nesting
@@ -146,9 +144,8 @@ class TestJSONTypeValidation:
     def test_expected_string_not_number(self):
         """CONTRACT: String expected, number rejected."""
         # When traits dict expects floats, a string should fail validation
-        bad_traits = {"risk_tolerance": "not_a_number"}
         from Fast_Swarm.Agents.Services.trait_service import validate_trait_value
-        is_valid, error = validate_trait_value("not_a_number")
+        is_valid, _error = validate_trait_value("not_a_number")
         assert not is_valid, "String should not validate as trait value"
 
     def test_expected_number_not_string(self):

@@ -9,15 +9,12 @@ import uuid
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Agents.Services.spawn_service import (
     AgentSpawnService,
-    SpawnConfig,
-    generate_agent_id,
     generate_agent_name,
     generate_trading_philosophy,
     spawn_agent,
@@ -29,7 +26,6 @@ from Fast_Swarm.Agents.Services.spawn_service import (
 )
 from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -37,13 +33,27 @@ from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS
 
 def _default_traits() -> dict[str, float]:
     return {
-        "risk_tolerance": 0.5, "hold_duration_bias": 0.5, "volatility_seeking": 0.5,
-        "profit_target_greed": 0.5, "win_rate_preference": 0.5, "drawdown_sensitivity": 0.5,
-        "momentum_vs_reversion": 0.5, "stop_loss_tightness": 0.5, "entry_aggression": 0.5,
-        "exit_aggression": 0.5, "lookback_preference": 0.5, "sentiment_weight": 0.5,
-        "news_reactivity": 0.5, "sentiment_contrarian": 0.5, "funding_rate_sensitivity": 0.5,
-        "correlation_awareness": 0.5, "patience": 0.5, "adaptability": 0.5,
-        "trend_following": 0.5, "mean_reversion": 0.5, "breakout_preference": 0.5,
+        "risk_tolerance": 0.5,
+        "hold_duration_bias": 0.5,
+        "volatility_seeking": 0.5,
+        "profit_target_greed": 0.5,
+        "win_rate_preference": 0.5,
+        "drawdown_sensitivity": 0.5,
+        "momentum_vs_reversion": 0.5,
+        "stop_loss_tightness": 0.5,
+        "entry_aggression": 0.5,
+        "exit_aggression": 0.5,
+        "lookback_preference": 0.5,
+        "sentiment_weight": 0.5,
+        "news_reactivity": 0.5,
+        "sentiment_contrarian": 0.5,
+        "funding_rate_sensitivity": 0.5,
+        "correlation_awareness": 0.5,
+        "patience": 0.5,
+        "adaptability": 0.5,
+        "trend_following": 0.5,
+        "mean_reversion": 0.5,
+        "breakout_preference": 0.5,
         "volume_sensitivity": 0.5,
     }
 
@@ -148,10 +158,10 @@ class TestSpawnPureFunctions:
         ok, msg = validate_spawn_count(0)
         assert ok is False
 
-        ok, msg = validate_spawn_count(-1)
+        ok, _msg = validate_spawn_count(-1)
         assert ok is False
 
-        ok, msg = validate_spawn_count(1001)
+        ok, _msg = validate_spawn_count(1001)
         assert ok is False
 
     def test_validate_spawned_agent_checks_traits(self):
@@ -210,9 +220,7 @@ class TestSpawnServiceDB:
 
     async def test_spawn_and_persist_with_patterns(self, db_session: AsyncSession):
         """Spawned agents should have patterns stored in assigned_patterns."""
-        ids = await spawn_and_persist(
-            db_session, count=2, generation=1, available_patterns=SAMPLE_PATTERNS
-        )
+        ids = await spawn_and_persist(db_session, count=2, generation=1, available_patterns=SAMPLE_PATTERNS)
 
         for aid in ids:
             result = await db_session.execute(select(Agent).where(Agent.agent_id == aid))

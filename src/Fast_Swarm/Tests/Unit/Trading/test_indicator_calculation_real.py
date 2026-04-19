@@ -14,12 +14,11 @@ import pytest
 from Fast_Swarm.Infrastructure.Services.indicator_calculation_service import (
     DERIVATIVE_COEFFICIENTS,
     _calculate_fallback_indicators,
-    calculate_indicators_fast,
-    compute_motion_derivatives,
     _compute_derivatives_for_series,
     _compute_zscore_rolling,
+    calculate_indicators_fast,
+    compute_motion_derivatives,
 )
-
 
 # =============================================================================
 # Helpers
@@ -30,8 +29,8 @@ def make_ohlcv(closes: list[float], spread: float = 0.5, base_volume: float = 10
     """Build a minimal OHLCV DataFrame from a list of close prices."""
     n = len(closes)
     opens = [closes[max(0, i - 1)] for i in range(n)]
-    highs = [max(o, c) + spread for o, c in zip(opens, closes)]
-    lows = [min(o, c) - spread for o, c in zip(opens, closes)]
+    highs = [max(o, c) + spread for o, c in zip(opens, closes, strict=False)]
+    lows = [min(o, c) - spread for o, c in zip(opens, closes, strict=False)]
     volumes = [base_volume + i * 10 for i in range(n)]
     timestamps = [1_700_000_000_000 + i * 3_600_000 for i in range(n)]
     return pd.DataFrame({
@@ -255,7 +254,7 @@ class TestMotionDerivatives:
         values = np.arange(20, dtype=np.float64)
         derivs = _compute_derivatives_for_series(values)
         assert set(derivs.keys()) == set(DERIVATIVE_COEFFICIENTS.keys())
-        for name, arr in derivs.items():
+        for _name, arr in derivs.items():
             assert len(arr) == len(values)
 
     def test_constant_series_zero_derivatives(self):

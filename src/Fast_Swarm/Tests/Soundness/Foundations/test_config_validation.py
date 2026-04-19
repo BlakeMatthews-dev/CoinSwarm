@@ -7,14 +7,9 @@ Configuration must be validated before use.
 
 import os
 
-import pytest
-import yaml
-
-from Fast_Swarm.Agents.Models.memory_models import MemoryType, WEIGHT_BOUNDS
+from Fast_Swarm.Agents.Models.memory_models import WEIGHT_BOUNDS, MemoryType
 from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS
-from Fast_Swarm.Config.config_service import ConfigService, YAML_PATH
-from Fast_Swarm.Config.feature_flags import FLAGS, FeatureFlags, ServiceVersion
-from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
+from Fast_Swarm.Config.config_service import YAML_PATH, ConfigService
 
 # ============================================================================
 # CONFIG VALIDATION CONTRACT
@@ -233,10 +228,10 @@ class TestSecurityConfig:
         import logging
         # Verify that logger format doesn't include password-like fields
         # The config service logs keys but not values of secrets
-        logger = logging.getLogger("Config.config_service")
+        logging.getLogger("Config.config_service")
         # Ensure we can create a logger without exposing secrets
         password = os.environ.get("POSTGRES_PASSWORD", "test")
-        log_msg = f"Config updated: evolution.population_size = 500"
+        log_msg = "Config updated: evolution.population_size = 500"
         assert password not in log_msg, "Secrets must not appear in log messages"
 
     def test_no_secrets_in_urls(self):
@@ -307,9 +302,7 @@ class TestConfigValidationOnStartup:
         """CONTRACT: Invalid config prevents server start."""
         config_service = ConfigService()
         # A missing YAML file should return empty dict (graceful)
-        import tempfile
         from pathlib import Path
-        original_path = config_service.load_yaml
         # Simulate loading from non-existent path
         old_yaml_path = YAML_PATH
         try:

@@ -8,21 +8,15 @@ All tests use AsyncMock for DB sessions (no real database required).
 """
 
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from Fast_Swarm.Agents.Services.spawn_service import (
     MAX_SPAWN_COUNT,
-    AgentSpawnService,
     SpawnConfig,
-    SpawnedAgent,
     calculate_pattern_affinity,
     generate_agent_id,
-    generate_agent_name,
-    generate_trading_philosophy,
     initialize_pattern_weights,
-    select_patterns_for_agent,
     spawn_agent,
     spawn_agents,
     spawn_child,
@@ -31,7 +25,6 @@ from Fast_Swarm.Agents.Services.spawn_service import (
     validate_spawned_agent,
 )
 from Fast_Swarm.Tests.Fixtures.factories import ALL_22_TRAITS
-
 
 # =============================================================================
 # Helpers
@@ -42,7 +35,7 @@ def _make_parent(agent_id=None, generation=1, traits=None, patterns=None):
     return {
         "agent_id": agent_id or f"parent-{uuid.uuid4().hex[:8]}",
         "generation": generation,
-        "traits": traits or {t: 0.5 for t in ALL_22_TRAITS},
+        "traits": traits or dict.fromkeys(ALL_22_TRAITS, 0.5),
         "assigned_patterns": patterns or [],
     }
 
@@ -105,7 +98,7 @@ class TestBatchSpawn:
     def test_spawn_deterministic_with_seed(self):
         a1 = spawn_agents(5, seed=999)
         a2 = spawn_agents(5, seed=999)
-        for x, y in zip(a1, a2):
+        for x, y in zip(a1, a2, strict=False):
             assert x.traits == y.traits
             assert x.generation == y.generation
 
@@ -132,8 +125,8 @@ class TestChildSpawn:
         assert child.parent_b_id == "parent-b"
 
     def test_child_traits_differ_from_parents(self):
-        traits_a = {t: 0.2 for t in ALL_22_TRAITS}
-        traits_b = {t: 0.8 for t in ALL_22_TRAITS}
+        traits_a = dict.fromkeys(ALL_22_TRAITS, 0.2)
+        traits_b = dict.fromkeys(ALL_22_TRAITS, 0.8)
         pa = _make_parent(traits=traits_a)
         pb = _make_parent(traits=traits_b)
         child = spawn_child(pa, pb, mutation_rate=0.3, seed=10)
@@ -179,7 +172,7 @@ class TestCloneSpawn:
         assert clone.parent_b_id is None
 
     def test_clone_traits_mutated(self):
-        traits = {t: 0.5 for t in ALL_22_TRAITS}
+        traits = dict.fromkeys(ALL_22_TRAITS, 0.5)
         parent = _make_parent(traits=traits)
         clone = spawn_clone(parent, mutation_rate=0.5, seed=42)
         # With high mutation rate, at least some traits should differ
@@ -228,7 +221,7 @@ class TestSpawnCap:
         assert "positive" in msg
 
     def test_validate_spawn_count_negative(self):
-        is_valid, msg = validate_spawn_count(-5)
+        is_valid, _msg = validate_spawn_count(-5)
         assert not is_valid
 
 
@@ -281,7 +274,7 @@ class TestPatternAssignment:
         assert len(agent.assigned_patterns) >= 1
 
     def test_pattern_affinity_momentum(self):
-        traits = {t: 0.5 for t in ALL_22_TRAITS}
+        traits = dict.fromkeys(ALL_22_TRAITS, 0.5)
         traits["momentum_vs_reversion"] = 0.9  # high momentum preference
         pattern = {"type": "momentum", "volatility": 0.5, "win_rate": 0.5}
         score = calculate_pattern_affinity(traits, pattern)

@@ -149,21 +149,21 @@ class TestEntryConditions:
         """CONTRACT: 'between' operator doesn't match when out of range."""
         conditions = [{"indicator": "rsi_14", "operator": "between", "min": 30, "max": 70}]
         indicators = {"rsi_14": 80}
-        matched, confidence = evaluate_conditions(conditions, indicators)
+        matched, _confidence = evaluate_conditions(conditions, indicators)
         assert matched is False
 
     def test_evaluate_greater_than_operator(self):
         """CONTRACT: '>' operator matches when value exceeds min."""
         conditions = [{"indicator": "rsi_14", "operator": ">", "min": 50}]
         indicators = {"rsi_14": 60}
-        matched, confidence = evaluate_conditions(conditions, indicators)
+        matched, _confidence = evaluate_conditions(conditions, indicators)
         assert matched is True
 
     def test_evaluate_less_than_operator(self):
         """CONTRACT: '<' operator matches when value below max."""
         conditions = [{"indicator": "rsi_14", "operator": "<", "max": 50}]
         indicators = {"rsi_14": 40}
-        matched, confidence = evaluate_conditions(conditions, indicators)
+        matched, _confidence = evaluate_conditions(conditions, indicators)
         assert matched is True
 
     def test_evaluate_all_conditions_must_match(self):

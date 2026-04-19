@@ -21,16 +21,13 @@ auto-deserialize, breaking json.loads().
 import json
 import os
 import tempfile
-import pytest
-import pytest_asyncio
 from pathlib import Path
-from unittest.mock import patch
 
+import pytest
 from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from Fast_Swarm.Config.config_service import ConfigService, get_config_service
-
 
 # ============================================================================
 # HELPERS
@@ -53,14 +50,16 @@ async def _create_system_config_table(session: AsyncSession) -> None:
     Drops and recreates to ensure correct column types across test runs.
     """
     await session.execute(text("DROP TABLE IF EXISTS system_config"))
-    await session.execute(text("""
+    await session.execute(
+        text("""
         CREATE TABLE system_config (
             key VARCHAR(100) PRIMARY KEY,
             value TEXT NOT NULL,
             source VARCHAR(20) DEFAULT 'yaml',
             updated_at TIMESTAMPTZ DEFAULT NOW()
         )
-    """))
+    """)
+    )
     await session.commit()
 
 
@@ -81,6 +80,7 @@ async def _insert_config_row(session: AsyncSession, key: str, value, source: str
 def _patch_yaml_path(yaml_path: Path):
     """Context manager to temporarily patch the module-level YAML_PATH."""
     import Fast_Swarm.Config.config_service as cs_module
+
     original_path = cs_module.YAML_PATH
     cs_module.YAML_PATH = yaml_path
 
@@ -135,7 +135,7 @@ backtest:
             assert flat["evolution"] == {"population_size": 500, "mutation_rate": 0.15}
             assert flat["backtest"] == {"min_trades_for_regime": 5}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
     def test_load_yaml_missing_file(self):
         """Loading a missing YAML file should return empty dict."""
@@ -169,7 +169,7 @@ backtest:
                 assert reloaded["evolution"] == {"population_size": 600, "elite_percent": 0.25}
                 assert reloaded["backtest"] == {"windows_per_asset_per_tf": 30}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
     def test_load_yaml_with_lists(self):
         """YAML lists should be preserved as leaf values."""
@@ -193,7 +193,7 @@ evolution:
             # {"evolution": {"assets": [...]}} is a leaf dict (list is not a dict)
             assert flat["evolution"] == {"assets": ["BTC", "ETH", "SOL"]}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
     def test_load_yaml_with_nested_leaf_dicts(self):
         """Leaf dicts (timeframe_config entries) should be preserved as values."""
@@ -220,7 +220,7 @@ backtest:
             assert flat["backtest.timeframe_config.1m"] == {"candles": 1440}
             assert flat["backtest.timeframe_config.1h"] == {"candles": 720}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
     def test_load_yaml_deeply_nested(self):
         """Deeply nested structure should flatten only non-leaf levels."""
@@ -244,7 +244,7 @@ level1:
             # level3 is {"key": "value"} — leaf dict.
             assert flat["level1.level2.level3"] == {"key": "value"}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
 
 # ============================================================================
@@ -348,7 +348,7 @@ outer:
             assert rows[1][0] == "outer.section_b"
             assert json.loads(rows[1][1]) == {"key_b": "hello"}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
     @pytest.mark.asyncio
     async def test_load_yaml_to_db_simple_section(self, db_session: AsyncSession):
@@ -378,7 +378,7 @@ test_section:
             assert row[0] == "test_section"
             assert json.loads(row[1]) == {"key_a": 100, "key_b": "hello"}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
     @pytest.mark.asyncio
     async def test_load_yaml_to_db_upserts(self, db_session: AsyncSession):
@@ -409,7 +409,7 @@ test_section:
             assert json.loads(row[0]) == {"key_a": 100}  # YAML value wins
             assert row[1] == "yaml"
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
     @pytest.mark.asyncio
     async def test_load_yaml_refreshes_cache(self, db_session: AsyncSession):
@@ -434,7 +434,7 @@ cache_test:
             # Leaf dict: {"cache_test": {"value": 42}}
             assert svc._cache["cache_test"] == {"value": 42}
         finally:
-            os.unlink(yaml_path)
+            yaml_path.unlink()
 
 
 @pytest.mark.requires_db
@@ -493,9 +493,7 @@ class TestGetSet:
         assert result is True
 
         # Verify in DB
-        row = await db_session.execute(
-            text("SELECT value, source FROM system_config WHERE key = 'new.key'")
-        )
+        row = await db_session.execute(text("SELECT value, source FROM system_config WHERE key = 'new.key'"))
         db_row = row.fetchone()
         assert json.loads(db_row[0]) == 123
         assert db_row[1] == "api"
@@ -617,14 +615,12 @@ class TestSyncDbToYaml:
             assert api_changes == 1
 
             # After sync, api sources should be marked as yaml
-            result = await db_session.execute(
-                text("SELECT source FROM system_config WHERE key = 'sync.api_key'")
-            )
+            result = await db_session.execute(text("SELECT source FROM system_config WHERE key = 'sync.api_key'"))
             row = result.fetchone()
             assert row[0] == "yaml"
         finally:
             if yaml_path.exists():
-                os.unlink(yaml_path)
+                yaml_path.unlink()
 
     @pytest.mark.asyncio
     async def test_sync_no_api_changes_skips_write(self, db_session: AsyncSession):
@@ -645,7 +641,7 @@ class TestSyncDbToYaml:
             assert not yaml_path.exists()
         finally:
             if yaml_path.exists():
-                os.unlink(yaml_path)
+                yaml_path.unlink()
 
     @pytest.mark.asyncio
     async def test_sync_refreshes_cache(self, db_session: AsyncSession):
@@ -666,7 +662,7 @@ class TestSyncDbToYaml:
             assert svc._cache["cache.refresh"] == 77
         finally:
             if yaml_path.exists():
-                os.unlink(yaml_path)
+                yaml_path.unlink()
 
 
 # ============================================================================
@@ -709,7 +705,7 @@ class TestSyncLoopLifecycle:
     @pytest.mark.asyncio
     async def test_start_and_stop_sync_loop(self):
         """Starting and stopping the sync loop should manage the task."""
-        from unittest.mock import AsyncMock, MagicMock
+        from unittest.mock import MagicMock
 
         svc = _make_config_service()
         mock_session_maker = MagicMock()

@@ -6,8 +6,7 @@ Tests sell validation, P&L tracking, limit orders, partial closes, and event cal
 """
 
 import asyncio
-from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from datetime import UTC, datetime
 
 import pytest
 
@@ -16,7 +15,6 @@ from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
     DEFAULT_ORDER_EXPIRY_HOURS,
     PaperTradingClient,
 )
-
 
 # ============================================================================
 # FIXTURES
@@ -345,7 +343,7 @@ class TestSlippageVariance:
     def test_slippage_always_positive_for_buys(self, paper_client):
         """CONTRACT: Buy slippage results in higher prices (adverse)."""
         for _ in range(50):
-            result = paper_client._apply_slippage(50000.0, "buy", 0.1)
+            paper_client._apply_slippage(50000.0, "buy", 0.1)
             # Buy slippage should generally make price higher
             # (with variance, might occasionally be lower, but on average higher)
         # This is more of a sanity check - detailed variance checked elsewhere

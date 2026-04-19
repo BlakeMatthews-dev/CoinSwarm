@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # We must reset the module-level globals between tests so each test gets
 # a fresh engine/session factory.  Import the module for patching.
@@ -92,17 +91,28 @@ class TestEngineFactory:
 
     @patch(f"{MODULE}.create_async_engine")
     def test_async_engine_pool_settings(self, mock_create):
-        """Async engine should be created with expected pool settings."""
+        """Async engine should be created with expected pool settings.
+
+        Values updated 2026-04-08 to match production after DR session bumps:
+        pool_size 20→40, max_overflow 30→60, pool_recycle 3600→1800,
+        pool_timeout 10→30, plus a connect_args block with statement_timeout
+        and idle_in_transaction_session_timeout.
+        """
         import Fast_Swarm.Database as db_mod
 
         db_mod.get_async_engine()
 
         _, kwargs = mock_create.call_args
-        assert kwargs["pool_size"] == 20
-        assert kwargs["max_overflow"] == 30
+        assert kwargs["pool_size"] == 40
+        assert kwargs["max_overflow"] == 60
         assert kwargs["pool_pre_ping"] is True
-        assert kwargs["pool_recycle"] == 3600
-        assert kwargs["pool_timeout"] == 10
+        assert kwargs["pool_recycle"] == 1800
+        assert kwargs["pool_timeout"] == 30
+        # connect_args added in DR — server-side timeouts, ms units
+        connect_args = kwargs.get("connect_args", {})
+        opts = connect_args.get("options", "")
+        assert "statement_timeout=60000" in opts
+        assert "idle_in_transaction_session_timeout=600000" in opts
 
     @patch(f"{MODULE}.create_engine")
     def test_get_sync_engine_creates_once(self, mock_create):
@@ -120,14 +130,18 @@ class TestEngineFactory:
 
     @patch(f"{MODULE}.create_engine")
     def test_sync_engine_pool_settings(self, mock_create):
-        """Sync engine should be created with expected pool settings."""
+        """Sync engine should be created with expected pool settings.
+
+        Values updated 2026-04-08 to match production: pool_size 10→40,
+        max_overflow 20→50.
+        """
         import Fast_Swarm.Database as db_mod
 
         db_mod.get_sync_engine_instance()
 
         _, kwargs = mock_create.call_args
-        assert kwargs["pool_size"] == 10
-        assert kwargs["max_overflow"] == 20
+        assert kwargs["pool_size"] == 40
+        assert kwargs["max_overflow"] == 50
         assert kwargs["pool_pre_ping"] is True
 
 
@@ -182,7 +196,7 @@ class TestSyncSessionContextManager:
         mock_session = MagicMock()
         mock_maker.return_value = mock_session
 
-        with db_mod.get_sync_session() as session:
+        with db_mod.get_sync_session():
             pass  # No error
 
         mock_session.commit.assert_called_once()
@@ -197,7 +211,7 @@ class TestSyncSessionContextManager:
         mock_maker.return_value = mock_session
 
         with pytest.raises(ValueError):
-            with db_mod.get_sync_session() as session:
+            with db_mod.get_sync_session():
                 raise ValueError("boom")
 
         mock_session.rollback.assert_called_once()

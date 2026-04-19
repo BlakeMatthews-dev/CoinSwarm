@@ -7,15 +7,10 @@ bounds, and expected economic behavior.
 This validates CURRENT behavior before we replace with V4.
 """
 
-import math
 from dataclasses import dataclass
 
-import pytest
-
 from Fast_Swarm.local_agents.shared.fitness import (
-    AGENT_FITNESS_BOUNDS,
     AGENT_FITNESS_WEIGHTS,
-    FitnessBreakdown,
     calculate_agent_fitness,
     calculate_alpha_contribution,
     calculate_calibration_contribution,
@@ -24,9 +19,7 @@ from Fast_Swarm.local_agents.shared.fitness import (
     calculate_loss_sizing_score,
     calculate_sortino_score,
     calculate_win_rate_score,
-    expectancy_multiplier,
 )
-
 
 # =============================================================================
 # Mock Metrics

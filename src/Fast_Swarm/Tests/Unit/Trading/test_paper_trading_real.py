@@ -8,12 +8,11 @@ Source: src/Fast_Swarm/Trading/Services/agent_paper_trading_service.py
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -22,7 +21,6 @@ from Fast_Swarm.Infrastructure.Models.exchange_models import LiveTradeUnified
 from Fast_Swarm.Trading.Services.agent_paper_trading_service import (
     AgentPaperTradingService,
 )
-
 
 # ============================================================================
 # HELPERS
@@ -317,7 +315,7 @@ class TestClosePositions:
             venue_type="paper",
             symbol="BTC-USDT",
             side="long",
-            entry_time=datetime.now(timezone.utc),
+            entry_time=datetime.now(UTC),
             entry_price=Decimal(str(entry_price)),
             requested_price=Decimal(str(entry_price)),
             size=Decimal(str(size)),
@@ -326,7 +324,7 @@ class TestClosePositions:
             order_type="market",
             regime="bull",
             trading_mode="mvp_direct",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         db_session.add(trade)
         await db_session.flush()
@@ -338,7 +336,7 @@ class TestClosePositions:
             "entry_price": entry_price,
             "size": size,
             "size_usd": size_usd,
-            "entry_time": datetime.now(timezone.utc),
+            "entry_time": datetime.now(UTC),
         }
         service.active_positions[agent.agent_id]["trades_count"] += 1
 
@@ -470,7 +468,7 @@ class TestBearProtection:
             venue_type="paper",
             symbol="BTC-USDT",
             side="long",
-            entry_time=datetime.now(timezone.utc),
+            entry_time=datetime.now(UTC),
             entry_price=Decimal("50000"),
             requested_price=Decimal("50000"),
             size=Decimal("0.02"),
@@ -478,7 +476,7 @@ class TestBearProtection:
             status="open",
             order_type="market",
             trading_mode="mvp_direct",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         db_session.add(trade)
         await db_session.flush()
@@ -489,7 +487,7 @@ class TestBearProtection:
             "entry_price": 50000.0,
             "size": 0.02,
             "size_usd": 1000.0,
-            "entry_time": datetime.now(timezone.utc),
+            "entry_time": datetime.now(UTC),
         }
         service.active_positions[agent.agent_id]["trades_count"] = 1
 
@@ -652,7 +650,7 @@ class TestCloseAllPositions:
                 venue_type="paper",
                 symbol=symbol,
                 side="long",
-                entry_time=datetime.now(timezone.utc),
+                entry_time=datetime.now(UTC),
                 entry_price=Decimal(str(entry_price)),
                 requested_price=Decimal(str(entry_price)),
                 size=Decimal(str(size)),
@@ -660,7 +658,7 @@ class TestCloseAllPositions:
                 status="open",
                 order_type="market",
                 trading_mode="mvp_direct",
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
             db_session.add(trade)
             service.active_positions[agent.agent_id]["positions"][symbol] = {
@@ -669,7 +667,7 @@ class TestCloseAllPositions:
                 "entry_price": entry_price,
                 "size": size,
                 "size_usd": size_usd,
-                "entry_time": datetime.now(timezone.utc),
+                "entry_time": datetime.now(UTC),
             }
 
         await db_session.flush()
@@ -705,7 +703,7 @@ class TestCloseAllPositions:
             venue_type="paper",
             symbol="BTC-USDT",
             side="long",
-            entry_time=datetime.now(timezone.utc),
+            entry_time=datetime.now(UTC),
             entry_price=Decimal("50000"),
             requested_price=Decimal("50000"),
             size=Decimal("0.02"),
@@ -713,7 +711,7 @@ class TestCloseAllPositions:
             status="open",
             order_type="market",
             trading_mode="mvp_direct",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         db_session.add(trade)
         await db_session.flush()
@@ -724,7 +722,7 @@ class TestCloseAllPositions:
             "entry_price": 50000.0,
             "size": 0.02,
             "size_usd": 1000.0,
-            "entry_time": datetime.now(timezone.utc),
+            "entry_time": datetime.now(UTC),
         }
 
         result = await service.close_all_positions(

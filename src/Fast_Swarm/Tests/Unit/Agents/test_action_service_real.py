@@ -10,23 +10,19 @@ Only external services (Ollama, AgentDatabase, db_service) are mocked.
 """
 
 import uuid
-from datetime import datetime
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Agents.Services.action_service import (
     EXIT_STRATEGIES,
-    _backtest_status,
     cull_agents,
     get_backtest_status,
 )
-
 
 # =============================================================================
 # Helpers

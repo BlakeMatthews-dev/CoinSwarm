@@ -5,9 +5,8 @@ Tests for the in-memory ring buffer with async pub/sub.
 Source: src/Fast_Swarm/Trading/Services/decision_feed_service.py
 """
 
-import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -16,7 +15,6 @@ from Fast_Swarm.Trading.Services.decision_feed_service import (
     DecisionFeedService,
     get_decision_feed_service,
 )
-
 
 # ============================================================================
 # HELPERS
@@ -27,7 +25,7 @@ def make_event(agent_id="agent-1", event_type="pattern_eval", **kwargs):
     """Create a test DecisionEvent with sensible defaults."""
     return DecisionEvent(
         event_id=f"evt-{uuid.uuid4().hex[:8]}",
-        timestamp=datetime.now(timezone.utc).isoformat(),
+        timestamp=datetime.now(UTC).isoformat(),
         agent_id=agent_id,
         agent_name=f"Agent {agent_id}",
         symbol="BTC/USDT",
@@ -201,9 +199,9 @@ class TestAgentFiltering:
     async def test_filter_by_agent_id(self):
         """Only events from specified agent are returned."""
         svc = DecisionFeedService(max_events=100)
-        for i in range(5):
+        for _i in range(5):
             await svc.emit(make_event(agent_id="alice"))
-        for i in range(3):
+        for _i in range(3):
             await svc.emit(make_event(agent_id="bob"))
 
         alice_events = svc.get_recent(limit=100, agent_id="alice")
@@ -229,7 +227,7 @@ class TestAgentFiltering:
     async def test_filter_with_limit(self):
         """Agent filter + limit work together."""
         svc = DecisionFeedService(max_events=100)
-        for i in range(10):
+        for _i in range(10):
             await svc.emit(make_event(agent_id="alice"))
 
         result = svc.get_recent(limit=3, agent_id="alice")

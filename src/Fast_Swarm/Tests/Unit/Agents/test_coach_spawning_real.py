@@ -11,7 +11,6 @@ from datetime import datetime
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -42,7 +41,6 @@ from Fast_Swarm.Agents.Hivemind.Services.coach_spawning_service import (
     spawn_coach,
     spawn_coach_with_roster,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -279,8 +277,8 @@ class TestSelectTemplatesWeighted:
 
     @pytest.mark.asyncio
     async def test_fewer_templates_than_requested(self, db_session: AsyncSession):
-        t1 = await _create_template(db_session, "T1", fitness=10.0)
-        t2 = await _create_template(db_session, "T2", fitness=20.0)
+        await _create_template(db_session, "T1", fitness=10.0)
+        await _create_template(db_session, "T2", fitness=20.0)
         result = await select_templates_weighted(db_session, count=5)
         assert len(result) == 2
 
@@ -294,7 +292,7 @@ class TestSelectTemplatesWeighted:
     @pytest.mark.asyncio
     async def test_high_fitness_more_likely(self, db_session: AsyncSession):
         """Higher fitness templates should be selected more often (probabilistic)."""
-        low = await _create_template(db_session, "Low", fitness=0.1)
+        await _create_template(db_session, "Low", fitness=0.1)
         high = await _create_template(db_session, "High", fitness=100.0)
 
         high_count = 0
@@ -386,7 +384,7 @@ class TestCloneCoach:
         parent = await _create_coach(db_session, elo=1800.0)
         await _create_agent_instance(db_session, parent, tmpl, slot=1)
 
-        child, child_roster = await clone_coach(db_session, parent)
+        child, _child_roster = await clone_coach(db_session, parent)
 
         assert child.parent_id == parent.coach_id
         assert child.generation == parent.generation + 1

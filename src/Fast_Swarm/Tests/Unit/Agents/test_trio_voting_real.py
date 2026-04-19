@@ -15,7 +15,6 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -23,7 +22,6 @@ from Fast_Swarm.Agents.Hivemind.Models.coach_models import (
     AgentInstance,
     AgentTemplate,
     Coach,
-    CoachStatus,
     HivemindVote,
     TradeLeg,
     Trio,
@@ -35,13 +33,11 @@ from Fast_Swarm.Agents.Hivemind.Services.trio_voting_service import (
     aggregate_hivemind_votes,
     calculate_trio_decision,
     close_trade_leg,
-    collect_agent_votes,
     create_trade_leg,
     evaluate_agent_patterns,
     execute_trio_voting_round,
     record_hivemind_vote,
 )
-
 
 # =============================================================================
 # Helper: Create real DB objects
@@ -297,7 +293,7 @@ async def test_evaluate_agent_patterns_short_direction(db_session: AsyncSession)
         "Fast_Swarm.local_agents.backtest.pattern_matcher.evaluate_conditions",
         return_value=mock_result,
     ):
-        direction, confidence, reasoning = evaluate_agent_patterns(
+        direction, _confidence, reasoning = evaluate_agent_patterns(
             agent=agent,
             candle_data=candle_data,
             patterns=patterns,
