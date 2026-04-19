@@ -365,9 +365,8 @@ def evaluate_conditions(
         elif operator == "<=" and max_val is not None:
             if value <= max_val:
                 met_count += 1
-        elif operator == ">=" and min_val is not None:
-            if value >= min_val:
-                met_count += 1
+        elif operator == ">=" and min_val is not None and value >= min_val:
+            met_count += 1
 
     if total_conditions == 0:
         return False, 0.0
@@ -410,10 +409,9 @@ def run_backtest(
 
     # Get trading costs
     if config.include_costs:
-        costs_pct = get_trading_costs_pct(asset)
+        get_trading_costs_pct(asset)
         costs_breakdown = get_trading_costs_breakdown(asset)
     else:
-        costs_pct = 0.0
         costs_breakdown = {"slippage_pct": 0, "fee_pct": 0, "spread_pct": 0, "total_pct": 0}
 
     trades = []
@@ -532,9 +530,8 @@ def _check_exit(
         return True, "stop_loss"
 
     # Check take profit (FIXED strategy)
-    if config.exit_strategy == ExitStrategy.FIXED:
-        if pnl_pct >= config.take_profit_pct:
-            return True, "take_profit"
+    if config.exit_strategy == ExitStrategy.FIXED and pnl_pct >= config.take_profit_pct:
+        return True, "take_profit"
 
     # Check exit conditions from pattern (prioritized before trailing stops)
     if exit_conditions:
@@ -590,14 +587,17 @@ def _check_trailing_stop(
             open_trade["peak_price"] = current_price
 
     # For BREAKEVEN_TRAIL, check if we should activate breakeven
-    if config.exit_strategy == ExitStrategy.BREAKEVEN_TRAIL:
-        if pnl_pct >= config.breakeven_trigger_pct and not open_trade["breakeven_activated"]:
-            open_trade["breakeven_activated"] = True
-            entry_price = open_trade["entry_price"]
-            if direction == "long":
-                open_trade["trailing_stop_price"] = entry_price * 1.001
-            else:
-                open_trade["trailing_stop_price"] = entry_price * 0.999
+    if (
+        config.exit_strategy == ExitStrategy.BREAKEVEN_TRAIL
+        and pnl_pct >= config.breakeven_trigger_pct
+        and not open_trade["breakeven_activated"]
+    ):
+        open_trade["breakeven_activated"] = True
+        entry_price = open_trade["entry_price"]
+        if direction == "long":
+            open_trade["trailing_stop_price"] = entry_price * 1.001
+        else:
+            open_trade["trailing_stop_price"] = entry_price * 0.999
 
     # Calculate new trailing stop level
     peak_price = open_trade["peak_price"]

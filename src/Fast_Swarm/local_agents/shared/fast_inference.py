@@ -688,7 +688,7 @@ def benchmark_inference(n_requests: int = 100) -> dict:
 
     # Benchmark sequential
     start = time.perf_counter()
-    sequential_results = engine.batch_decide(requests, parallel=False)
+    engine.batch_decide(requests, parallel=False)
     sequential_time = time.perf_counter() - start
 
     # Clear cache
@@ -696,12 +696,12 @@ def benchmark_inference(n_requests: int = 100) -> dict:
 
     # Benchmark parallel
     start = time.perf_counter()
-    parallel_results = engine.batch_decide(requests, parallel=True)
+    engine.batch_decide(requests, parallel=True)
     parallel_time = time.perf_counter() - start
 
     # Benchmark with cache
     start = time.perf_counter()
-    cached_results = engine.batch_decide(requests, parallel=True)
+    engine.batch_decide(requests, parallel=True)
     cached_time = time.perf_counter() - start
 
     return {

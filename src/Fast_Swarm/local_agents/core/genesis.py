@@ -29,7 +29,7 @@ from Fast_Swarm.local_agents.shared.rng import seeded_random
 # =============================================================================
 
 
-def generate_exit_conditions(entry_conditions: list, traits: "AgentTraits" = None, seed: int = None) -> list:
+def generate_exit_conditions(entry_conditions: list, traits: "AgentTraits" = None, seed: int | None = None) -> list:
     """
     Generate intelligent exit conditions based on entry conditions and agent traits.
 
@@ -255,11 +255,11 @@ def calculate_pattern_affinity(traits: AgentTraits, pattern: dict) -> float:
 
     # === Risk Tolerance Alignment ===
     # Just a small bonus for risk-aligned patterns
-    if hasattr(traits, "risk_tolerance"):
-        if (traits.risk_tolerance > 0.7 and pattern.get("aggressive", False)) or (
-            traits.risk_tolerance < 0.3 and pattern.get("conservative", False)
-        ):
-            score *= 1.1
+    if hasattr(traits, "risk_tolerance") and (
+        (traits.risk_tolerance > 0.7 and pattern.get("aggressive", False))
+        or (traits.risk_tolerance < 0.3 and pattern.get("conservative", False))
+    ):
+        score *= 1.1
 
     return max(0.1, score)  # Minimum score to avoid zeros
 
@@ -467,7 +467,7 @@ def select_patterns_heuristic(
 
     # Sort by score and take top N
     scored.sort(key=lambda x: x[0], reverse=True)
-    selected = [p for _, p in scored[:count]]
+    [p for _, p in scored[:count]]
 
     # Calculate weights
     total_score = sum(s for s, _ in scored[:count])

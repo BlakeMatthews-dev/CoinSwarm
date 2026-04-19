@@ -4,7 +4,7 @@ Candle Sequence Validator.
 Detects gaps in historical candle data that could corrupt backtest results.
 """
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any
 
 # Expected intervals for each timeframe
@@ -48,13 +48,13 @@ def detect_gaps(
 
         # Handle both datetime objects and unix timestamps
         if isinstance(prev_time, (int, float)):
-            from datetime import datetime, timezone
+            from datetime import datetime
 
-            prev_time = datetime.fromtimestamp(prev_time, tz=timezone.utc)
+            prev_time = datetime.fromtimestamp(prev_time, tz=UTC)
         if isinstance(curr_time, (int, float)):
-            from datetime import datetime, timezone
+            from datetime import datetime
 
-            curr_time = datetime.fromtimestamp(curr_time, tz=timezone.utc)
+            curr_time = datetime.fromtimestamp(curr_time, tz=UTC)
 
         actual_gap = curr_time - prev_time
 

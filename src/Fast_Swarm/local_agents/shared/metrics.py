@@ -9,13 +9,16 @@ Calculates performance metrics used in fitness scoring:
 - Loss Sizing Ratio (avg loss size vs avg win size)
 """
 
-import math
 from dataclasses import dataclass
 
 from Fast_Swarm.Metrics.metrics_engine import (
-    calculate_sortino as _qs_sortino,
     calculate_max_drawdown as _qs_max_drawdown,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
     calculate_sharpe as _qs_sharpe,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
+    calculate_sortino as _qs_sortino,
 )
 
 # =============================================================================

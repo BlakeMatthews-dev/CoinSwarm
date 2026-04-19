@@ -2,12 +2,12 @@
 Taskmaster Router - API endpoints for system monitoring and interventions.
 """
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
 from pathlib import Path
 
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+
 from Fast_Swarm.System.Services.taskmaster_service import get_taskmaster
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import get_bear_protection
 
 router = APIRouter(prefix="/taskmaster", tags=["Taskmaster"])
 

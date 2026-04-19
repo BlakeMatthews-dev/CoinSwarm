@@ -229,7 +229,7 @@ class BaseWebSocketClient(ABC):
                     )
                     await self._handle_disconnect()
 
-                except (TimeoutError, asyncio.TimeoutError):
+                except TimeoutError:
                     logger.warning(
                         "WebSocket %s connect timeout (attempt %d/%d)",
                         self.EXCHANGE_NAME,
@@ -420,11 +420,52 @@ class BaseWebSocketClient(ABC):
         await asyncio.sleep(delay)
 
     async def _resubscribe(self):
-        """Resubscribe to all channels after reconnect."""
+        """Resubscribe to all channels after reconnect.
+
+        DR 2026-04-07: previously only replayed ``trades`` and ``order_book``,
+        which silently dropped ``klines`` and ``book_ticker`` subscriptions on
+        every WebSocket restart. That's why 1m candle ingestion stopped at
+        every rebuild and at the 2026-04-02 silent trading decay — paper
+        trading fell back to higher timeframes the on-the-fly path could
+        rescue, so the symptom was muted into "trading volume decays slowly"
+        rather than an obvious break.
+
+        Klines must be sent in a SINGLE consolidated SUBSCRIBE message — doing
+        one per timeframe triggered binance ``1008 policy violation: Too many
+        requests`` because the per-IP message rate limit (~4-5 msgs/second) was
+        exceeded by the back-to-back SUBSCRIBE burst on every reconnect.
+        """
+        # Small inter-channel delay to keep us well under binance's
+        # ~4-5 SUBSCRIBE-msgs-per-second IP rate limit on every reconnect.
+        _CHANNEL_DELAY = 0.25
+
         if "trades" in self._subscriptions:
             await self._subscribe_trades_impl(list(self._subscriptions["trades"]))
+            await asyncio.sleep(_CHANNEL_DELAY)
         if "order_book" in self._subscriptions:
             await self._subscribe_order_book_impl(list(self._subscriptions["order_book"]))
+            await asyncio.sleep(_CHANNEL_DELAY)
+        if "klines" in self._subscriptions and hasattr(self, "_subscribe_klines_impl"):
+            kline_subs = self._subscriptions["klines"]
+            # _subscriptions["klines"] is a set of "SYMBOL:TIMEFRAME" strings.
+            # Collect ALL unique symbols and ALL unique timeframes and send
+            # one consolidated SUBSCRIBE call. The per-exchange impl produces
+            # the cartesian product internally (symbols × timeframes), which
+            # is exactly the original subscription set as long as the user
+            # subscribed every requested symbol to every requested timeframe
+            # (which is the case for stream_manager_service.start()).
+            symbols: set[str] = set()
+            timeframes: set[str] = set()
+            for entry in kline_subs:
+                if ":" in entry:
+                    sym, tf = entry.split(":", 1)
+                    symbols.add(sym)
+                    timeframes.add(tf)
+            if symbols and timeframes:
+                await self._subscribe_klines_impl(list(symbols), list(timeframes))
+                await asyncio.sleep(_CHANNEL_DELAY)
+        if "book_ticker" in self._subscriptions and hasattr(self, "_subscribe_book_ticker_impl"):
+            await self._subscribe_book_ticker_impl(list(self._subscriptions["book_ticker"]))
 
     async def _send(self, message: dict):
         """Send a JSON message."""

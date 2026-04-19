@@ -27,71 +27,76 @@ class PostgresOHLCVLoader:
     """
 
     # Standard OHLCV columns
-    OHLCV_COLUMNS = ["time", "open", "high", "low", "close", "volume"]
+    OHLCV_COLUMNS: list = None
 
     # Indicator columns available in EnhancedCandle
-    INDICATOR_COLUMNS = [
-        # Moving Averages
-        "sma_20",
-        "sma_50",
-        "sma_200",
-        "ema_9",
-        "ema_12",
-        "ema_21",
-        "ema_26",
-        # RSI
-        "rsi_7",
-        "rsi_14",
-        "rsi_21",
-        # MACD
-        "macd_line",
-        "macd_signal",
-        "macd_histogram",
-        # Bollinger Bands
-        "bb_upper",
-        "bb_middle",
-        "bb_lower",
-        "bb_width",
-        "bb_pct",
-        # ATR/Volatility
-        "atr_7",
-        "atr_14",
-        "natr_14",
-        "true_range",
-        # Stochastic
-        "stoch_k",
-        "stoch_d",
-        "stochrsi_k",
-        "stochrsi_d",
-        # ADX/Trend
-        "adx_14",
-        "plus_di",
-        "minus_di",
-        # Volume indicators
-        "obv",
-        "volume_sma_20",
-        "cmf_20",
-        "mfi_14",
-        # Sentiment/Regime
-        "fear_greed_value",
-        "fear_greed_class",
-        "regime",
-        "regime_encoded",
-        # Tick aggregates
-        "tick_cvd_ratio",
-        "tick_trade_imbalance",
-        "tick_buy_volume_pct",
-        "tick_volatility",
-        "tick_momentum",
-        # Order book aggregates
-        "book_avg_spread_bps",
-        "book_avg_imbalance",
-        "book_depth_ratio",
-        # Cross-asset metrics
-        "btc_eth_correlation_14d",
-        "eth_btc_ratio",
-        "alt_dominance_pct",
-    ]
+    INDICATOR_COLUMNS: list = None
+
+    def __init__(self):
+        # Initialize mutable class attributes
+        self.__class__.OHLCV_COLUMNS = ["time", "open", "high", "low", "close", "volume"]
+        self.__class__.INDICATOR_COLUMNS = [
+            # Moving Averages
+            "sma_20",
+            "sma_50",
+            "sma_200",
+            "ema_9",
+            "ema_12",
+            "ema_21",
+            "ema_26",
+            # RSI
+            "rsi_7",
+            "rsi_14",
+            "rsi_21",
+            # MACD
+            "macd_line",
+            "macd_signal",
+            "macd_histogram",
+            # Bollinger Bands
+            "bb_upper",
+            "bb_middle",
+            "bb_lower",
+            "bb_width",
+            "bb_pct",
+            # ATR/Volatility
+            "atr_7",
+            "atr_14",
+            "natr_14",
+            "true_range",
+            # Stochastic
+            "stoch_k",
+            "stoch_d",
+            "stochrsi_k",
+            "stochrsi_d",
+            # ADX/Trend
+            "adx_14",
+            "plus_di",
+            "minus_di",
+            # Volume indicators
+            "obv",
+            "volume_sma_20",
+            "cmf_20",
+            "mfi_14",
+            # Sentiment/Regime
+            "fear_greed_value",
+            "fear_greed_class",
+            "regime",
+            "regime_encoded",
+            # Tick aggregates
+            "tick_cvd_ratio",
+            "tick_trade_imbalance",
+            "tick_buy_volume_pct",
+            "tick_volatility",
+            "tick_momentum",
+            # Order book aggregates
+            "book_avg_spread_bps",
+            "book_avg_imbalance",
+            "book_depth_ratio",
+            # Cross-asset metrics
+            "btc_eth_correlation_14d",
+            "eth_btc_ratio",
+            "alt_dominance_pct",
+        ]
 
     async def get_available_assets(self, timeframe: str = "1h") -> list[str]:
         """Get distinct symbols available for a timeframe."""
@@ -211,7 +216,7 @@ class SyncPostgresOHLCVLoader:
     def _run_async(self, coro):
         """Run an async coroutine synchronously."""
         try:
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
             # If we're already in an async context, use nest_asyncio or raise
             raise RuntimeError(
                 "SyncPostgresOHLCVLoader cannot be used inside async context. Use PostgresOHLCVLoader directly instead."

@@ -92,31 +92,9 @@ class TrioBacktestEngine:
     """
 
     # Priority order for each holding state
-    ENTRY_PRIORITY = {
-        Holding.USD: [
-            ("BTC-USD", "entry"),  # Buy BTC?
-            ("ETH-USD", "entry"),  # Buy ETH?
-            ("SOL-USD", "entry"),  # Buy SOL?
-        ],
-    }
+    ENTRY_PRIORITY: dict = None
 
-    ROTATION_PRIORITY = {
-        Holding.BTC: [
-            ("ETH/BTC", "entry"),  # Rotate to ETH? (ETH cheap vs BTC)
-            ("SOL/BTC", "entry"),  # Rotate to SOL?
-            ("BTC-USD", "exit"),  # Exit to USD?
-        ],
-        Holding.ETH: [
-            ("ETH/BTC", "exit"),  # Rotate to BTC? (ETH expensive vs BTC)
-            ("SOL/ETH", "entry"),  # Rotate to SOL?
-            ("ETH-USD", "exit"),  # Exit to USD?
-        ],
-        Holding.SOL: [
-            ("SOL/BTC", "exit"),  # Rotate to BTC? (SOL expensive vs BTC)
-            ("SOL/ETH", "exit"),  # Rotate to ETH? (SOL expensive vs ETH)
-            ("SOL-USD", "exit"),  # Exit to USD?
-        ],
-    }
+    ROTATION_PRIORITY: dict = None
 
     def __init__(
         self,
@@ -131,6 +109,34 @@ class TrioBacktestEngine:
         self.slippage_pct = slippage_pct
         self.fee_pct = fee_pct
 
+        # Initialize mutable class attributes
+        if self.__class__.ENTRY_PRIORITY is None:
+            self.__class__.ENTRY_PRIORITY = {
+                Holding.USD: [
+                    ("BTC-USD", "entry"),
+                    ("ETH-USD", "entry"),
+                    ("SOL-USD", "entry"),
+                ],
+            }
+        if self.__class__.ROTATION_PRIORITY is None:
+            self.__class__.ROTATION_PRIORITY = {
+                Holding.BTC: [
+                    ("ETH/BTC", "entry"),
+                    ("SOL/BTC", "entry"),
+                    ("BTC-USD", "exit"),
+                ],
+                Holding.ETH: [
+                    ("ETH/BTC", "exit"),
+                    ("SOL/ETH", "entry"),
+                    ("ETH-USD", "exit"),
+                ],
+                Holding.SOL: [
+                    ("SOL/BTC", "exit"),
+                    ("SOL/ETH", "exit"),
+                    ("SOL-USD", "exit"),
+                ],
+            }
+
         # Bear protection service (optional)
         self.bear_protection_service = None
         if use_bear_protection:
@@ -138,6 +144,7 @@ class TrioBacktestEngine:
                 from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
                     BearProtectionService,
                 )
+
                 self.bear_protection_service = BearProtectionService()
             except ImportError:
                 pass  # Bear protection not available
@@ -200,9 +207,7 @@ class TrioBacktestEngine:
             if signal_type == "entry":
                 triggered, confidence, pattern_id = self._check_entry(agent, indicators)
             else:
-                triggered, confidence, pattern_id = self._check_exit(
-                    agent, indicators, position, bundle.timestamp
-                )
+                triggered, confidence, pattern_id = self._check_exit(agent, indicators, position, bundle.timestamp)
 
             if triggered:
                 # Execute the trade
@@ -428,7 +433,7 @@ class TrioBacktestEngine:
 
         # Sort by value (highest first) - bear protection VETO always wins (inf value)
         triggered_exits.sort(key=lambda x: x[0], reverse=True)
-        best_value, best_confidence, best_reason = triggered_exits[0]
+        _best_value, best_confidence, best_reason = triggered_exits[0]
 
         return True, best_confidence, best_reason
 
@@ -521,7 +526,7 @@ class TrioBacktestEngine:
                 to_amount = from_amount * effective_price * (1 - self.fee_pct / 100)
 
         # Calculate BTC equivalent before and after
-        btc_price = bundle.btc_usd["close"]
+        bundle.btc_usd["close"]
         btc_before = self._to_btc(position.holding.value, position.amount, bundle)
 
         # Update position
@@ -550,21 +555,16 @@ class TrioBacktestEngine:
 
     def _determine_to_asset(self, pair: str, signal_type: str, holding: Holding) -> str:
         """Determine what asset we're moving to."""
-
-        if pair == "BTC-USD":
-            return "BTC" if signal_type == "entry" else "USD"
-        elif pair == "ETH-USD":
-            return "ETH" if signal_type == "entry" else "USD"
-        elif pair == "SOL-USD":
-            return "SOL" if signal_type == "entry" else "USD"
-        elif pair == "ETH/BTC":
-            return "ETH" if signal_type == "entry" else "BTC"
-        elif pair == "SOL/BTC":
-            return "SOL" if signal_type == "entry" else "BTC"
-        elif pair == "SOL/ETH":
-            return "SOL" if signal_type == "entry" else "ETH"
-
-        return "USD"
+        mapping = {
+            "BTC-USD": ("BTC", "USD"),
+            "ETH-USD": ("ETH", "USD"),
+            "SOL-USD": ("SOL", "USD"),
+            "ETH/BTC": ("ETH", "BTC"),
+            "SOL/BTC": ("SOL", "BTC"),
+            "SOL/ETH": ("SOL", "ETH"),
+        }
+        entry, exit = mapping.get(pair, ("USD", "USD"))
+        return entry if signal_type == "entry" else exit
 
     def _to_btc(self, asset: str, amount: float, bundle: TrioDataBundle) -> float:
         """Convert any asset amount to BTC equivalent."""
@@ -595,7 +595,7 @@ def calculate_trio_metrics(trades: list[TrioTradeRecord]) -> dict:
     total_btc_pnl = sum(btc_pnls)
 
     winning_trades = [t for t in trades if t.btc_pnl > 0]
-    losing_trades = [t for t in trades if t.btc_pnl < 0]
+    [t for t in trades if t.btc_pnl < 0]
 
     win_rate = len(winning_trades) / len(trades) if trades else 0
 

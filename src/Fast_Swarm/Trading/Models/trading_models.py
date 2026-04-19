@@ -9,7 +9,7 @@ Three trading modes:
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -60,7 +60,7 @@ class PendingTrade:
     pattern_id: str | None = None
     pattern_name: str | None = None
     regime: str | None = None
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     expires_at: datetime | None = None  # Auto-reject after this time
     status: ApprovalStatus = ApprovalStatus.PENDING
     approval_time: datetime | None = None
@@ -75,7 +75,7 @@ class PendingTrade:
         """Check if approval window has expired."""
         if self.expires_at is None:
             return False
-        return datetime.now(timezone.utc) > self.expires_at
+        return datetime.now(UTC) > self.expires_at
 
 
 @dataclass

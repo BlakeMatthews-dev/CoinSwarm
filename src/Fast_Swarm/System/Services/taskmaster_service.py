@@ -8,10 +8,12 @@ Based on WatchdogSupervisor patterns from audit_supervisor/watchdog.py.
 """
 
 import asyncio
+import contextlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 
 class ComponentStatus(Enum):
@@ -36,11 +38,11 @@ class ComponentHealth:
     component_id: str
     name: str
     status: ComponentStatus = ComponentStatus.UNKNOWN
-    last_check_at: Optional[datetime] = None
-    last_active_at: Optional[datetime] = None
-    last_error: Optional[str] = None
+    last_check_at: datetime | None = None
+    last_active_at: datetime | None = None
+    last_error: str | None = None
     poke_count: int = 0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def time_since_active(self) -> float:
@@ -83,20 +85,20 @@ class TaskmasterService:
     - live_trading (if active)
     """
 
-    def __init__(self, config: Optional[TaskmasterConfig] = None):
+    def __init__(self, config: TaskmasterConfig | None = None):
         self.config = config or TaskmasterConfig()
 
         # Component registry: component_id -> (name, health_check_func)
-        self._components: Dict[str, tuple[str, Callable]] = {}
-        self._component_health: Dict[str, ComponentHealth] = {}
+        self._components: dict[str, tuple[str, Callable]] = {}
+        self._component_health: dict[str, ComponentHealth] = {}
 
         # Activity log (circular buffer)
-        self._activity_log: List[ActivityEntry] = []
+        self._activity_log: list[ActivityEntry] = []
 
         # State
         self._running = False
-        self._task: Optional[asyncio.Task] = None
-        self._started_at: Optional[datetime] = None
+        self._task: asyncio.Task | None = None
+        self._started_at: datetime | None = None
         self._check_count = 0
         self._poke_count = 0
 
@@ -135,10 +137,8 @@ class TaskmasterService:
 
         if self._task:
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
 
         self._log_activity(
             component_id="taskmaster",
@@ -156,7 +156,7 @@ class TaskmasterService:
         self,
         component_id: str,
         name: str,
-        health_check: Callable[[], Dict[str, Any]]
+        health_check: Callable[[], dict[str, Any]]
     ) -> None:
         """
         Register a component for monitoring.
@@ -227,7 +227,7 @@ class TaskmasterService:
 
     async def _check_all_components(self) -> None:
         """Check health of all registered components."""
-        for component_id, (name, health_check) in self._components.items():
+        for component_id, (_name, health_check) in self._components.items():
             try:
                 # Call health check function
                 result = await health_check() if asyncio.iscoroutinefunction(health_check) else health_check()
@@ -287,7 +287,7 @@ class TaskmasterService:
     # HEALTH CHECKS
     # ==========================================================================
 
-    async def check_system_health(self) -> Dict[str, Any]:
+    async def check_system_health(self) -> dict[str, Any]:
         """
         Get aggregated system health report.
 
@@ -379,7 +379,7 @@ class TaskmasterService:
 
         return True
 
-    async def force_evolution_cycle(self) -> Dict[str, Any]:
+    async def force_evolution_cycle(self) -> dict[str, Any]:
         """Manually trigger an evolution cycle."""
         try:
             from Fast_Swarm.Database import async_session_maker
@@ -407,7 +407,7 @@ class TaskmasterService:
             )
             return {"status": "error", "error": str(e)}
 
-    async def force_crucible_check(self) -> Dict[str, Any]:
+    async def force_crucible_check(self) -> dict[str, Any]:
         """Manually trigger Crucible eligibility check."""
         try:
             from Fast_Swarm.Database import async_session_maker
@@ -461,7 +461,7 @@ class TaskmasterService:
         if len(self._activity_log) > self.config.activity_log_size:
             self._activity_log = self._activity_log[-self.config.activity_log_size:]
 
-    def get_activity_summary(self, limit: int = 20) -> List[Dict[str, Any]]:
+    def get_activity_summary(self, limit: int = 20) -> list[dict[str, Any]]:
         """Get recent activity log entries."""
         recent = self._activity_log[-limit:] if limit > 0 else self._activity_log
 
@@ -476,7 +476,7 @@ class TaskmasterService:
             for entry in reversed(recent)  # Newest first
         ]
 
-    def get_alerts(self) -> List[Dict[str, Any]]:
+    def get_alerts(self) -> list[dict[str, Any]]:
         """Get active alerts (warnings and errors)."""
         # Return recent warnings/errors/critical entries
         alerts = [
@@ -498,7 +498,7 @@ class TaskmasterService:
 # GLOBAL SINGLETON
 # =============================================================================
 
-_taskmaster_instance: Optional[TaskmasterService] = None
+_taskmaster_instance: TaskmasterService | None = None
 
 
 def get_taskmaster() -> TaskmasterService:

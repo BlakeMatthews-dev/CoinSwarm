@@ -20,11 +20,9 @@ Author: Coinswarm Research
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import polars as pl
-
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -83,12 +81,12 @@ class MTFDivergenceMatcher:
     calculates position sizing based on confirmation count.
     """
 
-    def __init__(self, config: Optional[DivergenceConfig] = None):
+    def __init__(self, config: DivergenceConfig | None = None):
         """Initialize with optional config override."""
         self.config = config or DivergenceConfig()
         self._data_cache: dict[str, pl.DataFrame] = {}
 
-    def load_timeframe_data(self, symbol: str, timeframe: str) -> Optional[pl.DataFrame]:
+    def load_timeframe_data(self, symbol: str, timeframe: str) -> pl.DataFrame | None:
         """Load derivative data for a symbol/timeframe."""
         cache_key = f"{symbol}_{timeframe}"
 
@@ -220,7 +218,7 @@ class MTFDivergenceMatcher:
         symbol: str,
         current_time: datetime,
         min_confirmations: int = 1,
-    ) -> Optional[DivergenceSignal]:
+    ) -> DivergenceSignal | None:
         """
         Check for entry signal at a specific time.
 
@@ -380,7 +378,7 @@ def create_divergence_pattern() -> dict:
 
 
 # Convenience function for quick access
-def get_matcher(config: Optional[DivergenceConfig] = None) -> MTFDivergenceMatcher:
+def get_matcher(config: DivergenceConfig | None = None) -> MTFDivergenceMatcher:
     """Get a configured MTF Divergence Matcher instance."""
     return MTFDivergenceMatcher(config)
 

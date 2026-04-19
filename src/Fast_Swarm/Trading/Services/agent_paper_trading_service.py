@@ -22,10 +22,10 @@ State Persistence:
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import Column, DateTime, Numeric, Text, text
+from sqlalchemy import Column, DateTime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import Field, SQLModel, select
 
@@ -126,7 +126,7 @@ class AgentPaperTradingService:
                     "balance": s.current_balance,
                     "symbols": symbols,
                     "positions": {},
-                    "started_at": s.started_at or datetime.now(timezone.utc),
+                    "started_at": s.started_at or datetime.now(UTC),
                     "trades_count": s.trades_count,
                     "total_pnl": s.total_pnl,
                     "paused": s.paused,
@@ -147,7 +147,7 @@ class AgentPaperTradingService:
                         "entry_price": float(trade.entry_price or 0),
                         "size": float(trade.size or 0),
                         "size_usd": float(trade.size_usd or 0),
-                        "entry_time": trade.entry_time or datetime.now(timezone.utc),
+                        "entry_time": trade.entry_time or datetime.now(UTC),
                     }
 
                 # Restore peak balance for circuit breaker
@@ -176,7 +176,7 @@ class AgentPaperTradingService:
             return
 
         info = self.active_positions[agent_id]
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         try:
             result = await session.exec(
@@ -262,7 +262,7 @@ class AgentPaperTradingService:
             "balance": initial_balance,
             "symbols": symbols,
             "positions": {},  # symbol -> position
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
         }
@@ -295,7 +295,7 @@ class AgentPaperTradingService:
         await self._remove_session(session, agent_id)
 
         position_info = self.active_positions.pop(agent_id)
-        duration = datetime.now(timezone.utc) - position_info["started_at"]
+        duration = datetime.now(UTC) - position_info["started_at"]
 
         return {
             "status": "stopped",
@@ -466,7 +466,7 @@ class AgentPaperTradingService:
 
             entry_time = current_position.get("entry_time")
             if entry_time:
-                age_hours = (datetime.now(timezone.utc) - entry_time).total_seconds() / 3600
+                age_hours = (datetime.now(UTC) - entry_time).total_seconds() / 3600
                 if age_hours > 24:
                     logger.info(
                         "Fallback time exit for %s (%.1fh old), closing",
@@ -692,7 +692,7 @@ class AgentPaperTradingService:
             venue_type="paper",
             symbol=symbol,
             side=side,
-            entry_time=datetime.now(timezone.utc),
+            entry_time=datetime.now(UTC),
             entry_price=Decimal(str(price)),
             requested_price=Decimal(str(price)),
             size=Decimal(str(size)),
@@ -701,7 +701,7 @@ class AgentPaperTradingService:
             order_type="market",
             regime=regime,
             trading_mode="mvp_direct",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
 
         session.add(trade)
@@ -715,7 +715,7 @@ class AgentPaperTradingService:
             "entry_price": price,
             "size": size,
             "size_usd": position_size_usd,
-            "entry_time": datetime.now(timezone.utc),
+            "entry_time": datetime.now(UTC),
         }
 
         position_info["trades_count"] += 1
@@ -761,7 +761,7 @@ class AgentPaperTradingService:
 
         # Calculate P&L
         entry_price = position["entry_price"]
-        size = position["size"]
+        position["size"]
         side = position["side"]
 
         # Simulate realistic costs
@@ -775,7 +775,7 @@ class AgentPaperTradingService:
             pnl_pct = (entry_price - price) / entry_price - TOTAL_COST_PCT
 
         pnl_usd = position["size_usd"] * pnl_pct
-        duration = (datetime.now(timezone.utc) - position["entry_time"]).total_seconds()
+        duration = (datetime.now(UTC) - position["entry_time"]).total_seconds()
 
         # Update trade record
         result = await session.exec(
@@ -786,7 +786,7 @@ class AgentPaperTradingService:
         trade = result.first()
 
         if trade:
-            trade.exit_time = datetime.now(timezone.utc)
+            trade.exit_time = datetime.now(UTC)
             trade.exit_price = Decimal(str(price))
             trade.pnl_pct = pnl_pct * 100  # Store as percentage
             trade.pnl_usd = Decimal(str(pnl_usd))
@@ -794,7 +794,7 @@ class AgentPaperTradingService:
             trade.duration_seconds = int(duration)
             trade.status = "closed"
             trade.exit_reason = "signal"
-            trade.updated_at = datetime.now(timezone.utc)
+            trade.updated_at = datetime.now(UTC)
 
             session.add(trade)
             await session.commit()
@@ -908,7 +908,7 @@ class AgentPaperTradingService:
             return {"error": "Agent already paused", "agent_id": agent_id}
 
         position_info["paused"] = True
-        position_info["paused_at"] = datetime.now(timezone.utc)
+        position_info["paused_at"] = datetime.now(UTC)
 
         logger.info("Paused trading for agent %s", agent_id[:8])
 
@@ -941,7 +941,7 @@ class AgentPaperTradingService:
         paused_at = position_info.pop("paused_at", None)
         pause_duration = 0
         if paused_at:
-            pause_duration = (datetime.now(timezone.utc) - paused_at).total_seconds()
+            pause_duration = (datetime.now(UTC) - paused_at).total_seconds()
 
         logger.info("Resumed trading for agent %s (paused %.0fs)", agent_id[:8], pause_duration)
 
