@@ -107,39 +107,44 @@ class AgentBacktestServiceDev:
 
     WINDOWS_PER_ASSET_PER_TF = 20
     MAX_WORKERS = 4  # Thread pool size
-    DEFAULT_TIMEFRAMES = ["1m", "15m", "1h", "1d"]
+    DEFAULT_TIMEFRAMES: list = None
 
-    TIMEFRAME_CONFIG = {
-        "1m": {"candles": 1440},
-        "5m": {"candles": 576},
-        "15m": {"candles": 384},
-        "1h": {"candles": 500},
-        "4h": {"candles": 180},
-        "1d": {"candles": 90},
-    }
+    TIMEFRAME_CONFIG: dict = None
 
     # Regime importance weights - harder conditions worth more in fitness
     # MUST match backtest_service.py for consistency
-    REGIME_WEIGHTS = {
-        "random_1m": 1.0,
-        "random_5m": 1.0,
-        "random_15m": 1.0,
-        "random_1h": 1.0,
-        "random_4h": 1.0,
-        "random_1d": 1.0,
-        "bull": 0.5,  # Everyone can win in a bull market
-        "bear": 2.0,  # Harder to profit when prices fall
-        "crash": 3.0,  # Survival is critical - highest weight
-        "sideways": 2.5,  # Market spends most time here
-        "blowoff": 1.5,  # Volatility spike before reversal
-        "recovery": 1.5,  # Catching the bounce
-        "volatile": 2.0,  # High uncertainty
-    }
+    REGIME_WEIGHTS: dict = None
 
     def __init__(self):
         self.loader = OHLCVLoader()
         self.data_cache = DataCache()
         self._executor = ThreadPoolExecutor(max_workers=self.MAX_WORKERS)
+
+        # Initialize mutable class attributes
+        self.__class__.DEFAULT_TIMEFRAMES = ["1m", "15m", "1h", "1d"]
+        self.__class__.TIMEFRAME_CONFIG = {
+            "1m": {"candles": 1440},
+            "5m": {"candles": 576},
+            "15m": {"candles": 384},
+            "1h": {"candles": 500},
+            "4h": {"candles": 180},
+            "1d": {"candles": 90},
+        }
+        self.__class__.REGIME_WEIGHTS = {
+            "random_1m": 1.0,
+            "random_5m": 1.0,
+            "random_15m": 1.0,
+            "random_1h": 1.0,
+            "random_4h": 1.0,
+            "random_1d": 1.0,
+            "bull": 0.5,
+            "bear": 2.0,
+            "crash": 3.0,
+            "sideways": 2.5,
+            "blowoff": 1.5,
+            "recovery": 1.5,
+            "volatile": 2.0,
+        }
 
     def _generate_windows_sync(self, assets: list[str], timeframes: list[str]) -> list[dict]:
         """Generate windows (sync, runs in thread)."""
@@ -299,7 +304,7 @@ class AgentBacktestServiceDev:
         self,
         session: AsyncSession,
         agent_ids: list[str],
-        assets: list[str] = None,
+        assets: list[str] | None = None,
         timeframe: str = "1h",
     ) -> dict[str, dict]:
         """
@@ -436,7 +441,7 @@ class AgentBacktestServiceDev:
 
         finite = [t for t in trades if t.pnl_pct and math.isfinite(t.pnl_pct)]
         pnl = sum(t.pnl_pct for t in finite)
-        avg = pnl / len(finite) if finite else 0
+        pnl / len(finite) if finite else 0
 
         returns = [t.pnl_pct for t in finite]
         sharpe = None

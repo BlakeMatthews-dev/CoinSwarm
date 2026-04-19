@@ -476,8 +476,8 @@ class AgentEvolutionService:
     async def crossover_agents(
         self,
         session: AsyncSession,
-        parent_a_id: str = None,
-        parent_b_id: str = None,
+        parent_a_id: str | None = None,
+        parent_b_id: str | None = None,
         noise_rate: float = 0.05,
         parent_a: Agent = None,
         parent_b: Agent = None,
@@ -520,7 +520,7 @@ class AgentEvolutionService:
         traits_b = parent_b.traits if isinstance(parent_b.traits, dict) else parent_b.traits.__dict__
 
         mixed_traits = {}
-        for key in traits_a.keys():
+        for key in traits_a:
             val_a = traits_a.get(key, 0)
             val_b = traits_b.get(key, 0)
 
@@ -642,7 +642,7 @@ class AgentEvolutionService:
             top_percentile=promotion_percentile,
         )
 
-        bottom_agents = await self.ranking_service.get_bottom_agents(
+        await self.ranking_service.get_bottom_agents(
             session=session,
             bottom_percentile=retirement_percentile,
         )

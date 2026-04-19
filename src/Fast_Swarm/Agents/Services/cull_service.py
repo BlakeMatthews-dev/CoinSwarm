@@ -75,8 +75,8 @@ class AgentCullService:
         self,
         session: AsyncSession,
         cull_percentile: float = 0.3,
-        min_population: int = None,
-        min_backtests: int = None,
+        min_population: int | None = None,
+        min_backtests: int | None = None,
     ) -> dict:
         """
         Cull the bottom X% of agents by fitness.
@@ -154,7 +154,7 @@ class AgentCullService:
             }
 
         # Get the bottom performers FROM EVALUATED AGENTS ONLY
-        # Sort by CULL SCORE: regime fitness × OOS multiplier
+        # Sort by CULL SCORE: regime fitness x OOS multiplier
         # Protects specialists AND penalizes overfit agents
         evaluated_agents.sort(key=lambda a: get_cull_score(a))
         agents_to_cull = evaluated_agents[:cull_count]
