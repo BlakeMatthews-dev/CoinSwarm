@@ -84,16 +84,26 @@ idx_backtest_trades_agent    -- Trades by agent
 
 ---
 
-## Background Loops
+## Sequential BacktestOrchestrator (Main.py lifespan)
 
-Started in `Main.py` lifespan:
+The legacy concurrent loops were replaced by a single sequential
+`BacktestOrchestrator` in `System/Services/orchestrator.py`. Each outer
+cycle uses three independent session lifetimes (DR 2026-04-08) so a
+poisoned session in one phase cannot wedge the next:
 
-| Loop | Interval | Purpose |
+| Phase | What runs | Session |
+|---|---|---|
+| Inner loop × 50 windows | Phase 1 load → Phase 2 test 500 patterns → Phase 3 test 100 agents | shared `inner_session` |
+| 4. Evolution | `EvolutionCycleService.run_evolution_cycle` | own `evo_session` + `wait_for(600s)` |
+| 5. Discovery + cull | LLM chaos (#1) + ML stats (#4) + adaptive cull + decay every 10 | own `disc_session` |
+
+Standalone background tasks still spawned from lifespan:
+
+| Task | Interval | Purpose |
 |------|----------|---------|
-| `evolution_loop()` | 5 gen + 2min cooldown | Evolve population |
-| `pattern_discovery_loop()` | 6 hours | Create patterns via chaos |
-| `pattern_backtest_loop()` | 10 minutes | Test patterns |
-| `window_pool_refresh_loop()` | Daily 3am | Maintain coverage |
+| `window_pool_refresh_loop()` | Daily 3am | Maintain backtest window pool |
+| `paper_trading_loop()` | 60s | Evaluate active agents |
+| `sentiment_collector_loop()` | 4h | Fear & Greed refresh |
 
 ---
 

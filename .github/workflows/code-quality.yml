@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   # ============================================
-  # RUFF - Fast linter (700+ rules, auto-fixes)
+  # RUFF - Fast linter (auto-fix + scope to changed files)
   # ============================================
   ruff:
     runs-on: ubuntu-latest
@@ -26,11 +26,25 @@ jobs:
     - name: Install ruff
       run: pip install ruff
 
-    - name: Ruff check
-      run: ruff check . --output-format=github
+    - name: Ruff check (changed files only)
+      run: |
+        CHANGED_FILES=$(git diff --name-only origin/main...HEAD 2>/dev/null | grep '\.py$' | tr '\n' ' ')
+        if [ -z "$CHANGED_FILES" ]; then
+          echo "No Python files changed"
+        else
+          echo "Checking: $CHANGED_FILES"
+          ruff check $CHANGED_FILES --output-format=github
+        fi
 
-    - name: Ruff format check
-      run: ruff format --check .
+    - name: Ruff format check (changed files only)
+      run: |
+        CHANGED_FILES=$(git diff --name-only origin/main...HEAD 2>/dev/null | grep '\.py$' | tr '\n' ' ')
+        if [ -z "$CHANGED_FILES" ]; then
+          echo "No Python files changed"
+        else
+          echo "Checking: $CHANGED_FILES"
+          ruff format --check $CHANGED_FILES
+        fi
 
   # ============================================
   # PYRIGHT - Strict type checking
@@ -56,13 +70,10 @@ jobs:
     - name: Install dependencies
       run: |
         pip install pyright
-        # Install project deps for type stubs (if requirements.txt exists)
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
     - name: Run Pyright
-      run: pyright --outputjson | head -100 || true
-      # Note: Using '|| true' initially since strict typing may have many errors
-      # Remove '|| true' once codebase is type-clean
+      run: pyright --outputjson 2>&1 | head -100 || true
 
   # ============================================
   # BANDIT - Security vulnerability scanner

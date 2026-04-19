@@ -3,10 +3,11 @@ Exit 0 = OK to edit, Exit 1 = BLOCKED (file locked by another agent).
 
 Usage: python check-file-lock.py <file_path>
 """
-import sys
-import os
 
-STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "parallel-todo-state.md")
+import sys
+from pathlib import Path
+
+STATE_FILE = Path(__file__).parent.parent / "parallel-todo-state.md"
 TASK_ID_ENV = "PARALLEL_TODO_TASK_ID"
 
 
@@ -14,13 +15,13 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(0)
 
-    target_file = os.path.normpath(sys.argv[1]).lower()
-    my_task_id = os.environ.get(TASK_ID_ENV, "")
+    target_file = Path(sys.argv[1]).resolve()
+    my_task_id = sys.environ.get(TASK_ID_ENV, "")
 
-    if not os.path.exists(STATE_FILE):
+    if not STATE_FILE.exists():
         sys.exit(0)
 
-    with open(STATE_FILE, "r", encoding="utf-8") as f:
+    with STATE_FILE.open(encoding="utf-8") as f:
         content = f.read()
 
     # Parse Running Agents table
@@ -51,8 +52,10 @@ def main():
                 for locked in locked_files:
                     if not locked:
                         continue
-                    locked_norm = os.path.normpath(locked).lower()
-                    if target_file == locked_norm or target_file.startswith(locked_norm + os.sep):
+                    locked_path = Path(locked).resolve()
+                    target_str = str(target_file)
+                    locked_str = str(locked_path)
+                    if target_file == locked_path or target_str.startswith(locked_str + str(Path("/").anchor)):
                         print(f"BLOCKED: {sys.argv[1]} is locked by task {task_id}")
                         print(f"  Lock: {locked}")
                         sys.exit(1)
