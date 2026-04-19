@@ -16,9 +16,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
@@ -28,7 +26,6 @@ from Fast_Swarm.System.Services.orchestrator import (
     PipelineState,
     get_orchestrator,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -185,12 +182,18 @@ class TestOrchestratorInit:
         assert orch.AGENTS_PER_BATCH == 100
         assert orch.WINDOWS_PER_BATCH == 1
         assert orch.WINDOWS_BEFORE_EVOLUTION == 50
-        assert orch.PARALLEL_TESTS == 8
+        # DR 2026-04-06: PARALLEL_TESTS=1 (was 8). Sharing one AsyncSession
+        # across 8 coroutines caused the 2026-04-02 stall; per-agent sessions
+        # are now the isolation boundary, not a semaphore.
+        assert orch.PARALLEL_TESTS == 1
+        assert orch.AGENTS_COMMIT_EVERY == 5
         assert orch.COOLDOWN_SECONDS == 60
         assert orch.MAX_CONSECUTIVE_ERRORS == 3
         assert orch.PATTERN_TIMEOUT_SECONDS == 30
         assert orch.AGENT_TIMEOUT_SECONDS == 60
         assert orch.PHASE_WATCHDOG_SECONDS == 600
+        assert orch.EVOLUTION_TIMEOUT_SECONDS == 600
+        assert orch.DISCOVERY_CHANNEL_TIMEOUT_SECONDS == 180
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +309,7 @@ class TestPhaseTestPatterns:
     @pytest.mark.asyncio
     async def test_patterns_tested_with_real_db(self, db_session: AsyncSession):
         """Seed real patterns and verify they are queried and tested."""
-        patterns = await _seed_patterns(db_session, count=3)
+        await _seed_patterns(db_session, count=3)
 
         orch = BacktestOrchestrator()
         orch._running = True
@@ -399,7 +402,7 @@ class TestPhaseTestAgents:
     @pytest.mark.asyncio
     async def test_agents_tested_with_real_db(self, db_session: AsyncSession):
         """Seed real agents and verify they are queried and tested."""
-        agents = await _seed_agents(db_session, count=4)
+        await _seed_agents(db_session, count=4)
 
         orch = BacktestOrchestrator()
         orch._running = True
@@ -447,7 +450,7 @@ class TestPhaseTestAgents:
     @pytest.mark.asyncio
     async def test_agent_error_does_not_crash_phase(self, db_session: AsyncSession):
         """If one agent backtest errors, others should still complete."""
-        agents = await _seed_agents(db_session, count=3)
+        await _seed_agents(db_session, count=3)
 
         call_count = 0
 

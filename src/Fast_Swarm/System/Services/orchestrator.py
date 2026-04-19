@@ -22,6 +22,7 @@ This prevents:
 """
 
 import asyncio
+import contextlib
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -32,6 +33,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 class PipelinePhase(Enum):
     """Current phase of the backtest pipeline."""
+
     IDLE = "idle"
     LOADING_WINDOWS = "loading_windows"
     TESTING_PATTERNS = "testing_patterns"
@@ -44,6 +46,7 @@ class PipelinePhase(Enum):
 @dataclass
 class PipelineState:
     """Current state of the orchestrator pipeline."""
+
     phase: PipelinePhase = PipelinePhase.IDLE
     started_at: datetime | None = None
 
@@ -85,14 +88,31 @@ class BacktestOrchestrator:
     # Configuration
     PATTERNS_PER_BATCH = 500  # Patterns to test per window
     AGENTS_PER_BATCH = 100  # Agents to test per window
+    AGENTS_COMMIT_EVERY = 5  # DR 2026-04-06: commit every N agents to bound transaction size
     WINDOWS_PER_BATCH = 1  # Windows to load per batch (1 = test one at a time)
     WINDOWS_BEFORE_EVOLUTION = 50  # Test this many windows before evolution/discovery
-    PARALLEL_TESTS = 8  # Tuned for 128GB system with PostgreSQL memory fix
+    PARALLEL_TESTS = 1  # DR 2026-04-06: serialized — sharing one AsyncSession across coroutines was the cause of the 2026-04-02 stall
     COOLDOWN_SECONDS = 60  # Pause between cycles
     MAX_CONSECUTIVE_ERRORS = 3  # Stop after this many errors
 
     # Timeout settings (prevent freezing)
     PATTERN_TIMEOUT_SECONDS = 30  # Max time per pattern test before skip
+    # Per-channel timeout in Phase 5. Channel #1 (LLM) typically completes in
+    # 15-30s including the Ollama call; Channel #4 (ML stats) in 13-20s on
+    # ~10K-trade samples. 180s gives generous headroom for either to slow
+    # down without wedging the orchestrator.
+    DISCOVERY_CHANNEL_TIMEOUT_SECONDS = 180
+    # Hard ceiling on Phase 4 (evolution). The cycle has many sub-phases
+    # (Phase 1 agent backtest, Phase 1b OOS validation, breeding, cloning,
+    # culling, etc.) any of which can stall on stale candles, lock contention,
+    # or session poisoning. Only Phase 0.5 was previously protected (via an
+    # asyncio.wait_for inside evolution_cycle_service); the rest were bare
+    # awaits and Phase 1 has been observed running without ever finishing.
+    # 600s = 10 minutes is generous for the agent backtest workload (100
+    # agents x ~34 windows on healthy data) and bounded enough that a hung
+    # sub-phase cannot prevent Phase 5 (discovery + cull) from running on
+    # the next tick.
+    EVOLUTION_TIMEOUT_SECONDS = 600
     AGENT_TIMEOUT_SECONDS = 60  # Max time per agent test before skip
     PHASE_WATCHDOG_SECONDS = 600  # 10 minutes - kill phase if no progress
 
@@ -148,59 +168,105 @@ class BacktestOrchestrator:
 
         if self._task:
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
 
         self.state.phase = PipelinePhase.IDLE
         print("[Orchestrator] Stopped")
 
     async def _run_pipeline(self):
-        """Main pipeline loop - runs phases sequentially."""
+        """
+        Main pipeline loop - runs phases sequentially.
+
+        Session lifetimes are scoped per logical phase group, NOT per outer
+        cycle, so a poisoned session in one phase cannot block the next:
+
+        - Inner loop (Phases 1-3): one shared session for all 50 windows
+          (~25 min). Phase 2 has its own per-pattern timeout + phase-level
+          watchdog. Phase 3 already uses per-agent sub-sessions internally.
+        - Phase 4 (evolution): own session, wrapped in asyncio.wait_for so
+          a hung sub-phase (Phase 1 agent backtest, Phase 1b OOS, etc.)
+          can never wedge the orchestrator. On timeout the session is
+          rolled back and closed, then Phase 5 still runs cleanly.
+        - Phase 5 (discovery + cull): own fresh session. Each channel and
+          the cull have their own internal timeouts already.
+
+        This three-session shape was added 2026-04-08 after a trace showed
+        Phase 4 wedging on a long-lived shared session and starving Phase 5.
+        Precedent: the DR 2026-04-06 per-agent-session refactor in
+        _phase_test_agents (orchestrator.py:506-520).
+        """
         from Fast_Swarm.Database import async_session_maker
 
         while self._running:
             try:
-                async with async_session_maker() as session:
-                    # Test multiple windows before evolution
-                    windows_tested = 0
-
+                # ---- Inner loop: Phases 1-3 share one session (~25 min) ----
+                windows_tested = 0
+                async with async_session_maker() as inner_session:
                     for _ in range(self.WINDOWS_BEFORE_EVOLUTION):
                         if not self._running:
                             break
 
                         # Phase 1: Load 1 window
-                        await self._phase_load_windows(session)
+                        await self._phase_load_windows(inner_session)
 
                         if not self._current_windows:
                             print("[Orchestrator] No windows loaded, skipping")
                             continue
 
                         # Phase 2: Test patterns on this window
-                        await self._phase_test_patterns(session)
+                        await self._phase_test_patterns(inner_session)
 
                         # Phase 3: Test agents on this SAME window
-                        await self._phase_test_agents(session)
+                        await self._phase_test_agents(inner_session)
 
                         windows_tested += 1
-                        print(f"[Orchestrator] Window {windows_tested}/{self.WINDOWS_BEFORE_EVOLUTION} complete")
+                        print(
+                            f"[Orchestrator] Window {windows_tested}/{self.WINDOWS_BEFORE_EVOLUTION} complete"
+                        )
 
-                    # Phase 4: Evolution cycle (after testing many windows)
-                    await self._phase_evolution(session)
+                if not self._running:
+                    break
 
-                    # Phase 5: Pattern discovery
-                    await self._phase_pattern_discovery(session)
+                # ---- Phase 4: own session, hard timeout, isolated failure ----
+                async with async_session_maker() as evo_session:
+                    try:
+                        await asyncio.wait_for(
+                            self._phase_evolution(evo_session),
+                            timeout=self.EVOLUTION_TIMEOUT_SECONDS,
+                        )
+                    except asyncio.TimeoutError:
+                        print(
+                            f"[Orchestrator] Phase 4 TIMEOUT after "
+                            f"{self.EVOLUTION_TIMEOUT_SECONDS}s — skipping to Phase 5"
+                        )
+                        try:
+                            await evo_session.rollback()
+                        except Exception:
+                            pass
 
-                    # Cycle complete
-                    self.state.cycles_completed += 1
-                    self.state.last_cycle_at = datetime.utcnow()
-                    self.state.consecutive_errors = 0
+                if not self._running:
+                    break
 
-                    print(f"[Orchestrator] Cycle {self.state.cycles_completed} complete ({windows_tested} windows tested)")
+                # ---- Phase 5: own session, channels + cull ----
+                # Channels and cull each have their own internal try/except
+                # + DISCOVERY_CHANNEL_TIMEOUT_SECONDS so this outer wrapper
+                # just provides a fresh session lifetime for the phase.
+                async with async_session_maker() as disc_session:
+                    await self._phase_pattern_discovery(disc_session)
 
-                    # Cooldown before next cycle
-                    await self._phase_cooldown()
+                # Cycle complete
+                self.state.cycles_completed += 1
+                self.state.last_cycle_at = datetime.utcnow()
+                self.state.consecutive_errors = 0
+
+                print(
+                    f"[Orchestrator] Cycle {self.state.cycles_completed} complete "
+                    f"({windows_tested} windows tested)"
+                )
+
+                # Cooldown before next cycle
+                await self._phase_cooldown()
 
             except asyncio.CancelledError:
                 raise
@@ -223,7 +289,7 @@ class BacktestOrchestrator:
         print("[Orchestrator] Phase 1: Loading windows from pool...")
 
         from Fast_Swarm.local_agents.backtest.data import LazyCandleCache
-        from Fast_Swarm.local_agents.backtest.windows import get_pool_stats, get_windows, is_initialized
+        from Fast_Swarm.local_agents.backtest.windows import get_windows, is_initialized
 
         # Check pool is initialized
         if not is_initialized():
@@ -260,7 +326,9 @@ class BacktestOrchestrator:
                 # Check if enrichment produced usable indicators
                 has_indicators = "rsi_14" in df.columns and df["rsi_14"].notna().sum() > 50
                 if not has_indicators:
-                    print(f"[Orchestrator] Window {w.symbol}/{w.timeframe} has no enriched indicators — skipping pattern tests")
+                    print(
+                        f"[Orchestrator] Window {w.symbol}/{w.timeframe} has no enriched indicators — skipping pattern tests"
+                    )
                     self._current_windows = []  # Empty = phase 2 skips
                     return
             except Exception as e:
@@ -386,11 +454,13 @@ class BacktestOrchestrator:
 
                     collected_results.append((pattern, result))
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     self.state.patterns_skipped_timeout += 1
                     self.state.last_progress_at = datetime.utcnow()
                     collected_results.append((pattern, {"status": "timeout", "runs": 1}))
-                    print(f"[Orchestrator] TIMEOUT: Pattern {pattern.pattern_id[:8]} exceeded {self.PATTERN_TIMEOUT_SECONDS}s")
+                    print(
+                        f"[Orchestrator] TIMEOUT: Pattern {pattern.pattern_id[:8]} exceeded {self.PATTERN_TIMEOUT_SECONDS}s"
+                    )
                 except Exception as e:
                     self.state.last_progress_at = datetime.utcnow()
                     print(f"[Orchestrator] Error testing pattern {pattern.pattern_id[:8]}: {e}")
@@ -413,10 +483,8 @@ class BacktestOrchestrator:
             await asyncio.gather(*[test_one_pattern(p, i) for i, p in enumerate(patterns)])
         finally:
             watchdog_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await watchdog_task
-            except asyncio.CancelledError:
-                pass
 
         # 3. WRITE: Apply all results and persist in one transaction
         if collected_results:
@@ -435,6 +503,7 @@ class BacktestOrchestrator:
             if all_trade_records:
                 try:
                     from Fast_Swarm.Trades.Services.trade_service import persist_backtest_trades
+
                     total_trades_persisted = await persist_backtest_trades(
                         session, all_trade_records, source="pattern_backtest"
                     )
@@ -444,7 +513,9 @@ class BacktestOrchestrator:
             try:
                 await session.commit()
                 trades_with_results = sum(1 for _, r in collected_results if r.get("total_trades", 0) > 0)
-                print(f"[Orchestrator] Persisted {len(collected_results)} patterns ({trades_with_results} with trades, {total_trades_persisted} trade records)")
+                print(
+                    f"[Orchestrator] Persisted {len(collected_results)} patterns ({trades_with_results} with trades, {total_trades_persisted} trade records)"
+                )
             except Exception as e:
                 print(f"[Orchestrator] Batch commit error: {e}")
                 await session.rollback()
@@ -452,16 +523,16 @@ class BacktestOrchestrator:
         await session.commit()
 
         # Summary with diagnostic warning if many patterns produced 0 trades
-        timeouts = sum(1 for r in results if r.get("status") == "timeout")
+        timeouts = sum(1 for r in collected_results if r[1].get("status") == "timeout")
         zero_pct = (zero_trade_count / len(patterns) * 100) if patterns else 0
 
         summary = f"[Orchestrator] Tested {tested_count}/{self.state.patterns_total} patterns"
         if timeouts > 0:
             summary += f" (timeouts={timeouts})"
         if watchdog_triggered:
-            summary += " ⚠️ WATCHDOG KILLED"
+            summary += " [!] WATCHDOG KILLED"
         if zero_pct > 50:
-            summary += f" ⚠️ {zero_pct:.0f}% had 0 trades - check indicator enrichment!"
+            summary += f" [!] {zero_pct:.0f}% had 0 trades - check indicator enrichment!"
         print(summary)
 
     async def _phase_test_agents(self, session: AsyncSession):
@@ -489,31 +560,51 @@ class BacktestOrchestrator:
             print("[Orchestrator] No agents to test")
             return
 
-        # Test agents in parallel batches
+        # DR 2026-04-06: serialized + per-agent session. The original code ran
+        # 8 coroutines against the same AsyncSession and committed all dirty
+        # agents in one final flush, which crashed the connection on
+        # 2026-04-02 with `OperationalError: server closed the connection
+        # unexpectedly`. Each agent now runs in its own AsyncSession so that
+        # one bad write or connection reset cannot poison the rest of the
+        # phase. Agent IDs are pulled out before the loop to avoid lazy
+        # attribute reloads against an expired session.
+        from sqlalchemy.exc import OperationalError, DBAPIError
+        from sqlmodel import select as _sm_select
+
+        from Fast_Swarm.Agents.Models.agent_models import Agent as _Agent
         from Fast_Swarm.Agents.Services.backtest_service import AgentBacktestService
+        from Fast_Swarm.Database import async_session_maker
 
+        agent_id_list = [a.agent_id for a in agents]
         service = AgentBacktestService()
-        semaphore = asyncio.Semaphore(self.PARALLEL_TESTS)
 
-        async def test_one_agent(agent):
-            async with semaphore:
-                if not self._running:
-                    return
-                try:
+        for agent_id in agent_id_list:
+            if not self._running:
+                break
+            try:
+                async with async_session_maker() as agent_session:
+                    fetched = (
+                        await agent_session.execute(
+                            _sm_select(_Agent).where(_Agent.agent_id == agent_id)
+                        )
+                    ).scalars().first()
+                    if fetched is None:
+                        continue
                     await service.backtest_agent_on_windows(
-                        session,
-                        agent,
+                        agent_session,
+                        fetched,
                         self._current_windows,
                         preloaded_candles=self._preloaded_candles,
                     )
-                    self.state.agents_tested += 1
-                except Exception as e:
-                    print(f"[Orchestrator] Error testing agent {agent.agent_id}: {e}")
+                    await agent_session.commit()
+                self.state.agents_tested += 1
+            except (OperationalError, DBAPIError) as e:
+                print(f"[Orchestrator] DB error testing agent {agent_id}: {type(e).__name__}: {e}")
+                continue
+            except Exception as e:
+                print(f"[Orchestrator] Error testing agent {agent_id}: {type(e).__name__}: {e}")
+                continue
 
-        # Run all agent tests with concurrency limit
-        await asyncio.gather(*[test_one_agent(a) for a in agents])
-
-        await session.commit()
         print(f"[Orchestrator] Tested {self.state.agents_tested}/{self.state.agents_total} agents")
 
     async def _phase_evolution(self, session: AsyncSession):
@@ -533,20 +624,213 @@ class BacktestOrchestrator:
             print(f"[Orchestrator] Evolution error: {e}")
 
     async def _phase_pattern_discovery(self, session: AsyncSession):
-        """Phase 5: Run pattern discovery."""
+        """
+        Phase 5: Run pattern discovery across all enabled channels.
+
+        Each channel runs in its own try/except so a failure in one cannot
+        suppress the others. Channels are also independently timed-out so
+        a hung provider (e.g. unreachable LLM, slow DB query) cannot wedge
+        the orchestrator.
+
+        Currently wired:
+        - Channel #1 (LLM chaos discovery) — utilities.pattern_discovery
+          via Patterns.Services.discovery_service.PatternDiscoveryService
+        - Channel #4 (ML statistical discovery) — utilities.ml_pattern_discovery
+        - Channel #3 (academic catalog) — utilities.academic_pattern_discovery
+        - Channel #2 (web TA scraping) — utilities.web_pattern_discovery
+        """
         self.state.phase = PipelinePhase.PATTERN_DISCOVERY
         print("[Orchestrator] Phase 5: Running pattern discovery...")
 
+        # --- Channel #1: LLM chaos discovery -----------------------------
         try:
             from Fast_Swarm.Patterns.Services.discovery_service import PatternDiscoveryService
 
             service = PatternDiscoveryService()
-            result = await service.run_discovery_cycle(session)
-
-            print(f"[Orchestrator] Pattern discovery complete: {result}")
-
+            result = await asyncio.wait_for(
+                service.run_discovery_cycle(session),
+                timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
+            )
+            print(f"[Orchestrator] Channel #1 (LLM chaos) complete: {result}")
+        except asyncio.TimeoutError:
+            print(
+                f"[Orchestrator] Channel #1 (LLM chaos) TIMEOUT after "
+                f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
+            )
+            try:
+                await session.rollback()
+            except Exception:
+                pass
         except Exception as e:
-            print(f"[Orchestrator] Pattern discovery error: {e}")
+            print(f"[Orchestrator] Channel #1 (LLM chaos) error: {e}")
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+
+        # --- Channel #4: ML statistical discovery ------------------------
+        try:
+            from Fast_Swarm.utilities.ml_pattern_discovery import MLPatternDiscoveryService
+
+            ml_service = MLPatternDiscoveryService()
+            ml_result = await asyncio.wait_for(
+                ml_service.run_discovery_cycle(session),
+                timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
+            )
+            print(f"[Orchestrator] Channel #4 (ML stats) complete: {ml_result.to_dict()}")
+        except asyncio.TimeoutError:
+            print(
+                f"[Orchestrator] Channel #4 (ML stats) TIMEOUT after "
+                f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
+            )
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+        except Exception as e:
+            print(f"[Orchestrator] Channel #4 (ML stats) error: {e}")
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+
+        # --- Channel #3: Academic pattern catalog -----------------------
+        # Deterministic catalog of ~16 base patterns × variants × 5 exit
+        # modulations from peer-reviewed research (Wilder, Bollinger, Lane,
+        # Brock-Lakonishok-LeBaron, Caporale-Plastun, etc.). Cycles through
+        # the catalog with deterministic exit variation, so the entry_hash
+        # dedup catches re-runs and we converge on a stable population of
+        # ~30 academic patterns rather than re-inserting the same set
+        # every cycle.
+        try:
+            from Fast_Swarm.utilities.academic_pattern_discovery import (
+                AcademicPatternDiscoveryService,
+            )
+
+            academic_service = AcademicPatternDiscoveryService()
+            academic_result = await asyncio.wait_for(
+                academic_service.run_discovery_cycle(session),
+                timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
+            )
+            print(
+                f"[Orchestrator] Channel #3 (academic) complete: "
+                f"{academic_result.to_dict()}"
+            )
+        except asyncio.TimeoutError:
+            print(
+                f"[Orchestrator] Channel #3 (academic) TIMEOUT after "
+                f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
+            )
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+        except Exception as e:
+            print(f"[Orchestrator] Channel #3 (academic) error: {e}")
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+
+        # --- Channel #2: Web TA scraping ---------------------------------
+        # Scrapes a curated list of TA-content sites (Investopedia, BabyPips,
+        # StockCharts ChartSchool, TradingView ideas) and converts the prose
+        # into pattern records via the same LLM chain channel #1 uses. v1
+        # uses 4 hardcoded scrapers with hardcoded seed URL lists; the
+        # 7-day HTML cache (scraped_ta_pages) keeps steady-state network
+        # traffic near zero after the first warm-up cycle.
+        try:
+            from Fast_Swarm.utilities.web_pattern_discovery import (
+                WebPatternDiscoveryService,
+            )
+
+            web_service = WebPatternDiscoveryService()
+            web_result = await asyncio.wait_for(
+                web_service.run_discovery_cycle(session),
+                timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
+            )
+            print(
+                f"[Orchestrator] Channel #2 (web scrape) complete: "
+                f"{web_result.to_dict()}"
+            )
+        except asyncio.TimeoutError:
+            print(
+                f"[Orchestrator] Channel #2 (web scrape) TIMEOUT after "
+                f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
+            )
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+        except Exception as e:
+            print(f"[Orchestrator] Channel #2 (web scrape) error: {e}")
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+
+        # --- Adaptive pattern cull ---------------------------------------
+        # After both channels add new patterns, prune the worst. The cull
+        # rate scales with population: 0% below 150, 10% at 500, 30% at
+        # 1000, capped above. New patterns (< ADAPTIVE_CULL_MIN_RUNS) are
+        # immune so they get a chance to be backtested first.
+        try:
+            from Fast_Swarm.Patterns.Services.cull_service import PatternCullService
+
+            cull_service = PatternCullService()
+            cull_result = await asyncio.wait_for(
+                cull_service.cull_patterns_adaptive(session),
+                timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
+            )
+            print(f"[Orchestrator] Adaptive cull complete: {cull_result}")
+        except asyncio.TimeoutError:
+            print(
+                f"[Orchestrator] Adaptive cull TIMEOUT after "
+                f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
+            )
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+        except Exception as e:
+            print(f"[Orchestrator] Adaptive cull error: {e}")
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+
+        # --- Decay detection (throttled) ---------------------------------
+        # Run detect_decay every Nth cycle to flag patterns whose peak
+        # fitness has dropped meaningfully. Demoted patterns go to Tier 3
+        # but stay active — they get re-tested at low priority. Decay is
+        # complementary to cull: cull catches the bottom of CURRENT
+        # rankings, decay catches patterns that USED to be good and have
+        # eroded.
+        # Throttle: every 10 orchestrator cycles. With ~20 min/cycle that
+        # works out to roughly once every 3 hours.
+        cycle_num = self.state.cycles_completed + 1
+        if cycle_num % 10 == 0:
+            try:
+                decay_result = await asyncio.wait_for(
+                    cull_service.detect_decay(session),
+                    timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
+                )
+                print(f"[Orchestrator] Decay detection complete: {decay_result.get('decaying_count', 0)} flagged")
+            except asyncio.TimeoutError:
+                print(
+                    f"[Orchestrator] Decay detection TIMEOUT after "
+                    f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
+                )
+                try:
+                    await session.rollback()
+                except Exception:
+                    pass
+            except Exception as e:
+                print(f"[Orchestrator] Decay detection error: {e}")
+                try:
+                    await session.rollback()
+                except Exception:
+                    pass
 
     async def _phase_cooldown(self):
         """Cooldown phase between cycles."""
