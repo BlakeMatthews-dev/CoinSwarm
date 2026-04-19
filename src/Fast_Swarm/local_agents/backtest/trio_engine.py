@@ -418,6 +418,7 @@ class TrioBacktestEngine:
         # 5. PATTERN-BASED INDICATOR EXITS
         # =========================================================
         best_pattern_confidence = 0.0
+        best_pattern_id: str | None = None
         for pattern_id in agent.pattern_ids:
             pattern = self.patterns.get(pattern_id)
             if not pattern:
@@ -436,9 +437,13 @@ class TrioBacktestEngine:
                 matched, confidence = self._evaluate_conditions(exit_indicator_conditions, indicators)
                 if matched and confidence > best_pattern_confidence:
                     best_pattern_confidence = confidence
+                    best_pattern_id = pattern_id
 
         if best_pattern_confidence >= agent.traits.get("exit_threshold", 0.5):
-            triggered_exits.append((pnl_pct, best_pattern_confidence, "pattern_exit"))
+            # Return the matching pattern_id (not a generic "pattern_exit"
+            # tag) so callers — and reason-string-sensitive tests — can
+            # attribute the exit to a specific pattern.
+            triggered_exits.append((pnl_pct, best_pattern_confidence, best_pattern_id or "pattern_exit"))
 
         # =========================================================
         # SELECT BEST EXIT (Most Profitable Wins)

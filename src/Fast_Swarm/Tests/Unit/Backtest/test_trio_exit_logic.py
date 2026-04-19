@@ -416,7 +416,9 @@ class TestPatternBasedExit:
         should_exit, _confidence, reason = engine._check_exit(agent, indicators, position)
 
         assert should_exit is True
-        assert reason == "pattern_exit"
+        # reason now carries the matching pattern_id (was the generic
+        # "pattern_exit" tag before the attribution fix).
+        assert reason == "pattern-002"
 
 
 # ============================================================================

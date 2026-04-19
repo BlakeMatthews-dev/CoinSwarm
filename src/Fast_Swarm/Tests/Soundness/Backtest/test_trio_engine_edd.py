@@ -448,11 +448,16 @@ class TestCheckExitEdgeCases:
         """
         CONTRACT: Dict exit_conditions without 'conditions' key doesn't crash.
         """
-        # Add a pattern with dict exit but no conditions key
+        # Add a pattern with dict exit but no conditions key. Values are
+        # fractions (0.15 = 15%) to match the engine's convention —
+        # original fixture used 5.0 / -3.0, which with the engine's
+        # `pnl_pct <= -sl_pct` comparison evaluated to `0 <= 3.0 = True`
+        # and spuriously triggered the SL exit when the test intent was
+        # "nothing should fire at pnl=0".
         engine_with_patterns.patterns["pnl_only"] = {
             "pattern_id": "pnl_only",
             "entry_conditions": [{"indicator": "rsi_14", "operator": "<", "value": 30}],
-            "exit_conditions": {"take_profit_pct": 5.0, "stop_loss_pct": -3.0},  # No conditions list
+            "exit_conditions": {"take_profit_pct": 0.15, "stop_loss_pct": 0.05},  # No conditions list
         }
 
         agent = MockAgent.with_patterns(["pnl_only"])
