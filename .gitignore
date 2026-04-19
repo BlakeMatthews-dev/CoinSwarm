@@ -58,3 +58,7 @@ audit_output/
 **/audit*
 *report*
 server.log
+
+# Test/benchmark artifacts regenerated on every run — never source
+.hypothesis/
+src/Fast_Swarm/Tests/Performance/benchmark_results.json
