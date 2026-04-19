@@ -25,16 +25,16 @@ from .pattern_priority import (
 )
 
 __all__ = [
-    # Priority
-    "Priority",
-    "get_prioritized_patterns",
-    "update_priority_after_backtest",
-    "recalculate_all_priorities",
-    # Backtest
-    "backtest_pattern_on_windows",
-    "generate_random_windows",
-    "calculate_metrics_for_trades",
+    "DiscoveryCycleResult",
     # Discovery
     "PatternDiscoveryScheduler",
-    "DiscoveryCycleResult",
+    # Priority
+    "Priority",
+    # Backtest
+    "backtest_pattern_on_windows",
+    "calculate_metrics_for_trades",
+    "generate_random_windows",
+    "get_prioritized_patterns",
+    "recalculate_all_priorities",
+    "update_priority_after_backtest",
 ]
