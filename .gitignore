@@ -52,6 +52,7 @@ __pycache__/Database.cpython-312.pyc
 *.png
 *.db
 *.sql
+!migrations/*.sql
 data/
 audit_output/
 **/audit*
