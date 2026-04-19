@@ -347,12 +347,18 @@ class TrioBacktestEngine:
         # =========================================================
         # 2. STOP LOSS (Capital Preservation)
         # =========================================================
+        # exit_conditions can be either a dict (with stop_loss_pct /
+        # take_profit_pct / conditions keys) or a list (pure indicator
+        # conditions, no SL/TP overrides — treated as defaults). Both shapes
+        # are produced by the discovery channels, so the SL/TP lookups below
+        # must tolerate either.
         for pattern_id in agent.pattern_ids:
             pattern = self.patterns.get(pattern_id)
             if not pattern:
                 continue
             exit_conditions = pattern.get("exit_conditions", {})
-            sl_pct = exit_conditions.get("stop_loss_pct", 0.05)  # Default 5%
+            # Fall back to default if list-shaped (no per-pattern SL override)
+            sl_pct = exit_conditions.get("stop_loss_pct", 0.05) if isinstance(exit_conditions, dict) else 0.05
             if pnl_pct <= -sl_pct:
                 # Value = how much loss we're limiting (less negative = better)
                 triggered_exits.append((pnl_pct, 1.0, "stop_loss"))
@@ -366,7 +372,7 @@ class TrioBacktestEngine:
             if not pattern:
                 continue
             exit_conditions = pattern.get("exit_conditions", {})
-            tp_pct = exit_conditions.get("take_profit_pct", 0.15)  # Default 15%
+            tp_pct = exit_conditions.get("take_profit_pct", 0.15) if isinstance(exit_conditions, dict) else 0.15
             if pnl_pct >= tp_pct:
                 # Value = profit captured (higher = better)
                 triggered_exits.append((pnl_pct, 1.0, "take_profit"))
@@ -416,7 +422,16 @@ class TrioBacktestEngine:
             pattern = self.patterns.get(pattern_id)
             if not pattern:
                 continue
-            exit_indicator_conditions = pattern.get("exit_conditions", {}).get("conditions", [])
+            # Same list-vs-dict tolerance as the SL/TP loops above:
+            #   dict shape:  {"conditions": [...], ...}
+            #   list shape:  [...] (pure indicator conditions, no wrapper)
+            exit_conditions = pattern.get("exit_conditions", {})
+            if isinstance(exit_conditions, list):
+                exit_indicator_conditions = exit_conditions
+            elif isinstance(exit_conditions, dict):
+                exit_indicator_conditions = exit_conditions.get("conditions", [])
+            else:
+                exit_indicator_conditions = []
             if exit_indicator_conditions:
                 matched, confidence = self._evaluate_conditions(exit_indicator_conditions, indicators)
                 if matched and confidence > best_pattern_confidence:

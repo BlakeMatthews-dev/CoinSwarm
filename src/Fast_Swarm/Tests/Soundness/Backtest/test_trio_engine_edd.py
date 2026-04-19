@@ -91,7 +91,9 @@ class MockTrioDataBundle:
 # If imports fail due to dependencies, tests will be skipped
 try:
     from Fast_Swarm.local_agents.backtest.trio_engine import (
+        Holding,
         TrioBacktestEngine,
+        TrioPosition,
         TrioTradeRecord,
         calculate_trio_metrics,
     )
@@ -99,6 +101,19 @@ try:
     TRIO_ENGINE_AVAILABLE = True
 except ImportError:
     TRIO_ENGINE_AVAILABLE = False
+
+
+def _active_position() -> "TrioPosition":
+    """Shared helper: TrioPosition in BTC with a positive entry price, so
+    _check_exit gets past its USD / zero-price early returns and exercises
+    the pattern-condition path the tests care about."""
+    return TrioPosition(
+        holding=Holding.BTC,
+        amount=0.1,
+        entry_price=100.0,
+        entry_timestamp=0,
+        btc_equivalent=0.1,
+    )
 
 
 # =============================================================================
@@ -385,14 +400,19 @@ class TestCheckEntryEdgeCases:
 class TestCheckExitEdgeCases:
     """CONTRACT: _check_exit handles all edge cases and formats gracefully."""
 
+    # All six tests use _active_position() and pass `close` so _check_exit's
+    # USD / zero-price guards don't short-circuit before the
+    # pattern-condition path under test.
+
     def test_empty_pattern_ids(self, engine_with_patterns):
         """
         CONTRACT: Agent with no patterns returns no exit signal.
         """
         agent = MockAgent.empty()
-        indicators = {"rsi_14": 75}
+        indicators = {"rsi_14": 75, "close": 100.0}
+        position = _active_position()
 
-        triggered, confidence, pattern_id = engine_with_patterns._check_exit(agent, indicators)
+        triggered, confidence, pattern_id = engine_with_patterns._check_exit(agent, indicators, position)
 
         assert triggered is False
         assert confidence == 0.0
@@ -403,9 +423,10 @@ class TestCheckExitEdgeCases:
         CONTRACT: List-format exit_conditions evaluated correctly.
         """
         agent = MockAgent.with_patterns(["rsi_oversold"], min_threshold=0.3)
-        indicators = {"rsi_14": 75}  # Above 70, should trigger exit
+        indicators = {"rsi_14": 75, "close": 100.0}  # Above 70, should trigger exit
+        position = _active_position()
 
-        triggered, _, pattern_id = engine_with_patterns._check_exit(agent, indicators)
+        triggered, _, pattern_id = engine_with_patterns._check_exit(agent, indicators, position)
 
         assert triggered is True
         assert pattern_id == "rsi_oversold"
@@ -415,9 +436,10 @@ class TestCheckExitEdgeCases:
         CONTRACT: Dict-format exit_conditions with nested 'conditions' list evaluated.
         """
         agent = MockAgent.with_patterns(["rsi_dict_exit"], min_threshold=0.3)
-        indicators = {"rsi_14": 70}  # Above 65, should trigger
+        indicators = {"rsi_14": 70, "close": 100.0}  # Above 65, should trigger
+        position = _active_position()
 
-        triggered, _, pattern_id = engine_with_patterns._check_exit(agent, indicators)
+        triggered, _, pattern_id = engine_with_patterns._check_exit(agent, indicators, position)
 
         assert triggered is True
         assert pattern_id == "rsi_dict_exit"
@@ -434,9 +456,10 @@ class TestCheckExitEdgeCases:
         }
 
         agent = MockAgent.with_patterns(["pnl_only"])
-        indicators = {"rsi_14": 75}
+        indicators = {"rsi_14": 75, "close": 100.0}
+        position = _active_position()
 
-        triggered, _, _ = engine_with_patterns._check_exit(agent, indicators)
+        triggered, _, _ = engine_with_patterns._check_exit(agent, indicators, position)
 
         # Should not crash, and should return False (no indicator conditions to match)
         assert triggered is False
@@ -446,9 +469,10 @@ class TestCheckExitEdgeCases:
         CONTRACT: Empty exit_conditions dict skipped without crash.
         """
         agent = MockAgent.with_patterns(["empty_conditions"])
-        indicators = {"rsi_14": 75}
+        indicators = {"rsi_14": 75, "close": 100.0}
+        position = _active_position()
 
-        triggered, _, _ = engine_with_patterns._check_exit(agent, indicators)
+        triggered, _, _ = engine_with_patterns._check_exit(agent, indicators, position)
 
         assert triggered is False
 
@@ -457,9 +481,10 @@ class TestCheckExitEdgeCases:
         CONTRACT: Pattern without exit_conditions key handled.
         """
         agent = MockAgent.with_patterns(["missing_conditions"])
-        indicators = {"rsi_14": 75}
+        indicators = {"rsi_14": 75, "close": 100.0}
+        position = _active_position()
 
-        triggered, _, _ = engine_with_patterns._check_exit(agent, indicators)
+        triggered, _, _ = engine_with_patterns._check_exit(agent, indicators, position)
 
         assert triggered is False
 
