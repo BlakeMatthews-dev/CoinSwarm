@@ -27,12 +27,18 @@ async def fetch_indicators_at_timestamp(
     # Handle both seconds and milliseconds timestamps
     ts_seconds = timestamp / 1000.0 if timestamp > 10_000_000_000 else float(timestamp)
 
+    # DR 2026-04-08: removed `supertrend, supertrend_direction` from the
+    # SELECT — they don't exist as columns in enhanced_candles. Every call
+    # was raising psycopg.errors.UndefinedColumn and poisoning the active
+    # transaction (the trade-persist hot path silently disables itself
+    # to avoid this; see Trades/Services/trade_service.py:251 fetch_indicators
+    # default=False). With this fix, fetch_indicators=True is safe again.
     result = await session.execute(
         text("""
             SELECT
                 rsi_14, macd_line, macd_signal, atr_14, adx_14,
                 bb_upper, bb_lower, stoch_k, stoch_d, cci_14,
-                obv, supertrend, supertrend_direction, regime
+                obv, regime
             FROM enhanced_candles
             WHERE symbol = :symbol
             AND time = to_timestamp(:ts)
@@ -58,8 +64,6 @@ async def fetch_indicators_at_timestamp(
         "stoch_d": row.stoch_d,
         "cci_14": row.cci_14,
         "obv": row.obv,
-        "supertrend": row.supertrend,
-        "supertrend_direction": row.supertrend_direction,
         "regime": row.regime,
     }
 
@@ -102,14 +106,19 @@ async def fetch_indicators_batch(
             seen.add(key)
             unique_lookups.append(key)
 
-    # Individual point lookups are fast (~2ms each) on TimescaleDB indexes
+    # Individual point lookups are fast (~2ms each) on TimescaleDB indexes.
+    # DR 2026-04-08: removed `supertrend, supertrend_direction` from the
+    # SELECT — they don't exist as columns in enhanced_candles. Every call
+    # was raising psycopg.errors.UndefinedColumn and poisoning the active
+    # transaction (which is why fetch_indicators=False is the default at
+    # line 251 — to avoid corrupting the trade-persist hot path).
     for symbol, ts_seconds in unique_lookups:
         result = await session.execute(
             text("""
                 SELECT
                     rsi_14, macd_line, macd_signal, atr_14, adx_14,
                     bb_upper, bb_lower, stoch_k, stoch_d, cci_14,
-                    obv, supertrend, supertrend_direction, regime
+                    obv, regime
                 FROM enhanced_candles
                 WHERE symbol = :symbol
                 AND time = to_timestamp(:ts)
@@ -133,8 +142,6 @@ async def fetch_indicators_batch(
                 "stoch_d": row.stoch_d,
                 "cci_14": row.cci_14,
                 "obv": row.obv,
-                "supertrend": row.supertrend,
-                "supertrend_direction": row.supertrend_direction,
                 "regime": row.regime,
             }
 

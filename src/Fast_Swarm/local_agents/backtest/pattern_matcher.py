@@ -1171,8 +1171,25 @@ def evaluate_conditions(
             condition_details=[],
         )
 
+    # DR 2026-04-07: defensive type check. Some chaos-discovered patterns
+    # store entry_conditions / exit_conditions as a raw string (e.g.
+    # "rsi < 30 (RSI in oversold territory)") instead of a structured
+    # list/dict. Iterating .items() on those crashed the orchestrator and
+    # the pattern test path with `AttributeError: 'str' object has no
+    # attribute 'items'` for every agent that owned such a pattern.
+    # Treat any non-list / non-dict conditions value as "no evaluable
+    # conditions" so the agent can keep running.
+    if not isinstance(conditions, (list, dict)):
+        return MatchResult(
+            matched=False,
+            confidence=0.0,
+            conditions_met=0,
+            conditions_total=0,
+            condition_details=[],
+        )
+
     # Convert list format to dict format if needed, but keep original conditions for params
-    original_conditions_list = conditions if isinstance(conditions, list) else None
+    conditions if isinstance(conditions, list) else None
     if isinstance(conditions, list):
         conditions_dict = {}
         for cond in conditions:
@@ -1265,12 +1282,17 @@ def evaluate_conditions(
                 )
             continue
 
-        # Handle list thresholds (e.g., ["sideways", "uptrend"]) for 'in' operator
-        if isinstance(threshold, list) and operator == "in":
-            if isinstance(current_value, str):
+        # Handle list thresholds (e.g., ["sideways", "uptrend"]) for 'in' / 'not_in' operators.
+        # DR 2026-04-07: previously only 'in' was handled. Chaos patterns generated with
+        # operator='not_in' (e.g. trendRegime not_in ['downtrend']) fell through to the
+        # numeric branch and crashed evaluate_condition_confidence with
+        # "TypeError: must be real number, not str", spamming the orchestrator and
+        # paper-trading loops on every cycle for every agent that owned such a pattern.
+        if isinstance(threshold, list) and operator in ("in", "not_in"):
+            if operator == "in":
                 is_met = current_value in threshold
-            else:
-                is_met = current_value in threshold
+            else:  # not_in
+                is_met = current_value not in threshold
             details.append(
                 {
                     "indicator": indicator_name,
@@ -1287,8 +1309,8 @@ def evaluate_conditions(
                 confidences.append(1.0)
             continue
 
-        # Handle 'between' operator
-        if operator == "between" and isinstance(threshold, (list, tuple)) and len(threshold) == 2:
+        # Handle 'between' / 'not_between' operators
+        if operator in ("between", "not_between") and isinstance(threshold, (list, tuple)) and len(threshold) == 2:
             threshold_tuple = (float(threshold[0]), float(threshold[1]))
         else:
             threshold_tuple = threshold
