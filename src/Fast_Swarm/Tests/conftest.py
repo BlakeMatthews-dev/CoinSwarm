@@ -60,10 +60,31 @@ from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402  — has .ex
 @pytest_asyncio.fixture(scope="function")
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
     """
-    Create a database session with transaction rollback.
+    Create a database session with transaction rollback — SAVEPOINT pattern.
 
-    Each test runs in a transaction that gets rolled back,
-    ensuring test isolation without polluting the database.
+    DR 2026-04-19: rewritten from the old "open tx, yield, rollback, swallow
+    ResourceClosedError" approach because the *_real.py integration tests
+    call ``await session.commit()`` mid-test. Under the old fixture those
+    commits closed the outer transaction, teardown rollback no-op'd, and
+    every committed row leaked into coinswarm_test. At the time this
+    fixture was rewritten the DB had accumulated 2823 agent rows, 4345
+    coach rows, 1525 trios — enough leakage to make count assertions like
+    `assert len(agents) == 1` silently see the pollution and return wrong
+    numbers.
+
+    Canonical SQLAlchemy 2.x SAVEPOINT pattern:
+      1. Open a connection and begin the OUTER transaction.
+      2. Build the sessionmaker with
+         `join_transaction_mode="create_savepoint"`. With this mode each
+         session.commit() releases a savepoint within the outer txn
+         instead of committing the outer txn itself.
+      3. At teardown, rollback the outer txn. Everything — including every
+         "committed" mid-test row — is rolled back atomically.
+
+    Tests that depend on the actual commit semantics (e.g. testing two
+    concurrent sessions' visibility) need a different fixture. Everything
+    else can treat session.commit() as logically committing while staying
+    isolated.
     """
     # DR 2026-04-08: production uses psycopg (psycopg3) per Dockerfile, not
     # asyncpg. Using the asyncpg dialect here makes the fixture fail at import
@@ -80,23 +101,32 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
 
-    async_session_maker = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    connection = await engine.connect()
+    outer_tx = await connection.begin()
 
-    # NOTE: `async with session.begin()` commits on success — that's the wrong
-    # semantic for test isolation, since passing tests would leak inserts into
-    # the shared database. Open a transaction explicitly and always roll back.
-    #
-    # Some tests (esp. *_real.py integration tests) explicitly call
-    # `await session.commit()` mid-test. That closes the outer transaction,
-    # so the teardown rollback would raise `ResourceClosedError`. Swallow
-    # that specific error rather than failing the test in teardown.
+    # Bind session to THIS connection (not the engine) so it shares the
+    # outer_tx, and enable SAVEPOINT-mode nesting on commit.
+    async_session_maker = sessionmaker(
+        bind=connection,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
     async with async_session_maker() as session:
-        transaction = await session.begin()
         try:
             yield session
         finally:
+            await session.close()
+            # Outer transaction might already be rolled back if a test
+            # called connection.close() or raised during teardown. Guard.
             try:
-                await transaction.rollback()
+                if outer_tx.is_active:
+                    await outer_tx.rollback()
+            except Exception:
+                pass
+            try:
+                await connection.close()
             except Exception:
                 pass
 
