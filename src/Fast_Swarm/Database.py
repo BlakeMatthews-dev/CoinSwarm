@@ -59,6 +59,23 @@ def get_async_engine():
             pool_pre_ping=True,
             pool_recycle=1800,
             pool_timeout=30,
+            # DR 2026-04-06: hard server-side limits to prevent the bulk-fitness
+            # UPDATE from holding a connection indefinitely and being killed by
+            # the OS/bridge. statement_timeout caps any single statement; the
+            # idle-in-transaction guard cuts orphaned transactions.
+            connect_args={
+                # statement_timeout=60s caps any single SQL statement so a runaway
+                # query (e.g., the original 79-row JSONB UPDATE that crashed the
+                # orchestrator on 2026-04-02) cannot hold a connection forever.
+                #
+                # idle_in_transaction_session_timeout was 120s but that tripped
+                # the orchestrator's pattern-test phase: it holds one shared
+                # session across many pattern tests, and the inter-test pauses
+                # exceeded 2 min, which caused trade persistence to fail with
+                # "consuming input failed: server closed the connection
+                # unexpectedly" on every other pattern. Bumped to 10 min.
+                "options": "-c statement_timeout=60000 -c idle_in_transaction_session_timeout=600000",
+            },
         )
     return _engine
 
@@ -181,6 +198,50 @@ async def _run_migrations(conn):
     """)
     )
 
+    # DR 2026-04-08 task #38 — candles.timestamp unit migration.
+    #
+    # Historical writers were inconsistent: handle_live_kline wrote
+    # milliseconds (binance native format), _finalize_minute_candle wrote
+    # seconds (because it did `(ts_ms // 60000) * 60` instead of `* 60000`).
+    # Result: coinbase candles (tick-only path) were all in seconds, binance
+    # was split between both units. Most downstream readers do
+    # `datetime.fromtimestamp(timestamp / 1000, ...)` — silently broken for
+    # the seconds-encoded rows, which placed every coinbase candle in 1970.
+    #
+    # The collector fix is in collector_service.py (handle_live_trade and
+    # _aggregate_to_higher_timeframes). This migration brings legacy seconds
+    # rows up to ms by multiplying by 1000.
+    #
+    # Cutoff at 1e11: in seconds that's year 5138, in ms it's year 1973.
+    # Anything below 1e11 is unambiguously in seconds; anything above is
+    # unambiguously in ms.
+    await conn.execute(
+        text("""
+        UPDATE candles
+        SET timestamp = timestamp * 1000
+        WHERE timestamp IS NOT NULL AND timestamp < 100000000000;
+        """)
+    )
+
+    # Belt-and-suspenders: a CHECK constraint so any future writer that
+    # produces seconds-encoded values is rejected at insert time instead of
+    # silently corrupting downstream readers. Add only if not already present.
+    await conn.execute(
+        text("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'candles_timestamp_is_ms'
+            ) THEN
+                ALTER TABLE candles
+                ADD CONSTRAINT candles_timestamp_is_ms
+                CHECK (timestamp IS NULL OR timestamp >= 100000000000);
+            END IF;
+        END $$;
+    """)
+    )
+
     # Migration: Add 'exchange' column to tickers table if missing
     await conn.execute(
         text("""
@@ -280,6 +341,14 @@ async def _run_migrations(conn):
                 WHERE table_name = 'agents' AND column_name = 'level'
             ) THEN
                 ALTER TABLE agents ADD COLUMN level INTEGER DEFAULT 1;
+            END IF;
+
+            -- Add spawn_count_since_level column (resets at every 5-spawn milestone)
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'agents' AND column_name = 'spawn_count_since_level'
+            ) THEN
+                ALTER TABLE agents ADD COLUMN spawn_count_since_level INTEGER NOT NULL DEFAULT 0;
             END IF;
 
             -- Add status column
