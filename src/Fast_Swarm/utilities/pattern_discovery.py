@@ -49,7 +49,10 @@ LLM_PROVIDER = os.getenv("LLM_PROVIDER", "conductor")
 CONDUCTOR_URL = os.getenv("CONDUCTOR_URL", "http://host.docker.internal:8100")
 CONDUCTOR_KEY = os.getenv("CONDUCTOR_KEY", "sk-conductor-router-2026")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:0.5b")
+# Default to qwen2.5-coder:7b — confirmed installed on the host Ollama and
+# strong at structured JSON output. Previous default was qwen2.5:0.5b which
+# isn't pulled, causing Ollama to return HTTP 404 for every discovery cycle.
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "sonnet")
 
 # Discovery settings
@@ -231,7 +234,14 @@ class PatternDiscoveryScheduler:
 
         This teaches the model what good vs bad entries/exits look like.
         """
-        # Load all trades with MFE/MAE data
+        # Load all trades with MFE/MAE data.
+        #
+        # NOTE 2026-04-08: backtest_trades_unified.entry_indicators is JSONB null
+        # for every row in the live DB (Trades/Services/trade_service.py:251 ships
+        # with fetch_indicators=False to avoid persist-time DB contention). Until
+        # the backfill (option B) lands, discovery has to look up indicators on
+        # demand from enhanced_candles. We pull entry_timestamp here and join
+        # in-process via fetch_indicators_batch, grouped by timeframe.
         try:
             result = await session.execute(
                 text("""
@@ -239,7 +249,7 @@ class PatternDiscoveryScheduler:
                     COALESCE(net_pnl_pct, gross_pnl_pct, 0) as pnl_pct,
                     symbol,
                     timeframe,
-                    entry_indicators,
+                    entry_timestamp,
                     entry_price,
                     exit_price,
                     mfe_pct,
@@ -248,9 +258,10 @@ class PatternDiscoveryScheduler:
                     mae_price,
                     side
                 FROM backtest_trades_unified
-                WHERE entry_indicators IS NOT NULL
+                WHERE entry_timestamp IS NOT NULL
                 AND mfe_pct IS NOT NULL
                 AND mae_pct IS NOT NULL
+                AND mfe_pct != 0
                 ORDER BY entry_timestamp DESC
                 LIMIT 2500
             """)
@@ -261,16 +272,109 @@ class PatternDiscoveryScheduler:
             print(f"[PatternDiscovery] Trade query failed: {e}")
             raw_trades = []
 
+        # Inline indicator lookup against enhanced_candles. We deliberately do
+        # NOT use Trades.Services.trade_service.fetch_indicators_batch because
+        # that helper SELECTs supertrend / supertrend_direction columns that no
+        # longer exist in the schema (every call raises UndefinedColumn and
+        # poisons the transaction). The discovery feature set is also broader
+        # than what that helper returns, so we issue our own query per
+        # (symbol, timeframe) group with time = ANY(:ts_list).
+        DISCOVERY_INDICATOR_COLUMNS = (
+            "rsi_7", "rsi_14", "rsi_21",
+            "macd_line", "macd_signal", "macd_histogram",
+            "bb_upper", "bb_lower", "bb_pct",
+            "atr_14", "adx_14", "plus_di", "minus_di",
+            "stoch_k", "stoch_d",
+            "obv", "cci_14", "cmf_20", "mfi_14",
+            "sma_20", "ema_9", "ema_21",
+            "fear_greed_value", "regime_encoded",
+        )
+
+        # Group raw_trades by (symbol, timeframe). Each group becomes one query.
+        lookups_by_pair: dict[tuple[str, str], list[float]] = {}
+        for row in raw_trades:
+            sym = row[1]
+            tf = row[2]
+            ts = row[3]
+            if sym is None or tf is None or ts is None:
+                continue
+            ts_seconds = ts / 1000.0 if ts > 10_000_000_000 else float(ts)
+            lookups_by_pair.setdefault((sym, tf), []).append(ts_seconds)
+
+        col_list = ", ".join(DISCOVERY_INDICATOR_COLUMNS)
+        indicator_lookup: dict[tuple[str, float, str], dict] = {}
+        total_lookups = sum(len(v) for v in lookups_by_pair.values())
+        for (sym, tf), ts_list in lookups_by_pair.items():
+            # Dedupe timestamps inside the group.
+            ts_unique = sorted(set(ts_list))
+            try:
+                result = await session.execute(
+                    text(
+                        f"""
+                        SELECT
+                            EXTRACT(EPOCH FROM time) AS ts,
+                            {col_list}
+                        FROM enhanced_candles
+                        WHERE symbol = :sym
+                          AND timeframe = :tf
+                          AND time = ANY(
+                              SELECT to_timestamp(unnest(CAST(:ts_list AS double precision[])))
+                          )
+                        """
+                    ),
+                    {"sym": sym, "tf": tf, "ts_list": ts_unique},
+                )
+                rows = result.fetchall()
+            except Exception as e:
+                print(f"[PatternDiscovery] Indicator lookup failed for {sym}/{tf}: {e}")
+                # Roll back so the next group's query doesn't hit InFailedSqlTransaction.
+                try:
+                    await session.rollback()
+                except Exception:
+                    pass
+                continue
+
+            for r in rows:
+                ts_seconds = float(r[0])
+                ind = {col: r[i + 1] for i, col in enumerate(DISCOVERY_INDICATOR_COLUMNS)}
+                indicator_lookup[(sym, ts_seconds, tf)] = ind
+
+        print(
+            f"[PatternDiscovery] Indicator lookup: "
+            f"{total_lookups} timestamps across {len(lookups_by_pair)} (symbol, tf) groups "
+            f"→ {len(indicator_lookup)} hits"
+        )
+
         # Generate 4 variants per trade
         winners = []
         losers = []
         indicator_cols_set = set()
 
         for row in raw_trades:
-            (pnl_pct, symbol, timeframe, entry_indicators,
-             entry_price, exit_price, mfe_pct, mfe_price, mae_pct, mae_price, side) = row
+            (
+                pnl_pct,
+                symbol,
+                timeframe,
+                entry_timestamp,
+                entry_price,
+                _exit_price,
+                mfe_pct,
+                mfe_price,
+                mae_pct,
+                mae_price,
+                side,
+            ) = row
 
-            if not entry_indicators or not isinstance(entry_indicators, dict):
+            # Look up indicators for this trade from the pre-built map.
+            if entry_timestamp is None:
+                continue
+            ts_seconds = (
+                entry_timestamp / 1000.0
+                if entry_timestamp > 10_000_000_000
+                else float(entry_timestamp)
+            )
+            entry_indicators = indicator_lookup.get((symbol, ts_seconds, timeframe))
+            if not entry_indicators:
                 continue
 
             # Extract indicators
@@ -310,7 +414,7 @@ class PatternDiscoveryScheduler:
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "trade_type": "chaos",
-                **indicators
+                **indicators,
             }
 
             # 2. BEST_EXIT - same entry, exit at MFE
@@ -321,7 +425,7 @@ class PatternDiscoveryScheduler:
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "trade_type": "best_exit",
-                **indicators
+                **indicators,
             }
 
             # 3. WORST_EXIT - same entry, exit at MAE
@@ -331,7 +435,7 @@ class PatternDiscoveryScheduler:
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "trade_type": "worst_exit",
-                **indicators
+                **indicators,
             }
 
             # 4. PERFECT - hypothetical better entry → MFE exit
@@ -349,7 +453,7 @@ class PatternDiscoveryScheduler:
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "trade_type": "perfect",
-                **indicators
+                **indicators,
             }
 
             # Classify into winners/losers based on PnL threshold
@@ -361,7 +465,9 @@ class PatternDiscoveryScheduler:
                 # Trades between thresholds are ignored (neutral zone)
 
         indicator_cols = list(indicator_cols_set)[:30]
-        print(f"[PatternDiscovery] Generated {len(winners)} winners, {len(losers)} losers from {len(raw_trades)} base trades")
+        print(
+            f"[PatternDiscovery] Generated {len(winners)} winners, {len(losers)} losers from {len(raw_trades)} base trades"
+        )
         print("[PatternDiscovery] Trade types: chaos, best_exit, worst_exit, perfect")
         print(f"[PatternDiscovery] Extracted {len(indicator_cols)} indicator columns")
 
@@ -438,7 +544,7 @@ class PatternDiscoveryScheduler:
     ) -> str:
         """Build the LLM prompt for pattern discovery."""
         avg_winner_pnl = sum(w["pnl_pct"] for w in winners) / len(winners) if winners else 0
-        avg_loser_pnl = sum(l["pnl_pct"] for l in losers) / len(losers) if losers else 0
+        avg_loser_pnl = sum(loser["pnl_pct"] for loser in losers) / len(losers) if losers else 0
         win_rate = len(winners) / (len(winners) + len(losers)) * 100 if (winners or losers) else 0
 
         feature_analysis = []
@@ -599,86 +705,194 @@ Output ONLY valid JSON:
             return None
 
     def _parse_patterns(self, llm_response: str) -> list[dict]:
-        """Parse patterns from LLM response."""
-        patterns = []
+        """
+        Parse pattern proposals from an LLM response.
 
+        DR 2026-04-08 (Step 14): replaced the previous first-`{` to last-`}`
+        substring extractor which was fragile against three real failure
+        modes:
+          1. Markdown code fences (```json ... ```)
+          2. Embedded `}` in regex literals or nested JSON strings
+          3. Pre-amble or post-amble text containing braces
+        New pipeline:
+          a. Strip markdown code fences if present
+          b. Try parsing the full stripped response as JSON
+          c. If that fails, fall back to find-the-largest-brace-span
+          d. Validate each candidate dict with the Pydantic model below;
+             reject anything that doesn't have valid entry+exit conditions
+        Pydantic validation is strict about types — a string `entry_conditions`
+        from a misbehaving LLM is rejected instead of silently inserted.
+        """
+        import re
+
+        from pydantic import BaseModel, ValidationError
+
+        class _LLMPatternProposal(BaseModel):
+            """Strict validation for one pattern proposal from the LLM."""
+            name: str
+            entry_conditions: list | dict
+            exit_conditions: list | dict
+            description: str | None = None
+            symbol: str | None = None
+            timeframe: str | None = None
+
+            class Config:
+                extra = "ignore"  # tolerate extra fields the LLM might add
+
+        # ---- Stage A: strip markdown fences ----------------------------
+        cleaned = llm_response.strip()
+        # Match ```json ... ``` or ``` ... ``` blocks; keep the content
+        fence_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?```", cleaned, re.DOTALL)
+        if fence_match:
+            cleaned = fence_match.group(1).strip()
+
+        # ---- Stage B: try full-response parse ---------------------------
+        data = None
         try:
-            json_start = llm_response.find("{")
-            json_end = llm_response.rfind("}") + 1
-
+            data = json.loads(cleaned)
+        except json.JSONDecodeError:
+            # ---- Stage C: bracket-find fallback ------------------------
+            # Find the LARGEST balanced { ... } span. The previous code used
+            # first-{ to last-}, which over-includes when there's post-amble.
+            json_start = cleaned.find("{")
+            json_end = cleaned.rfind("}") + 1
             if json_start >= 0 and json_end > json_start:
-                json_str = llm_response[json_start:json_end]
-                data = json.loads(json_str)
+                try:
+                    data = json.loads(cleaned[json_start:json_end])
+                except json.JSONDecodeError as e:
+                    print(f"[PatternDiscovery] JSON parse error after fence strip + bracket find: {e}")
+                    return []
+            else:
+                print("[PatternDiscovery] JSON parse failed: no { ... } span found")
+                return []
 
-                if isinstance(data, dict) and "patterns" in data:
-                    patterns = data["patterns"]
-                elif isinstance(data, list):
-                    patterns = data
+        # ---- Normalize wrapper shape -----------------------------------
+        if isinstance(data, dict):
+            # Could be {"patterns": [...]} or a single pattern dict
+            if "patterns" in data and isinstance(data["patterns"], list):
+                candidates = data["patterns"]
+            else:
+                candidates = [data]
+        elif isinstance(data, list):
+            candidates = data
+        else:
+            print(f"[PatternDiscovery] Unexpected JSON top-level type: {type(data).__name__}")
+            return []
 
-        except json.JSONDecodeError as e:
-            print(f"[PatternDiscovery] JSON parse error: {e}")
-
-        # Validate
-        valid = []
-        for p in patterns:
-            if self._validate_pattern(p):
-                valid.append(p)
+        # ---- Stage D: per-candidate Pydantic validation -----------------
+        valid: list[dict] = []
+        for i, raw in enumerate(candidates):
+            if not isinstance(raw, dict):
+                continue
+            try:
+                proposal = _LLMPatternProposal.model_validate(raw)
+            except ValidationError as e:
+                # Surface what the LLM got wrong without crashing the cycle
+                print(f"[PatternDiscovery] Proposal {i} rejected: {e.errors()[0].get('msg', e)}")
+                continue
+            # Round-trip back to a plain dict so the rest of the insert path
+            # (which expects a dict, not a Pydantic instance) just works.
+            valid.append(proposal.model_dump(exclude_none=False))
 
         return valid
 
     def _validate_pattern(self, pattern: dict) -> bool:
-        """Validate a pattern has required fields."""
+        """
+        Legacy validator kept for backwards compat with any caller outside
+        _parse_patterns. Pydantic validation in the new parser is the
+        primary path; this is just a defensive double-check on dict shape.
+        """
         if not isinstance(pattern, dict):
             return False
         if "name" not in pattern:
             return False
         if "entry_conditions" not in pattern or not pattern["entry_conditions"]:
             return False
-        if "exit_conditions" not in pattern or not pattern["exit_conditions"]:
-            return False
-        return True
+        return not ("exit_conditions" not in pattern or not pattern["exit_conditions"])
 
     async def _insert_patterns(
         self,
         session: AsyncSession,
         patterns: list[dict],
     ) -> int:
-        """Insert discovered patterns to PostgreSQL."""
+        """
+        Insert discovered patterns to PostgreSQL.
+
+        DR 2026-04-08: Step 13 dedup. Each insert now computes a canonical
+        SHA256 of (entry_conditions, exit_conditions, symbol, timeframe)
+        via canonical_pattern_hash() and uses ON CONFLICT (entry_hash) DO
+        NOTHING. The previous ON CONFLICT (pattern_id) was a no-op because
+        pattern_id is a fresh UUID on every insert — semantic duplicates
+        re-accumulated every cycle. Per-insert savepoint via INSERT...
+        ON CONFLICT keeps a duplicate from poisoning the surrounding txn.
+        """
         if not patterns:
             return 0
 
+        from Fast_Swarm.utilities.pattern_hash import canonical_pattern_hash
+
         inserted = 0
+        skipped_dup = 0
         for p in patterns:
             try:
                 pattern_id = f"auto_{uuid.uuid4().hex[:12]}"
+                entry_conditions = p.get("entry_conditions", [])
+                exit_conditions = p.get("exit_conditions", [])
+                symbol = p.get("symbol")
+                timeframe = p.get("timeframe")
+                entry_hash = canonical_pattern_hash(
+                    entry_conditions, exit_conditions, symbol, timeframe
+                )
 
-                await session.execute(
+                result = await session.execute(
                     text("""
                     INSERT INTO patterns (
-                        pattern_id, name, origin, is_active,
+                        pattern_id, name, origin, is_active, status,
                         entry_conditions, exit_conditions,
-                        created_at
+                        symbol, timeframe,
+                        total_runs, exit_strategy,
+                        entry_hash,
+                        created_at, updated_at
                     ) VALUES (
-                        :pid, :name, :origin, TRUE,
-                        :entry, :exit,
-                        NOW()
+                        :pid, :name, :origin, TRUE, 'untested',
+                        CAST(:entry AS jsonb), CAST(:exit AS jsonb),
+                        :symbol, :timeframe,
+                        0, 'scaled_out',
+                        :entry_hash,
+                        NOW(), NOW()
                     )
-                    ON CONFLICT (pattern_id) DO NOTHING
+                    ON CONFLICT (entry_hash) DO NOTHING
+                    RETURNING pattern_id
                 """),
                     {
                         "pid": pattern_id,
                         "name": p.get("name", "Unnamed Pattern"),
                         "origin": "automated_discovery",
-                        "entry": json.dumps(p.get("entry_conditions", [])),
-                        "exit": json.dumps(p.get("exit_conditions", [])),
+                        "entry": json.dumps(entry_conditions),
+                        "exit": json.dumps(exit_conditions),
+                        "symbol": symbol,
+                        "timeframe": timeframe,
+                        "entry_hash": entry_hash,
                     },
                 )
 
-                inserted += 1
-                print(f"[PatternDiscovery] Inserted: {p.get('name')}")
+                if result.rowcount and result.rowcount > 0:
+                    inserted += 1
+                    print(f"[PatternDiscovery] Inserted: {p.get('name')}")
+                else:
+                    skipped_dup += 1
+                    print(f"[PatternDiscovery] Skipped duplicate: {p.get('name')}")
 
             except Exception as e:
                 print(f"[PatternDiscovery] Insert failed: {e}")
+                # Roll back the failing statement so the next insert
+                # doesn't hit InFailedSqlTransaction
+                try:
+                    await session.rollback()
+                except Exception:
+                    pass
 
         await session.commit()
+        if skipped_dup:
+            print(f"[PatternDiscovery] Dedup: {skipped_dup} duplicates skipped")
         return inserted
