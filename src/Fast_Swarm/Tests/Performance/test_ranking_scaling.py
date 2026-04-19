@@ -521,7 +521,7 @@ class TestCullSelectionPerformance:
 
             # Split by backtest count
             evaluated = [a for a in agents if a["backtest_count"] >= min_backtests]
-            protected = [a for a in agents if a["backtest_count"] < min_backtests]
+            [a for a in agents if a["backtest_count"] < min_backtests]
 
             # Sort evaluated by fitness
             evaluated.sort(key=lambda a: a["fitness_score"])
@@ -559,7 +559,7 @@ class TestCullSelectionPerformance:
             cull_percentile = 0.3
 
             evaluated = [a for a in agents if a["backtest_count"] >= min_backtests]
-            protected = [a for a in agents if a["backtest_count"] < min_backtests]
+            [a for a in agents if a["backtest_count"] < min_backtests]
 
             evaluated.sort(key=lambda a: a["fitness_score"])
 

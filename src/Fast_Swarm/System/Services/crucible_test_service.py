@@ -80,8 +80,13 @@ class CrucibleTestService:
             engine = create_backtest_engine(patterns=pattern_defs)
 
             # 3. Create AgentRecord for the snapshot
+            # 2026-04-08: AgentRecord requires `agent_name` (no default).
+            # CrucibleEntry doesn't store the original agent name; use the
+            # agent_id as the display name for the snapshot since it's only
+            # used for logging/display in the AgentRecord context.
             agent_record = AgentRecord(
                 agent_id=entry.agent_id,
+                agent_name=entry.agent_id,
                 traits=entry.traits,
                 pattern_ids=entry.assigned_patterns,
                 pattern_weights=entry.pattern_weights,

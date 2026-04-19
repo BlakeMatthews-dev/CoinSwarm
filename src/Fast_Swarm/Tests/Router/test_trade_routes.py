@@ -5,8 +5,7 @@ Source of truth: Fast_Swarm/CLAUDE.md (API Routes)
 Tests for /trades endpoints.
 """
 
-from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 

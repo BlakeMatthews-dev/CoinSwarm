@@ -210,7 +210,7 @@ def update_crossrefs(dry_run: bool = False) -> dict:
         print(f"Saved: {citation_path}")
 
     # Concept index
-    concept_index = {k: sorted(list(v)) for k, v in concepts_map.items()}
+    concept_index = {k: sorted(v) for k, v in concepts_map.items()}
 
     concept_path = DATA_DIR / "concept_index.json"
     if not dry_run:

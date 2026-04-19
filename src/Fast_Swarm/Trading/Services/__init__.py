@@ -14,7 +14,7 @@ from .live_execution_service import LiveExecutionService, get_live_execution_ser
 __all__ = [
     "AgentPaperTradingService",
     "ApprovalQueueService",
-    "get_approval_queue_service",
     "LiveExecutionService",
+    "get_approval_queue_service",
     "get_live_execution_service",
 ]

@@ -321,7 +321,7 @@ class TestSpawnChild:
         )
 
         # Some traits should differ from parents due to mutation
-        parent_trait = parent_a.traits["risk_tolerance"]
+        parent_a.traits["risk_tolerance"]
         child_trait = child.traits["risk_tolerance"]
         # With high mutation rate, there's likely to be some difference
         # But we can't guarantee it, so just check validity

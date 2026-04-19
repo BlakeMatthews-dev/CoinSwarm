@@ -5,15 +5,12 @@ Validates cache loading, invalidation, ranking, thread safety,
 and empty-cache behavior.  Uses mocks for the database layer.
 """
 
-import asyncio
 import threading
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import pytest_asyncio
 
 from Fast_Swarm.System.Services.state_cache_service import StateCacheService
-
 
 # ---------------------------------------------------------------------------
 # Helpers: fake ORM objects returned by mocked queries

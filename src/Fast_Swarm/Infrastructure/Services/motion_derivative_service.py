@@ -22,8 +22,6 @@ Usage:
 """
 
 import logging
-from datetime import datetime
-from typing import Optional
 import statistics
 
 from sqlalchemy import text
@@ -39,7 +37,7 @@ ADX_JERK_THRESHOLD = -0.5
 ZSCORE_WINDOW = 21
 
 
-def compute_zscore(values: list[float], current_value: float) -> Optional[float]:
+def compute_zscore(values: list[float], current_value: float) -> float | None:
     """
     Compute z-score of current value against recent window.
 

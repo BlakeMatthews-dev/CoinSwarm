@@ -14,13 +14,11 @@ Key differences:
 All return percentage (0-100).
 """
 
-import pytest
 
 from Fast_Swarm.local_agents.shared.metrics import (
     Trade,
     calculate_win_rate,
 )
-
 
 # =============================================================================
 # Helpers

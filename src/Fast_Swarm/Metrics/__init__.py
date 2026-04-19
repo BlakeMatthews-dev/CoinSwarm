@@ -11,8 +11,8 @@ Provides:
 
 from Fast_Swarm.Metrics.metrics_engine import (
     calculate_alpha,
-    calculate_calmar,
     calculate_cagr,
+    calculate_calmar,
     calculate_consecutive_losses,
     calculate_cvar,
     calculate_expectancy,
@@ -32,8 +32,8 @@ from Fast_Swarm.Metrics.metrics_engine import (
 
 __all__ = [
     "calculate_alpha",
-    "calculate_calmar",
     "calculate_cagr",
+    "calculate_calmar",
     "calculate_consecutive_losses",
     "calculate_cvar",
     "calculate_expectancy",

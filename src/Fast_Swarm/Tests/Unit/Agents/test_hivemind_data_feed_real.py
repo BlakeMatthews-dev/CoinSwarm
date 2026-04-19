@@ -7,8 +7,6 @@ No DB required — this service is purely in-memory.
 Only external calls (motion derivatives) are mocked where needed.
 """
 
-import time
-from collections import deque
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,7 +15,6 @@ from Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service import (
     HivemindDataFeedService,
     HivemindDataSnapshot,
     LiveCandle,
-    SymbolState,
     _adx,
     _atr,
     _ema,
@@ -31,7 +28,6 @@ from Fast_Swarm.exchanges.base_ws import (
     NormalizedOrderBook,
     NormalizedTrade,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

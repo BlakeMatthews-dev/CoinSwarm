@@ -16,12 +16,9 @@ Key differences:
 import math
 
 import numpy as np
-import pandas as pd
-import pytest
 import quantstats as qs
 
 from Fast_Swarm.local_agents.shared.metrics import calculate_sharpe_ratio
-
 
 # =============================================================================
 # Helpers: Extract inline implementations for testing

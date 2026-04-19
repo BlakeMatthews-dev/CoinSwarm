@@ -6,14 +6,14 @@ Jaccard-indexable content, and JSONB metadata for context snapshots.
 """
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
 
-class MemoryType(str, Enum):
+class MemoryType(StrEnum):
     """Memory types with associated weight ranges and inheritance priority."""
 
     OBSERVATION = "observation"  # weight: 0.1-0.5, priority: 1

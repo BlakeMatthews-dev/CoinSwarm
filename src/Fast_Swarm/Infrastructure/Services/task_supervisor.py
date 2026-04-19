@@ -121,7 +121,7 @@ class TaskSupervisor:
                 task.cancel()
 
         if self.tasks:
-            done, pending = await asyncio.wait(self.tasks.values(), timeout=timeout, return_when=asyncio.ALL_COMPLETED)
+            done, _ = await asyncio.wait(self.tasks.values(), timeout=timeout, return_when=asyncio.ALL_COMPLETED)
 
             for name, task in self.tasks.items():
                 if task in done:

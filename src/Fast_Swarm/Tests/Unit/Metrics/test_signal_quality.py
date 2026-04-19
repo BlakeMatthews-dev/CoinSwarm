@@ -8,9 +8,7 @@ Components:
 3. Skew evaluation: appropriate skew for specialist type
 """
 
-import math
 
-import pytest
 
 from Fast_Swarm.Metrics.signal_quality import (
     calculate_confidence_factor,
@@ -18,7 +16,6 @@ from Fast_Swarm.Metrics.signal_quality import (
     calculate_signal_quality,
     evaluate_skew_for_type,
 )
-
 
 # =============================================================================
 # Confidence Factor

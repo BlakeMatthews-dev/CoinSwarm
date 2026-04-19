@@ -168,7 +168,7 @@ class TestJaccardConflictDetection:
         assert sim < CONFLICT_THRESHOLD
 
     def test_jaccard_calculation_correct(self):
-        """CONTRACT: Jaccard = |A∩B| / |A∪B| (word sets)."""
+        """CONTRACT: Jaccard = |A∩B| / |AUB| (word sets)."""
         # A = {a, b, c}, B = {b, c, d}
         # Intersection = {b, c} = 2
         # Union = {a, b, c, d} = 4

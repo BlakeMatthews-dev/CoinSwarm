@@ -11,8 +11,6 @@ The V4 model scores agents on:
 
 from dataclasses import dataclass
 
-import pytest
-
 from Fast_Swarm.Metrics.fitness_model import (
     apply_interaction_penalties,
     calculate_risk_discipline,
@@ -22,7 +20,6 @@ from Fast_Swarm.Metrics.fitness_model import (
     ev_multiplier,
 )
 from Fast_Swarm.Metrics.signal_quality import calculate_signal_quality
-
 
 # =============================================================================
 # Mock Data

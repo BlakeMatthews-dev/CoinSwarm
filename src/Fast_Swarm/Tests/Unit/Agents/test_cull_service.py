@@ -7,12 +7,11 @@ specialist elitism, soft delete, and edge cases.
 All tests use AsyncMock for DB sessions (no real database required).
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from Fast_Swarm.Agents.Services.cull_service import AgentCullService, get_best_regime_fitness
-
 
 # =============================================================================
 # Helpers

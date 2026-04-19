@@ -13,13 +13,12 @@ Tests:
 
 import hashlib
 import hmac
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 
 from Fast_Swarm.exchanges.cryptocom_rest import CryptoComRESTClient
-
 
 # ============================================================================
 # FIXTURES

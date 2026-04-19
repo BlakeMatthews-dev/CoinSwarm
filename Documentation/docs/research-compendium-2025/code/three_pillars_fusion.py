@@ -85,14 +85,14 @@ def calculate_technical_signal(
     rsi = _calculate_rsi(prices, 14)
     rsi_signal = (rsi - 50) / 50  # -1 to +1
 
-    macd_line, macd_signal_line, macd_hist = _calculate_macd(prices)
+    _macd_line, _macd_signal_line, macd_hist = _calculate_macd(prices)
     macd_signal = np.tanh(macd_hist[-1] * 100)
 
     momentum_signal = 0.5 * rsi_signal + 0.5 * macd_signal
     components["momentum"] = float(momentum_signal)
 
     # === VOLATILITY (20%) ===
-    bb_upper, bb_middle, bb_lower = _calculate_bollinger(prices)
+    bb_upper, _bb_middle, bb_lower = _calculate_bollinger(prices)
     bb_range = bb_upper[-1] - bb_lower[-1]
     if bb_range > 0:
         bb_position = (prices[-1] - bb_lower[-1]) / bb_range

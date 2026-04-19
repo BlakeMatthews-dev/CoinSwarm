@@ -26,7 +26,6 @@ from Fast_Swarm.Infrastructure.Services.motion_derivative_service import (
     enrich_candle_with_motion,
 )
 
-
 # =============================================================================
 # compute_zscore Tests
 # =============================================================================

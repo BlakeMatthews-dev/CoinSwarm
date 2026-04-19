@@ -5,12 +5,9 @@ Source of truth: Fast_Swarm/CLAUDE.md (API Routes)
 Tests for /system endpoints.
 """
 
-import math
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
 
 # ============================================================================
 # SYSTEM ROUTER CONTRACT
@@ -564,7 +561,7 @@ class TestAPICORS:
         # The test app does not include CORSMiddleware by default;
         # verify the production app has it configured.
         from Fast_Swarm.Main import app as production_app
-        middleware_classes = [
+        [
             type(m).__name__
             for m in getattr(production_app, "user_middleware", [])
         ]

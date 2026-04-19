@@ -182,7 +182,6 @@ def sync_bibliography(source_path: Path, dry_run: bool = False) -> dict:
 
     for paper in papers:
         filename = generate_filename(paper)
-        file_stem = Path(filename).stem
 
         # Check if file already exists (by paper_id prefix)
         paper_id = paper["paper_id"]

@@ -520,7 +520,7 @@ def _pattern_normalized_contribution(
         Contribution in range [0, weight].
     """
     if not math.isfinite(value):
-        return weight / 2 if not invert else weight / 2  # Neutral default
+        return weight / 2  # Neutral default
 
     # Clamp to bounds
     value = max(min_val, min(max_val, value))

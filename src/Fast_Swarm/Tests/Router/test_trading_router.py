@@ -5,7 +5,6 @@ Tests for the MVP trading router endpoints.
 Source: src/Fast_Swarm/Trading/Routers/trading_router.py
 """
 
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -14,9 +13,7 @@ from fastapi.testclient import TestClient
 
 from Fast_Swarm.Trading.Routers.trading_router import (
     router,
-    get_paper_trading_service,
 )
-
 
 # ============================================================================
 # FIXTURES

@@ -11,12 +11,12 @@ Validates that the Jaccard similarity-based conflict detection:
 
 import pytest
 
+from Fast_Swarm.Agents.Models.memory_models import WEIGHT_BOUNDS, MemoryType
 from Fast_Swarm.Agents.Services.memory_service import (
     CONFLICT_THRESHOLD,
     clamp_weight_for_type,
     jaccard_similarity,
 )
-from Fast_Swarm.Agents.Models.memory_models import MemoryType, WEIGHT_BOUNDS
 
 
 class TestJaccardSimilarity:

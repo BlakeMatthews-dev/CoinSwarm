@@ -38,7 +38,7 @@ def start_docker_desktop() -> bool:
     ]
 
     for path in paths:
-        if os.path.exists(path):
+        if Path(path).exists():
             print(f"[Docker] Starting Docker Desktop from {path}")
             subprocess.Popen([path], creationflags=subprocess.DETACHED_PROCESS)
             return True

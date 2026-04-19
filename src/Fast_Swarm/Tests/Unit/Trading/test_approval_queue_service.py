@@ -5,19 +5,16 @@ Tests for the three-mode trading system approval queue.
 Source: src/Fast_Swarm/Trading/Services/approval_queue_service.py
 """
 
-from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import pytest
 
 from Fast_Swarm.Trading.Models.trading_models import (
-    ApprovalStatus,
     SignalType,
     TradingConfig,
     TradingMode,
 )
 from Fast_Swarm.Trading.Services.approval_queue_service import ApprovalQueueService
-
 
 # ============================================================================
 # FIXTURES

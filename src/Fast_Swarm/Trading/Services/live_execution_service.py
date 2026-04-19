@@ -11,9 +11,8 @@ Handles:
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -401,7 +400,7 @@ class LiveExecutionService:
             size=Decimal(str(size)),
             size_usd=Decimal(str(size_usd)),
             entry_price=Decimal(str(fill_price)) if fill_price else None,
-            entry_time=datetime.now(timezone.utc),
+            entry_time=datetime.now(UTC),
             requested_price=Decimal(str(requested_price)) if requested_price else None,
             slippage_pct=slippage_pct,
             order_type=order_type,

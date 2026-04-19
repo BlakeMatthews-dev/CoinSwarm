@@ -12,20 +12,16 @@ Tests: Binance-specific message format parsing:
 6. Buyer-maker side logic
 """
 
-import time
-from unittest.mock import AsyncMock
 
 import pytest
 
 from Fast_Swarm.exchanges.base_ws import (
     BookTickerData,
-    ConnectionState,
     KlineData,
     NormalizedOrderBook,
     NormalizedTrade,
 )
 from Fast_Swarm.exchanges.binance_ws import BinanceWebSocket
-
 
 # ============================================================================
 # FIXTURES

@@ -8,7 +8,6 @@ Exercises: GET /trades/, GET /trades/{trade_id}, GET /trades/stats/{agent_id},
 
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -17,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Trades.Models.trade_models import BacktestTrade
-
 
 # =============================================================================
 # FIXTURES

@@ -15,12 +15,9 @@ Key differences to validate:
 import math
 
 import numpy as np
-import pandas as pd
-import pytest
 import quantstats as qs
 
 from Fast_Swarm.local_agents.shared.metrics import calculate_sortino_ratio
-
 
 # =============================================================================
 # Helper: Inline Sortino from pattern_backtest.py (extracted for testing)

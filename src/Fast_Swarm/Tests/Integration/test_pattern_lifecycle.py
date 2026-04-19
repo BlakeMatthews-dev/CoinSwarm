@@ -8,7 +8,6 @@ Uses transaction rollback for test isolation.
 """
 
 import uuid
-from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -25,7 +24,6 @@ from Fast_Swarm.Patterns.Services.pattern_service import (
     update_pattern,
     validate_conditions,
 )
-
 
 # ============================================================================
 # FIXTURES

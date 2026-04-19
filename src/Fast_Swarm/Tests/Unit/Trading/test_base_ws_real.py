@@ -11,10 +11,9 @@ Tests:
 5. NormalizedTrade / NormalizedOrderBook data classes
 """
 
-import asyncio
 import json
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -27,7 +26,6 @@ from Fast_Swarm.exchanges.base_ws import (
     NormalizedOrderBook,
     NormalizedTrade,
 )
-
 
 # ============================================================================
 # CONCRETE SUBCLASS FOR TESTING

@@ -6,10 +6,8 @@ as a focused battery. These supplement test_metrics_engine.py with
 more detailed behavioral tests for the risk-specific functions.
 """
 
-import math
 
 import numpy as np
-import pytest
 
 from Fast_Swarm.Metrics.metrics_engine import (
     calculate_consecutive_losses,
@@ -18,7 +16,6 @@ from Fast_Swarm.Metrics.metrics_engine import (
     calculate_risk_of_ruin,
     calculate_value_at_risk,
 )
-
 
 # =============================================================================
 # VaR/CVaR Relationship Tests

@@ -7,7 +7,6 @@ Exercises: GET /system/health, GET /system/progress, GET /system/crucible/leader
 """
 
 import uuid
-from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,7 +14,6 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
-
 
 # =============================================================================
 # FIXTURES

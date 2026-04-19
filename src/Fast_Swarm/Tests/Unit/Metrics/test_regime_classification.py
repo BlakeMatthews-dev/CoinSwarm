@@ -5,11 +5,9 @@ Defines the API contract for specialist regime detection.
 Agent's specialist regime = whichever regime has their highest fitness_by_regime score.
 """
 
-import pytest
 
-from Fast_Swarm.Metrics.metrics_constants import SPECIALIST_REGIMES, NON_SPECIALIST_REGIMES
 from Fast_Swarm.Metrics.fitness_model import classify_specialist_regime
-
+from Fast_Swarm.Metrics.metrics_constants import NON_SPECIALIST_REGIMES, SPECIALIST_REGIMES
 
 # =============================================================================
 # Regime Constants

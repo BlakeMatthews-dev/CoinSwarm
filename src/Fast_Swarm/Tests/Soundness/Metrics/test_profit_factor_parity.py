@@ -11,11 +11,7 @@ QuantStats: qs.stats.profit_factor()
 
 import math
 
-import numpy as np
-import pandas as pd
-import pytest
 import quantstats as qs
-
 
 # =============================================================================
 # Helper: Inline profit factor from pattern_backtest.py

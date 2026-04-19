@@ -13,18 +13,15 @@ Tests: Coinbase-specific message parsing:
 """
 
 import time
-from unittest.mock import AsyncMock
 
 import pytest
 
 from Fast_Swarm.exchanges.base_ws import (
     BookTickerData,
-    ConnectionState,
     NormalizedOrderBook,
     NormalizedTrade,
 )
 from Fast_Swarm.exchanges.coinbase_ws import CoinbaseWebSocket
-
 
 # ============================================================================
 # FIXTURES

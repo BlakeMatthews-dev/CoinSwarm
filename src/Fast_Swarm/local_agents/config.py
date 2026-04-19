@@ -110,7 +110,7 @@ class Config:
     # Paths
     # ==========================================================================
     PROMPTS_DIR = Path(__file__).parent / "prompts"
-    DATA_DIR = Path(os.getcwd()) / "data"
+    DATA_DIR = Path.cwd() / "data"
 
     @classmethod
     def ensure_dirs(cls):

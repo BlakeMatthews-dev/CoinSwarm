@@ -8,9 +8,6 @@ Uses mocked DB sessions but real AgentPaperTradingService logic.
 """
 
 import uuid
-from datetime import datetime, timezone
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
@@ -20,7 +17,6 @@ from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Trading.Services.agent_paper_trading_service import (
     AgentPaperTradingService,
 )
-
 
 # ============================================================================
 # FIXTURES

@@ -11,7 +11,6 @@ Tests the TaskmasterService:
 No DB needed — TaskmasterService is purely in-memory.
 """
 
-import asyncio
 from datetime import datetime, timedelta
 
 import pytest
@@ -19,11 +18,9 @@ import pytest
 from Fast_Swarm.System.Services.taskmaster_service import (
     ComponentHealth,
     ComponentStatus,
-    SystemHealthStatus,
     TaskmasterConfig,
     TaskmasterService,
 )
-
 
 # =============================================================================
 # Component Registration Tests
@@ -125,7 +122,7 @@ class TestHealthChecks:
         tm.register_component("broken", "Broken", broken_check)
 
         await tm._check_all_components()
-        report = await tm.check_system_health()
+        await tm.check_system_health()
 
         assert tm._component_health["broken"].status == ComponentStatus.FAILED
         assert "check exploded" in tm._component_health["broken"].last_error

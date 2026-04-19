@@ -12,14 +12,11 @@ Key differences:
 - pattern_backtest.py uses raw PnL list with pre-computed win_rate
 """
 
-import pytest
-import numpy as np
 
 from Fast_Swarm.local_agents.shared.metrics import (
     Trade,
     calculate_expectancy,
 )
-
 
 # =============================================================================
 # Helpers

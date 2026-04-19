@@ -16,12 +16,9 @@ The plan says: HARD GATE is correct. Soft gate is the bug.
 These tests document current behavior, then assert the FIX once applied.
 """
 
-import math
-import pytest
 
-from Fast_Swarm.local_agents.shared.fitness import expectancy_multiplier
 from Fast_Swarm.Agents.Services.fitness_service import calculate_ev_multiplier
-
+from Fast_Swarm.local_agents.shared.fitness import expectancy_multiplier
 
 # =============================================================================
 # Document the Bug: Inconsistency

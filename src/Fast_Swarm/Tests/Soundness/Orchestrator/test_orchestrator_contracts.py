@@ -14,6 +14,7 @@ These tests verify the orchestrator maintains economic validity:
 4. Phase isolation (one thing at a time)
 """
 
+from pathlib import Path
 
 import pytest
 
@@ -252,7 +253,7 @@ class TestPriorityIsolation:
         import Fast_Swarm.System.Services.orchestrator as orch_module
 
         # Check the module doesn't import stream/collection modules
-        module_source = open(orch_module.__file__).read()
+        module_source = Path(orch_module.__file__).read_text()
         assert "stream_manager" not in module_source
         assert "data_collector" not in module_source
 
@@ -260,5 +261,5 @@ class TestPriorityIsolation:
         """CONTRACT: Orchestrator uses async sessions (non-blocking)."""
         import Fast_Swarm.System.Services.orchestrator as orch_module
 
-        module_source = open(orch_module.__file__).read()
+        module_source = Path(orch_module.__file__).read_text()
         assert "AsyncSession" in module_source or "async_session_maker" in module_source

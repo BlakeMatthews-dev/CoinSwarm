@@ -14,7 +14,6 @@ Tests: Crypto.com-specific message parsing:
 8. Symbol normalization
 """
 
-import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -27,7 +26,6 @@ from Fast_Swarm.exchanges.base_ws import (
     NormalizedTrade,
 )
 from Fast_Swarm.exchanges.cryptocom_ws import CryptoComWebSocket
-
 
 # ============================================================================
 # FIXTURES

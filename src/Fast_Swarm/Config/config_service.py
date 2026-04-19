@@ -79,7 +79,7 @@ class ConfigService:
             logger.warning(f"Config file not found: {YAML_PATH}")
             return {}
 
-        with open(YAML_PATH) as f:
+        with YAML_PATH.open() as f:
             config = yaml.safe_load(f) or {}
 
         return self._flatten_dict(config)
@@ -88,7 +88,7 @@ class ConfigService:
         """Save configuration to YAML file."""
         nested = self._unflatten_dict(flat_config)
 
-        with open(YAML_PATH, "w") as f:
+        with YAML_PATH.open("w") as f:
             yaml.dump(nested, f, default_flow_style=False, sort_keys=False, indent=2)
 
         logger.info(f"Config saved to {YAML_PATH}")

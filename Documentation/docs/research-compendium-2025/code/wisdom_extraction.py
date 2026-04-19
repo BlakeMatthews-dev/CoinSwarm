@@ -217,7 +217,7 @@ def _extract_losing_streak_wisdom(context: dict, recent_trades: list[dict], agen
 
     # Analyze conditions
     avg_rsi = np.mean([t.get("entry_rsi", 50) for t in losing_trades])
-    avg_volume = np.mean([t.get("entry_volume_ratio", 1) for t in losing_trades])
+    np.mean([t.get("entry_volume_ratio", 1) for t in losing_trades])
 
     # Generate rule
     when_parts = []

@@ -12,12 +12,10 @@ from datetime import datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Evolution.Models.evolution_models import EvolutionCycle, EvolutionEvent
-
 
 # =============================================================================
 # FIXTURES

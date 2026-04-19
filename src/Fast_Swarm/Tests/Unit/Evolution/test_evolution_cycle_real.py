@@ -9,7 +9,6 @@ import uuid
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -18,7 +17,6 @@ from Fast_Swarm.Agents.Services.ranking_service import AgentRankingService
 from Fast_Swarm.Agents.Services.spawn_service import AgentSpawnService, spawn_and_persist
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 from Fast_Swarm.System.Services.state_cache_service import StateCacheService
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -125,7 +123,7 @@ class TestEvolutionCyclePopulation:
 
     async def test_ranking_service_orders_by_fitness(self, db_session: AsyncSession):
         """Agents should be ranked descending by fitness_score."""
-        agents = await _seed_population(db_session, count=10)
+        await _seed_population(db_session, count=10)
         svc = AgentRankingService()
         ranked = await svc.rank_agents(session=db_session)
 

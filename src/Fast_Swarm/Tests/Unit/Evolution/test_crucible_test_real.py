@@ -9,15 +9,11 @@ import uuid
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
-from Fast_Swarm.System.Models.crucible_models import CrucibleEntry
 from Fast_Swarm.System.Services.crucible_entry_service import CrucibleEntryService
 from Fast_Swarm.System.Services.crucible_test_service import CrucibleTestService
-
 
 # ---------------------------------------------------------------------------
 # Helpers

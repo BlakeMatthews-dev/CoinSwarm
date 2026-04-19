@@ -14,17 +14,14 @@ Uses `db_session` fixture with transaction rollback for isolation.
 """
 
 import uuid
-from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from Fast_Swarm.Infrastructure.Models.exchange_models import LiveTradeUnified
 from Fast_Swarm.Trading.Services.live_execution_service import LiveExecutionService
-
 
 # ============================================================================
 # HELPERS
