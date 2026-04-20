@@ -80,7 +80,11 @@ settings.load_profile("dev")
 FITNESS_MIN = 0.0
 FITNESS_MAX = 100.0
 
-EV_MULTIPLIER_MIN = 0.35
+# V4 hard-gate: EV<=0 produces multiplier=0.0, not 0.35. Property-tests
+# here feed a full range of EV (including negative / zero via Hypothesis
+# strategies), so the floor is 0.0 now. test_ev_gate_consistency.py
+# is the source of truth for the V4 contract.
+EV_MULTIPLIER_MIN = 0.0
 EV_MULTIPLIER_MAX = 1.5
 
 TRAIT_MIN = 0.0

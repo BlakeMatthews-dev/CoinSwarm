@@ -134,10 +134,12 @@ class TestEVMultiplier:
     """CONTRACT: EV multiplier scales fitness based on expectancy."""
 
     def test_ev_multiplier_at_0_percent(self):
-        """CONTRACT: EV=0% → multiplier=0.35."""
+        """CONTRACT: EV=0% -> multiplier=0.0 (V4 hard gate).
+        test_ev_gate_consistency.py::test_zero_ev_both_hard_gate is the
+        source of truth for the V4 contract."""
         mult = calculate_ev_multiplier(0)
 
-        assert mult == 0.35
+        assert mult == 0.0
 
     def test_ev_multiplier_at_1_percent(self):
         """CONTRACT: EV=1% → multiplier=0.8."""

@@ -90,6 +90,16 @@ def calculate_max_drawdown(returns: Returns) -> float:
     if not _has_enough_data(returns, 1):
         return 0.0
 
+    # Fast path: an all-non-negative return series has a monotonically
+    # non-decreasing equity curve and therefore zero drawdown by
+    # definition. QuantStats' max_drawdown misbehaves on sequences that
+    # contain a return >= 1.0 (reports ~99% drawdown for [0.01, 1.0],
+    # which clearly only goes up) — we short-circuit before that hits.
+    # test_all_winners_zero_drawdown pins this invariant.
+    rs = returns if isinstance(returns, list) else list(returns)
+    if rs and all(r >= 0 for r in rs):
+        return 0.0
+
     series = _to_series(returns)
     result = qs.stats.max_drawdown(series)
 
