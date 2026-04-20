@@ -15,8 +15,47 @@ from datetime import datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import numpy as np
+import pandas as pd
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+
+
+def _candle_df_with_indicators(rows: int = 250) -> pd.DataFrame:
+    """DataFrame the _phase_load_windows enrichment check accepts:
+    rsi_14 populated with >50 non-null values."""
+    return pd.DataFrame(
+        {
+            "open": np.linspace(100, 110, rows),
+            "high": np.linspace(101, 111, rows),
+            "low": np.linspace(99, 109, rows),
+            "close": np.linspace(100, 110, rows),
+            "volume": np.ones(rows) * 1000,
+            "rsi_14": np.random.uniform(20, 80, rows),
+        }
+    )
+
+
+class _SharedSessionFactory:
+    """Make `async with async_session_maker() as s:` yield the caller-supplied
+    session. Needed by _phase_test_agents tests — the orchestrator opens a
+    fresh session per agent, which on a separate connection can't see the
+    SAVEPOINT-isolated rows the test fixture seeded. With this factory the
+    phase reuses the test's db_session so the seeded agents are visible.
+    __aexit__ is a no-op so the test retains ownership of the session.
+    """
+
+    def __init__(self, session):
+        self._session = session
+
+    def __call__(self):
+        return self
+
+    async def __aenter__(self):
+        return self._session
+
+    async def __aexit__(self, *exc):
+        return None
 
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
@@ -269,6 +308,12 @@ class TestPhaseLoadWindows:
         mock_window.start_ts = 1700000000
         mock_window.end_ts = 1700003600
 
+        # LazyCandleCache mock: __getitem__ must return a DataFrame with
+        # rsi_14 populated and >50 non-null rows, or _phase_load_windows
+        # flags "no enriched indicators" and clears _current_windows.
+        mock_cache = MagicMock()
+        mock_cache.__getitem__ = MagicMock(return_value=_candle_df_with_indicators())
+
         orch = BacktestOrchestrator()
         with patch(
             "Fast_Swarm.local_agents.backtest.windows.is_initialized",
@@ -281,7 +326,7 @@ class TestPhaseLoadWindows:
             return_value={"total": 100},
         ), patch(
             "Fast_Swarm.local_agents.backtest.data.LazyCandleCache",
-            return_value=MagicMock(),
+            return_value=mock_cache,
         ):
             await orch._phase_load_windows(db_session)
 
@@ -316,8 +361,13 @@ class TestPhaseTestPatterns:
         orch._current_windows = [{"asset": "BTC/USDT", "timeframe": "1h"}]
         orch._preloaded_candles = {}
 
+        # Orchestrator calls service.compute_pattern_results(pattern, windows,
+        # ctx) inside asyncio.to_thread — a sync call, so use MagicMock (not
+        # AsyncMock). compute_pattern_results must return a real dict; the
+        # downstream _apply_result_to_pattern calls result.get("total_trades")
+        # and compares > 0, which fails on MagicMock returns.
         mock_service = MagicMock()
-        mock_service.test_pattern_on_windows = AsyncMock(return_value={"total_trades": 5})
+        mock_service.compute_pattern_results = MagicMock(return_value={"total_trades": 5, "trades": []})
 
         with patch(
             "Fast_Swarm.Patterns.Services.discovery_service.PatternDiscoveryService",
@@ -327,7 +377,7 @@ class TestPhaseTestPatterns:
 
         assert orch.state.patterns_total == 3
         assert orch.state.patterns_tested == 3
-        assert mock_service.test_pattern_on_windows.call_count == 3
+        assert mock_service.compute_pattern_results.call_count == 3
 
     @pytest.mark.asyncio
     async def test_pattern_timeout_counted(self, db_session: AsyncSession):
@@ -341,12 +391,13 @@ class TestPhaseTestPatterns:
         # Use a very short timeout to force timeouts
         orch.PATTERN_TIMEOUT_SECONDS = 0.001
 
-        async def _slow_test(*args, **kwargs):
-            await asyncio.sleep(10)
+        def _slow_test(*args, **kwargs):
+            import time
+            time.sleep(10)
             return {"total_trades": 0}
 
         mock_service = MagicMock()
-        mock_service.test_pattern_on_windows = _slow_test
+        mock_service.compute_pattern_results = _slow_test
 
         with patch(
             "Fast_Swarm.Patterns.Services.discovery_service.PatternDiscoveryService",
@@ -372,7 +423,7 @@ class TestPhaseTestPatterns:
         orch._preloaded_candles = {}
 
         mock_service = MagicMock()
-        mock_service.test_pattern_on_windows = AsyncMock(return_value={"total_trades": 1})
+        mock_service.compute_pattern_results = MagicMock(return_value={"total_trades": 1, "trades": []})
 
         with patch(
             "Fast_Swarm.Patterns.Services.discovery_service.PatternDiscoveryService",
@@ -412,9 +463,16 @@ class TestPhaseTestAgents:
         mock_service = MagicMock()
         mock_service.backtest_agent_on_windows = AsyncMock(return_value=None)
 
+        # _phase_test_agents opens a fresh session per agent via
+        # async_session_maker() — that's on a new connection and can't see
+        # the seeded rows held in db_session's SAVEPOINT. Route both calls
+        # back to db_session for the duration of the test.
         with patch(
             "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
             return_value=mock_service,
+        ), patch(
+            "Fast_Swarm.Database.async_session_maker",
+            new=_SharedSessionFactory(db_session),
         ):
             await orch._phase_test_agents(db_session)
 
@@ -442,6 +500,9 @@ class TestPhaseTestAgents:
         with patch(
             "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
             return_value=mock_service,
+        ), patch(
+            "Fast_Swarm.Database.async_session_maker",
+            new=_SharedSessionFactory(db_session),
         ):
             await orch._phase_test_agents(db_session)
 
@@ -471,6 +532,9 @@ class TestPhaseTestAgents:
         with patch(
             "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
             return_value=mock_service,
+        ), patch(
+            "Fast_Swarm.Database.async_session_maker",
+            new=_SharedSessionFactory(db_session),
         ):
             await orch._phase_test_agents(db_session)
 
