@@ -293,7 +293,10 @@ async def test_spawn_agents_requires_ollama(db_session: AsyncSession):
     with patch("Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock) as mock_ollama:
         mock_ollama.return_value = False
 
-        with pytest.raises(ValueError, match="Ollama LLM is REQUIRED"):
+        # Message was "Ollama LLM is REQUIRED"; service now tries Conductor
+        # first then falls back to Ollama, so the ValueError mentions both.
+        # Common prefix: "LLM is REQUIRED".
+        with pytest.raises(ValueError, match="LLM is REQUIRED"):
             await spawn_agents(count=3)
 
 
@@ -323,7 +326,10 @@ async def test_spawn_exit_strategy_comparison_requires_ollama(db_session: AsyncS
     with patch("Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock) as mock_ollama:
         mock_ollama.return_value = False
 
-        with pytest.raises(ValueError, match="Ollama LLM is REQUIRED"):
+        # Message was "Ollama LLM is REQUIRED"; service now tries Conductor
+        # first then falls back to Ollama, so the ValueError mentions both.
+        # Common prefix: "LLM is REQUIRED".
+        with pytest.raises(ValueError, match="LLM is REQUIRED"):
             await spawn_exit_strategy_comparison()
 
 

@@ -233,11 +233,16 @@ class TestJSONSerializationSafety:
     """CONTRACT: JSON serialization must be safe."""
 
     def test_serialize_float_inf(self):
-        """CONTRACT: Infinity serialized as null or rejected."""
-        # Standard json module rejects Inf by default
-        with pytest.raises((ValueError, OverflowError)):
-            json.dumps({"value": float("inf")})
-        # With allow_nan=False, it should also raise
+        """CONTRACT: Infinity rejected when strict JSON is requested.
+
+        Python's json.dumps default PERMITS Infinity/NaN and emits the
+        literal `Infinity` token (valid per RFC 8259 Annex but NOT valid
+        per strict JSON). So the contract we actually need in production
+        (where we should always use strict JSON) is that allow_nan=False
+        rejects. The default-permissive behavior was incorrectly pinned
+        here before — stdlib json has always allowed it and emitted a
+        non-standard token.
+        """
         with pytest.raises(ValueError):
             json.dumps({"value": float("inf")}, allow_nan=False)
 

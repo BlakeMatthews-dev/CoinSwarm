@@ -694,7 +694,8 @@ class TestModuleConstants:
         assert 1000 <= BATCH_SIZE <= 100000
 
     def test_default_skip_symbols_is_set(self):
-        """DEFAULT_SKIP_SYMBOLS should contain major coins."""
-        assert "BTC" in DEFAULT_SKIP_SYMBOLS
-        assert "ETH" in DEFAULT_SKIP_SYMBOLS
+        """DEFAULT_SKIP_SYMBOLS is a set (was a BTC+ETH skip list; the
+        enrichment pipeline now needs coverage on all symbols, so the
+        default is empty — callers opt in to skipping at call time by
+        passing their own `skip_symbols=` arg)."""
         assert isinstance(DEFAULT_SKIP_SYMBOLS, set)

@@ -294,9 +294,12 @@ class TestConfigValidationOnStartup:
         config = config_service.load_yaml()
         # Config should be loadable and non-empty
         assert len(config) > 0, "Config must load at least one key on startup"
-        # Critical keys must exist
-        assert "evolution.population_size" in config, "evolution.population_size must exist"
-        assert "evolution.mutation_rate" in config, "evolution.mutation_rate must exist"
+        # Critical nested keys must exist. system_config.yaml is a nested
+        # tree (`evolution: { population_size: 500, ... }`) so we walk the
+        # nested dict rather than check for flat dotted string keys.
+        assert "evolution" in config, "evolution section must exist"
+        assert "population_size" in config["evolution"], "evolution.population_size must exist"
+        assert "mutation_rate" in config["evolution"], "evolution.mutation_rate must exist"
 
     def test_invalid_config_prevents_startup(self):
         """CONTRACT: Invalid config prevents server start."""
