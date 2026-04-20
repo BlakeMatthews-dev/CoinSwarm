@@ -433,8 +433,11 @@ class AgentPaperTradingService:
         except Exception:
             pass
 
-        # Evaluate patterns
-        signal = await self._evaluate_patterns(agent, candle_data)
+        # Evaluate patterns — thread through actual position state so the
+        # matcher doesn't emit "close" when nothing is open.
+        signal = await self._evaluate_patterns(
+            agent, candle_data, has_position=current_position is not None
+        )
 
         if signal == "hold" and current_position is not None:
             # Fallback exit for patterns missing exit_conditions:
@@ -517,13 +520,28 @@ class AgentPaperTradingService:
                     return key  # Legacy format: key IS the pattern_id
         return None
 
-    async def _evaluate_patterns(self, agent: Agent, candle_data: dict) -> str:
+    async def _evaluate_patterns(
+        self,
+        agent: Agent,
+        candle_data: dict,
+        has_position: bool = True,
+    ) -> str:
         """
         Evaluate agent's patterns against current market data.
 
         Uses PatternMatcher.evaluate_conditions() to check each pattern's
         entry/exit conditions against candle indicator values. Weighted
         majority vote determines the signal.
+
+        Args:
+            agent: Agent whose patterns to evaluate.
+            candle_data: Indicator + price dict for the current bar.
+            has_position: True when the agent has an open position.
+                When False, exit_conditions are NOT evaluated (no position
+                to close), so the signal can only be "buy", "sell", or
+                "hold". Callers aware of position state should pass the
+                actual value; the default True preserves pre-kwarg
+                behavior for callers that don't.
 
         Returns: "buy", "sell", "close", or "hold"
         """
@@ -627,7 +645,7 @@ class AgentPaperTradingService:
                 except Exception as e:
                     logger.debug("Entry eval error for pattern %s: %s", pattern_id, e)
 
-            if exit_conditions:
+            if exit_conditions and has_position:
                 try:
                     exit_result = evaluate_conditions(
                         exit_conditions, candle_data,

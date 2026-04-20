@@ -434,6 +434,16 @@ INDICATOR_ALIASES = {
 # Reverse mapping: PostgreSQL columns → canonical short names
 INDICATOR_CANONICAL = {v: k for k, v in INDICATOR_ALIASES.items()}
 
+# Alternate column names the producer pipelines may use for a given canonical.
+# resolve_indicator consults this when the canonical alias target is absent
+# from the available set — e.g. patterns reference `bollingerPercentB` which
+# aliases to `bb_pct`, but the legacy in-memory pipeline produces `bb_percent`.
+# Keep the synonym list tight: only alternates that have been observed in
+# real candle dicts, not every imaginable variant.
+_ALIAS_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "bb_pct": ("bb_percent", "PERCENT_B"),
+}
+
 
 # =============================================================================
 # Computed/Derived Indicators (need special handling via compute_derived_indicator)
@@ -1060,6 +1070,15 @@ def resolve_indicator(name: str, available: set[str]) -> str | None:
         alias = INDICATOR_ALIASES[name]
         if alias in available:
             return alias
+        # DR 2026-04-19: the canonical alias target (e.g. `bb_pct`) may not
+        # be present if the producer pipeline still uses the legacy column
+        # name (e.g. `bb_percent`). Try a small set of known synonyms for
+        # each canonical before falling through. This lets patterns
+        # written against the canonical column name match candles produced
+        # by either the modern or legacy indicator pipeline.
+        for synonym in _ALIAS_SYNONYMS.get(alias, ()):
+            if synonym in available:
+                return synonym
 
     # Case-insensitive search
     name_lower = name.lower()
