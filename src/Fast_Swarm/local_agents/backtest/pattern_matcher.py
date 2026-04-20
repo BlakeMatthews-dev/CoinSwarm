@@ -1365,7 +1365,15 @@ def evaluate_conditions(
             conf = d.get("confidence")
             if conf is not None and conf > 0:
                 overall_confidence += conf * weight_per_condition
-        matched = overall_confidence >= match_threshold and met_count >= 1
+        # match_threshold is the FRACTION of evaluable conditions that must
+        # be met (not a confidence threshold). Default 1.0 = all must match
+        # ("legacy behavior" per docstring). 0.6 relaxes to 60% for paper
+        # trading. Previous implementation compared overall_confidence to
+        # match_threshold, which meant a pattern with all conditions
+        # shallowly-met (confidence 0.3 each) was flagged unmatched even
+        # though every condition was satisfied.
+        required_met = max(1, math.ceil(evaluable * match_threshold))
+        matched = met_count >= required_met
     else:
         overall_confidence = 0.0
         matched = False
