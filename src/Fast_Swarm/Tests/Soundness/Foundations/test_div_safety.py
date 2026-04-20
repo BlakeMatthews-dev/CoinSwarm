@@ -378,14 +378,16 @@ class TestEVMultiplierEdgeCases:
     """CONTRACT: EV multiplier is always bounded."""
 
     def test_ev_multiplier_negative_ev(self):
-        """CONTRACT: Negative EV returns minimum multiplier."""
+        """CONTRACT: Negative EV is hard-gated to 0 (V4 contract — no
+        partial credit for losing strategies). Pinned by
+        test_ev_gate_consistency.py::test_negative_ev_both_hard_gate."""
         mult = calculate_ev_multiplier(-10.0)
-        assert mult == 0.35, f"Negative EV should return 0.35, got {mult}"
+        assert mult == 0.0, f"Negative EV should return 0.0 (hard gate), got {mult}"
 
     def test_ev_multiplier_zero_ev(self):
-        """CONTRACT: Zero EV returns minimum multiplier."""
+        """CONTRACT: Zero EV is hard-gated to 0 (V4 contract)."""
         mult = calculate_ev_multiplier(0.0)
-        assert mult == 0.35, f"Zero EV should return 0.35, got {mult}"
+        assert mult == 0.0, f"Zero EV should return 0.0 (hard gate), got {mult}"
 
     def test_ev_multiplier_extreme_positive_ev(self):
         """CONTRACT: Extreme positive EV is capped at 1.5."""
@@ -393,12 +395,14 @@ class TestEVMultiplierEdgeCases:
         assert mult == 1.5, f"Extreme EV should be capped at 1.5, got {mult}"
 
     def test_ev_multiplier_always_bounded(self):
-        """CONTRACT: EV multiplier is always in [0.35, 1.5]."""
+        """CONTRACT: EV multiplier is always in [0.0, 1.5]. Lower bound is
+        0.0 after the V4 hard-gate landed — losing strategies get zero,
+        not a 0.35 floor."""
         test_values = [-100, -10, -1, 0, 0.5, 1, 2, 3, 5, 9, 10, 100, 1000]
 
         for ev in test_values:
             mult = calculate_ev_multiplier(ev)
-            assert 0.35 <= mult <= 1.5, f"EV={ev}: Multiplier {mult} out of bounds [0.35, 1.5]"
+            assert 0.0 <= mult <= 1.5, f"EV={ev}: Multiplier {mult} out of bounds [0.0, 1.5]"
 
 
 # =============================================================================

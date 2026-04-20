@@ -111,45 +111,53 @@ def calculate_ev_multiplier(ev: float) -> float:
     """
     Calculate EV multiplier using piecewise linear interpolation.
 
-    EV=0% → 0.35
-    EV=1% → 0.8
-    EV=3% → 1.2
-    EV≥9% → 1.5 (capped)
+    Uses Metrics.metrics_constants.EV_BREAKPOINTS so this function stays
+    in parity with Metrics.fitness_model.expectancy_multiplier — both go
+    through the same gate/interpolation table.
+
+    Breakpoints:
+      EV <= 0%   -> 0.0  (HARD GATE — losing agents get zero fitness)
+      EV = 0.001% -> 0.35
+      EV = 1%    -> 0.8
+      EV = 3%    -> 1.2
+      EV >= 9%   -> 1.5 (capped)
 
     Args:
-        ev: Expected value percentage
+        ev: Expected value percentage.
 
     Returns:
-        EV multiplier between 0.35 and 1.5
+        EV multiplier in [0.0, 1.5]. Non-finite inputs (NaN, +/-inf) are
+        rejected and return 0.0 — infinity is not a trustworthy signal.
     """
+    # Reject non-finite inputs (NaN / +/-inf). Previously +inf slipped
+    # through to the cap; the test_positive_inf soundness test caught it.
+    if math.isnan(ev) or math.isinf(ev):
+        return 0.0
+
+    # Hard gate at 0 — non-positive EV means the strategy loses in
+    # expectation, which earns zero fitness regardless of other metrics.
     if ev <= 0:
-        return 0.35
+        return 0.0
 
-    # Interpolation points: (ev, multiplier)
-    points = [
-        (0, 0.35),
-        (1, 0.8),
-        (3, 1.2),
-        (9, 1.5),
-    ]
+    from Fast_Swarm.Metrics.metrics_constants import EV_BREAKPOINTS
 
-    # Cap at 9%
-    if ev >= 9:
-        return 1.5
+    # Cap at the highest breakpoint
+    if ev >= EV_BREAKPOINTS[-1][0]:
+        return EV_BREAKPOINTS[-1][1]
 
     # Find interpolation segment
-    for i in range(len(points) - 1):
-        ev_low, mult_low = points[i]
-        ev_high, mult_high = points[i + 1]
+    for i in range(len(EV_BREAKPOINTS) - 1):
+        ev_low, mult_low = EV_BREAKPOINTS[i]
+        ev_high, mult_high = EV_BREAKPOINTS[i + 1]
 
         if ev_low <= ev <= ev_high:
-            # Linear interpolation
             denominator = ev_high - ev_low
-            ratio = (ev - ev_low) / denominator if denominator != 0 else 0.5
+            if denominator == 0:
+                return mult_high
+            ratio = (ev - ev_low) / denominator
             return mult_low + ratio * (mult_high - mult_low)
 
-    # Fallback (shouldn't reach here)
-    return 0.35
+    return 0.0
 
 
 # =============================================================================
@@ -373,6 +381,17 @@ def calculate_sortino(trades: list[TradeData]) -> float:
     # Delegate to QuantStats-backed Metrics engine for correct
     # downside deviation (proper denominator + annualization)
     returns = [p / 100.0 for p in pnls]
+
+    # Special case: no returns below zero AND at least one strictly
+    # positive — downside deviation is 0, Sortino is mathematically +inf.
+    # QuantStats returns NaN here and _qs_sortino collapses to 0 — wrong
+    # for a strictly-winning sample. Promote to the positive cap
+    # (SORTINO_CAP_NO_LOSSES=4.0, pinned by
+    # test_sortino_with_zero_downside). An all-zero-returns period falls
+    # through to produce 0.0 — not a winning strategy, no activity.
+    if all(r >= 0 for r in returns) and any(r > 0 for r in returns):
+        return 4.0
+
     sortino = _qs_sortino(returns)
 
     # Bound to the range this service expects (components score against 0-4)

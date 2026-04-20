@@ -56,10 +56,20 @@ def calculate_sortino_ratio(returns: list[float], target: float = 0.0, annualiza
         annualization_factor: Ignored (QuantStats handles annualization internally).
 
     Returns:
-        Sortino ratio (capped at reasonable bounds).
+        Sortino ratio (capped at +/- 4.0).
     """
     if not returns or len(returns) < 2:
         return 0.0
+
+    # Special case: no returns below target AND at least one strictly
+    # above — downside deviation is zero, ratio is mathematically +inf.
+    # QuantStats returns NaN which _qs_sortino / _safe_float collapses to
+    # 0.0, incorrectly labeling a strictly-winning period as zero-Sortino.
+    # Promote to the positive cap (semantic "maximum possible Sortino").
+    # An all-zero-returns period is NOT a winning strategy — it has no
+    # activity — so that case falls through to produce 0.0.
+    if all(r >= target for r in returns) and any(r > target for r in returns):
+        return 4.0
 
     sortino = _qs_sortino(returns, target=target)
 
