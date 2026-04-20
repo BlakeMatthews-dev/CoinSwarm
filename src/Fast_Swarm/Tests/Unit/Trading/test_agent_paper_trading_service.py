@@ -176,7 +176,7 @@ class TestStopPaperTrading:
         )
 
         # Then stop
-        result = await paper_trading_service.stop_paper_trading(mock_agent.agent_id)
+        result = await paper_trading_service.stop_paper_trading(mock_session, mock_agent.agent_id)
 
         assert result["status"] == "stopped"
         assert result["agent_id"] == mock_agent.agent_id
@@ -196,14 +196,14 @@ class TestStopPaperTrading:
             agent_id=mock_agent.agent_id,
         )
 
-        await paper_trading_service.stop_paper_trading(mock_agent.agent_id)
+        await paper_trading_service.stop_paper_trading(mock_session, mock_agent.agent_id)
 
         assert mock_agent.agent_id not in paper_trading_service.active_positions
 
     @pytest.mark.asyncio
-    async def test_stop_nontrading_agent(self, paper_trading_service):
+    async def test_stop_nontrading_agent(self, paper_trading_service, mock_session):
         """CONTRACT: Stopping non-trading agent returns error."""
-        result = await paper_trading_service.stop_paper_trading("not-trading-agent")
+        result = await paper_trading_service.stop_paper_trading(mock_session, "not-trading-agent")
 
         assert "error" in result
         assert "not actively trading" in result["error"].lower()
@@ -529,7 +529,7 @@ class TestMultipleAgents:
         )
 
         # Stop agent 1
-        await paper_trading_service.stop_paper_trading(agent1.agent_id)
+        await paper_trading_service.stop_paper_trading(mock_session, agent1.agent_id)
 
         # Agent 2 should still be active
         assert agent1.agent_id not in paper_trading_service.active_positions

@@ -551,7 +551,7 @@ class TestStopPaperTrading:
         service = AgentPaperTradingService()
         await service.start_paper_trading(db_session, agent.agent_id)
 
-        result = await service.stop_paper_trading(agent.agent_id)
+        result = await service.stop_paper_trading(db_session, agent.agent_id)
 
         assert result["status"] == "stopped"
         assert result["agent_id"] == agent.agent_id
@@ -567,7 +567,7 @@ class TestStopPaperTrading:
         service = AgentPaperTradingService()
         await service.start_paper_trading(db_session, agent.agent_id)
 
-        await service.stop_paper_trading(agent.agent_id)
+        await service.stop_paper_trading(db_session, agent.agent_id)
 
         assert agent.agent_id not in service.active_positions
         agents = await service.get_active_agents()
@@ -578,7 +578,7 @@ class TestStopPaperTrading:
         """Stopping a non-trading agent returns an error."""
         service = AgentPaperTradingService()
 
-        result = await service.stop_paper_trading("nonexistent-id")
+        result = await service.stop_paper_trading(db_session, "nonexistent-id")
 
         assert "error" in result
 

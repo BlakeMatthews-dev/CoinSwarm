@@ -105,7 +105,7 @@ async def test_start_evaluate_open_close(
     assert close_result["pnl_pct"] > 0  # Price went up on long
 
     # Stop trading
-    stop_result = await trading_service.stop_paper_trading(paper_agent.agent_id)
+    stop_result = await trading_service.stop_paper_trading(db_session, paper_agent.agent_id)
     assert stop_result["status"] == "stopped"
     assert stop_result["trades_count"] == 1
     assert stop_result["total_pnl"] > 0
@@ -228,7 +228,7 @@ async def test_stop_closes_all(
     assert close_result["positions_closed"] == 2
 
     # Now stop
-    stop_result = await trading_service.stop_paper_trading(paper_agent.agent_id)
+    stop_result = await trading_service.stop_paper_trading(db_session, paper_agent.agent_id)
     assert stop_result["status"] == "stopped"
 
 
