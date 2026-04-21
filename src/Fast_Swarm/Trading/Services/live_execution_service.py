@@ -59,8 +59,7 @@ class LiveExecutionService:
         """
         if not self.api_key or not self.api_secret:
             logger.warning(
-                "Crypto.com API credentials not configured. "
-                "Set CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET env vars."
+                "Crypto.com API credentials not configured. Set CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET env vars."
             )
             return False
 
@@ -71,9 +70,7 @@ class LiveExecutionService:
                 use_sandbox=self.use_sandbox,
             )
             self._initialized = True
-            logger.info(
-                "Live execution service initialized (sandbox=%s)", self.use_sandbox
-            )
+            logger.info("Live execution service initialized (sandbox=%s)", self.use_sandbox)
             return True
         except Exception as e:
             logger.error("Failed to initialize crypto.com client: %s", e)

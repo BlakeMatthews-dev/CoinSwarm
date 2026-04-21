@@ -31,6 +31,7 @@ else:
 
 from ...Agents.Services.cull_service import AgentCullService
 from ...Agents.Services.ranking_service import AgentRankingService
+
 # DR 2026-04-08: removed `from ...Patterns.Services.backtest_service import
 # PatternBacktestService` — that file is now deleted. Its only caller was
 # the run_pattern_cycle method below (which had zero callers in production)
@@ -141,7 +142,7 @@ class EvolutionCycleService:
                 ),
                 timeout=self.PATTERN_BATCH_TIMEOUT_SECONDS,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             print(
                 f"[EvolutionCycle] Phase 0.5 TIMEOUT after {self.PATTERN_BATCH_TIMEOUT_SECONDS}s "
                 f"- skipping batch test, evolution + Phase 5 will continue"
@@ -179,10 +180,7 @@ class EvolutionCycleService:
         # cadence). Smaller scope per cycle = Phase 1 completes within
         # the timeout = Phase 4 actually finishes evolution and Phase 5
         # cleanly transitions.
-        print(
-            f"[EvolutionCycle] Phase 1: Backtesting agents "
-            f"(rotated batch of {self.PHASE_1_AGENT_BATCH_SIZE})..."
-        )
+        print(f"[EvolutionCycle] Phase 1: Backtesting agents (rotated batch of {self.PHASE_1_AGENT_BATCH_SIZE})...")
         from sqlmodel import select
 
         from ...Agents.Models.agent_models import Agent
@@ -261,9 +259,7 @@ class EvolutionCycleService:
             for aid, oos_result in oos_results.items():
                 if "error" not in oos_result:
                     oos_fitness = oos_result.get("fitness_score", 0)
-                    agent_result = await session.execute(
-                        select(Agent).where(Agent.agent_id == aid)
-                    )
+                    agent_result = await session.execute(select(Agent).where(Agent.agent_id == aid))
                     agent_obj = agent_result.scalar_one_or_none()
                     if agent_obj:
                         # Store OOS score in agent's traits JSONB
@@ -279,7 +275,9 @@ class EvolutionCycleService:
                 "agents_scored": oos_scored,
                 "timeframes": all_timeframes,
             }
-            print(f"[EvolutionCycle] OOS: {oos_scored} agents scored on recent {oos_days}-day data across {len(all_timeframes)} timeframes")
+            print(
+                f"[EvolutionCycle] OOS: {oos_scored} agents scored on recent {oos_days}-day data across {len(all_timeframes)} timeframes"
+            )
         except Exception as oos_err:
             print(f"[EvolutionCycle] OOS validation failed (non-fatal): {oos_err}")
             await session.rollback()
@@ -395,9 +393,7 @@ class EvolutionCycleService:
 
         levelup_leaderboard = await fetch_pattern_leaderboard(session, limit=50)
         levelup_result = await session.execute(
-            _sa_select(_Agent)
-            .where(_Agent.is_active.is_(True))
-            .where(_Agent.spawn_count_since_level >= 5)
+            _sa_select(_Agent).where(_Agent.is_active.is_(True)).where(_Agent.spawn_count_since_level >= 5)
         )
         to_level_up = levelup_result.scalars().all()
         leveled = 0
@@ -597,10 +593,7 @@ class EvolutionCycleService:
         results["phases"]["crucible"] = {
             "agents_checked": len(leveled_agent_ids),
             "entries_created": len(crucible_entries),
-            "new_entries": [
-                {"agent_id": e.agent_id, "level": e.level_at_entry}
-                for e in crucible_entries
-            ],
+            "new_entries": [{"agent_id": e.agent_id, "level": e.level_at_entry} for e in crucible_entries],
         }
 
         if crucible_entries:

@@ -5,7 +5,6 @@ Defines the API contract for specialist regime detection.
 Agent's specialist regime = whichever regime has their highest fitness_by_regime score.
 """
 
-
 from Fast_Swarm.Metrics.fitness_model import classify_specialist_regime
 from Fast_Swarm.Metrics.metrics_constants import NON_SPECIALIST_REGIMES, SPECIALIST_REGIMES
 
@@ -91,8 +90,8 @@ class TestClassifySpecialistRegime:
         """Non-specialist regimes (transition, random) don't count."""
         fitness_by_regime = {
             "transition": 90.0,  # High but non-specialist
-            "random_1": 85.0,   # High but non-specialist
-            "bull": 50.0,       # Actual specialist regime
+            "random_1": 85.0,  # High but non-specialist
+            "bull": 50.0,  # Actual specialist regime
             "bear": 30.0,
         }
         result = classify_specialist_regime(fitness_by_regime)

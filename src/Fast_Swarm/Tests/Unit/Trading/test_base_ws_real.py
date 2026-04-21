@@ -214,15 +214,17 @@ class TestMessageRouting:
         client.on_trade(lambda t: received.append(t))
 
         # Simulate the message loop processing a single message
-        trade_msg = json.dumps({
-            "type": "trade",
-            "symbol": "BTCUSD",
-            "id": "t1",
-            "timestamp": 1700000000000,
-            "price": "42000",
-            "size": "0.5",
-            "side": "buy",
-        })
+        trade_msg = json.dumps(
+            {
+                "type": "trade",
+                "symbol": "BTCUSD",
+                "id": "t1",
+                "timestamp": 1700000000000,
+                "price": "42000",
+                "size": "0.5",
+                "side": "buy",
+            }
+        )
 
         # Directly invoke the internal processing
         client._last_message_time = time.time()

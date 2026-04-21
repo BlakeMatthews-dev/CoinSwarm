@@ -56,7 +56,6 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
 # ============================================================================
 # Catalog: 16 base patterns × ~2 variants = ~30 unique definitions
 # ============================================================================
@@ -171,7 +170,6 @@ ACADEMIC_PATTERNS: dict[str, dict[str, dict[str, Any]]] = {
             ],
         },
     },
-
     # ------------------------------------------------------------------------
     # Technical (Wilder, Bollinger, Appel, Lane)
     # ------------------------------------------------------------------------
@@ -274,8 +272,12 @@ ACADEMIC_PATTERNS: dict[str, dict[str, dict[str, Any]]] = {
                 {
                     "name": "Golden Cross Classic",
                     "conditions": [
-                        {"indicator": "maCross", "operator": "==", "value": 1,
-                         "params": {"fastType": "sma", "fastPeriod": 50, "slowType": "sma", "slowPeriod": 200}},
+                        {
+                            "indicator": "maCross",
+                            "operator": "==",
+                            "value": 1,
+                            "params": {"fastType": "sma", "fastPeriod": 50, "slowType": "sma", "slowPeriod": 200},
+                        },
                     ],
                     "exit": {"stop_loss_pct": -8.0, "take_profit_pct": 20.0, "max_hold_periods": 336},
                     "tags": ["CROSS", "TREND", "LONG_TERM"],
@@ -283,8 +285,12 @@ ACADEMIC_PATTERNS: dict[str, dict[str, dict[str, Any]]] = {
                 {
                     "name": "EMA Cross Fast",
                     "conditions": [
-                        {"indicator": "maCross", "operator": "==", "value": 1,
-                         "params": {"fastType": "ema", "fastPeriod": 12, "slowType": "ema", "slowPeriod": 26}},
+                        {
+                            "indicator": "maCross",
+                            "operator": "==",
+                            "value": 1,
+                            "params": {"fastType": "ema", "fastPeriod": 12, "slowType": "ema", "slowPeriod": 26},
+                        },
                     ],
                     "exit": {"stop_loss_pct": -5.0, "take_profit_pct": 10.0, "max_hold_periods": 168},
                     "tags": ["CROSS", "MOM"],
@@ -322,7 +328,6 @@ ACADEMIC_PATTERNS: dict[str, dict[str, dict[str, Any]]] = {
             ],
         },
     },
-
     # ------------------------------------------------------------------------
     # Crypto-specific
     # ------------------------------------------------------------------------
@@ -468,13 +473,11 @@ class AcademicPatternDiscoveryService:
             result.patterns_inserted = inserted
             result.patterns_skipped_dup = skipped
             result.success = True
-            print(
-                f"[AcademicDiscovery] Inserted {inserted}/{len(patterns)} patterns "
-                f"({skipped} duplicates skipped)"
-            )
+            print(f"[AcademicDiscovery] Inserted {inserted}/{len(patterns)} patterns ({skipped} duplicates skipped)")
 
         except Exception as e:
             import traceback
+
             result.error = f"{type(e).__name__}: {e}"
             print(f"[AcademicDiscovery] FAILED: {result.error}")
             traceback.print_exc()
@@ -484,10 +487,7 @@ class AcademicPatternDiscoveryService:
                 pass
         finally:
             result.duration_seconds = time.time() - start
-            print(
-                f"[AcademicDiscovery] === Cycle complete in "
-                f"{result.duration_seconds:.1f}s ==="
-            )
+            print(f"[AcademicDiscovery] === Cycle complete in {result.duration_seconds:.1f}s ===")
         return result
 
     def _generate_patterns(
@@ -507,11 +507,11 @@ class AcademicPatternDiscoveryService:
         # hold_modulation). Cycled through to give the same variant up to
         # 5 distinct exit profiles.
         EXIT_MODULATIONS = [
-            (0.0, 0.0, 0),     # canonical
-            (-1.0, 2.0, 24),   # tighter stop, wider TP, longer hold
+            (0.0, 0.0, 0),  # canonical
+            (-1.0, 2.0, 24),  # tighter stop, wider TP, longer hold
             (1.0, -2.0, -12),  # looser stop, tighter TP, shorter hold
-            (-0.5, 4.0, 48),   # slightly tighter, wider TP, much longer hold
-            (0.5, -1.0, -6),   # slightly looser, tighter TP, slightly shorter hold
+            (-0.5, 4.0, 48),  # slightly tighter, wider TP, much longer hold
+            (0.5, -1.0, -6),  # slightly looser, tighter TP, slightly shorter hold
         ]
 
         patterns = []
@@ -564,9 +564,7 @@ class AcademicPatternDiscoveryService:
                 exit_conditions = p["exit_conditions"]
                 symbol = p.get("symbol")
                 timeframe = p.get("timeframe")
-                entry_hash = canonical_pattern_hash(
-                    entry_conditions, exit_conditions, symbol, timeframe
-                )
+                entry_hash = canonical_pattern_hash(entry_conditions, exit_conditions, symbol, timeframe)
 
                 result = await session.execute(
                     text(

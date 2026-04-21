@@ -38,6 +38,7 @@ TF1, TF2 = "1h", "4h"
 # DATA LOADING
 # =============================================================================
 
+
 def load_symbol_mtf(symbol: str) -> pl.DataFrame:
     """Load and join multi-timeframe data for a symbol."""
     path_tf1 = DATA_DIR / f"{symbol}_{TF1}.parquet"
@@ -125,6 +126,7 @@ def row_to_market_state(row: dict, symbol: str, tf1_cols: list, tf2_cols: list) 
 # VALIDATION
 # =============================================================================
 
+
 def validate_symbol(symbol: str) -> dict:
     """Run bear protection validation for a single symbol."""
     print(f"\n  {symbol}...", end=" ", flush=True)
@@ -155,8 +157,8 @@ def validate_symbol(symbol: str) -> dict:
         regime_counts[result.regime] += 1
 
         # Track returns
-        if i > 0 and "close" in row and "close" in rows[i-1]:
-            prev = rows[i-1]["close"]
+        if i > 0 and "close" in row and "close" in rows[i - 1]:
+            prev = rows[i - 1]["close"]
             curr = row["close"]
             if prev and curr and prev > 0:
                 ret = (curr - prev) / prev
@@ -179,9 +181,10 @@ def validate_symbol(symbol: str) -> dict:
         if len(rets) < 10:
             return 0
         import statistics
+
         mean = statistics.mean(rets)
         std = statistics.stdev(rets)
-        return (mean / std) * (252 ** 0.5) if std > 0 else 0  # Annualized
+        return (mean / std) * (252**0.5) if std > 0 else 0  # Annualized
 
     result = {
         "symbol": symbol,
@@ -215,10 +218,11 @@ def validate_symbol(symbol: str) -> dict:
 # MAIN
 # =============================================================================
 
+
 def main():
-    print("="*70)
+    print("=" * 70)
     print("EQUITY BASKET FORWARD VALIDATION")
-    print("="*70)
+    print("=" * 70)
     print()
     print("Testing bear protection thresholds on equity data")
     print(f"TF1={TF1}, TF2={TF2}")
@@ -239,12 +243,14 @@ def main():
         results.append(result)
 
     # Summary table
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("RESULTS SUMMARY")
-    print("="*70)
+    print("=" * 70)
     print()
-    print(f"{'Symbol':<8} {'Candles':>8} {'DEF%':>6} {'NEU%':>6} {'AGG%':>6} {'Sw/Day':>7} {'DEF_ret':>8} {'AGG_ret':>8} {'Status':>8}")
-    print("-"*75)
+    print(
+        f"{'Symbol':<8} {'Candles':>8} {'DEF%':>6} {'NEU%':>6} {'AGG%':>6} {'Sw/Day':>7} {'DEF_ret':>8} {'AGG_ret':>8} {'Status':>8}"
+    )
+    print("-" * 75)
 
     working = 0
     for r in results:
@@ -256,16 +262,18 @@ def main():
         if r["defense_works"]:
             working += 1
 
-        print(f"{r['symbol']:<8} {r['candles']:>8,} "
-              f"{r['regime_pct']['DEF']:>5.1f}% {r['regime_pct']['NEU']:>5.1f}% {r['regime_pct']['AGG']:>5.1f}% "
-              f"{r['switches_per_day']:>7.2f} "
-              f"{r['returns']['DEF_avg']:>7.3f}% {r['returns']['AGG_avg']:>7.3f}% "
-              f"{status:>8}")
+        print(
+            f"{r['symbol']:<8} {r['candles']:>8,} "
+            f"{r['regime_pct']['DEF']:>5.1f}% {r['regime_pct']['NEU']:>5.1f}% {r['regime_pct']['AGG']:>5.1f}% "
+            f"{r['switches_per_day']:>7.2f} "
+            f"{r['returns']['DEF_avg']:>7.3f}% {r['returns']['AGG_avg']:>7.3f}% "
+            f"{status:>8}"
+        )
 
     # Verdict
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("VALIDATION VERDICT")
-    print("="*70)
+    print("=" * 70)
 
     valid_results = [r for r in results if "error" not in r]
     total_valid = len(valid_results)
@@ -276,10 +284,10 @@ def main():
         print(f"\n  [PASS] Bear protection validates on ALL {total_valid} equities!")
         print("         Thresholds discovered on crypto generalize to stocks.")
     elif working >= total_valid * 0.7:
-        print(f"\n  [PASS] {working}/{total_valid} equities validated ({working/total_valid*100:.0f}%)")
+        print(f"\n  [PASS] {working}/{total_valid} equities validated ({working / total_valid * 100:.0f}%)")
         print("         Strong evidence of generalization.")
     elif working >= total_valid * 0.5:
-        print(f"\n  [PARTIAL] {working}/{total_valid} equities validated ({working/total_valid*100:.0f}%)")
+        print(f"\n  [PARTIAL] {working}/{total_valid} equities validated ({working / total_valid * 100:.0f}%)")
         print("            Some tuning may be needed for equity characteristics.")
     else:
         print(f"\n  [INVESTIGATE] Only {working}/{total_valid} equities validated")

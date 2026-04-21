@@ -12,7 +12,6 @@ Tests: Binance-specific message format parsing:
 6. Buyer-maker side logic
 """
 
-
 import pytest
 
 from Fast_Swarm.exchanges.base_ws import (

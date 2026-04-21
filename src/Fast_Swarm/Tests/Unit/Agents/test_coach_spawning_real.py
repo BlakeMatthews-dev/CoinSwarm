@@ -247,7 +247,9 @@ class TestSpawnCoach:
     async def test_spawn_with_parent_id(self, db_session: AsyncSession):
         parent = await _create_coach(db_session)
         child = await spawn_coach(
-            db_session, parent_id=parent.coach_id, generation=1,
+            db_session,
+            parent_id=parent.coach_id,
+            generation=1,
         )
         assert child.parent_id == parent.coach_id
         assert child.generation == 1
@@ -255,9 +257,7 @@ class TestSpawnCoach:
     @pytest.mark.asyncio
     async def test_spawn_persists_in_db(self, db_session: AsyncSession):
         coach = await spawn_coach(db_session, name="Persist Test")
-        result = await db_session.exec(
-            select(Coach).where(Coach.coach_id == coach.coach_id)
-        )
+        result = await db_session.exec(select(Coach).where(Coach.coach_id == coach.coach_id))
         fetched = result.one()
         assert fetched.name == "Persist Test"
 
@@ -364,7 +364,9 @@ class TestSpawnCoachWithRoster:
             await _create_template(db_session, f"T{i}", fitness=40.0)
 
         coach, roster = await spawn_coach_with_roster(
-            db_session, name="Full Spawn", traits=_valid_traits(),
+            db_session,
+            name="Full Spawn",
+            traits=_valid_traits(),
         )
         assert coach.name == "Full Spawn"
         assert len(roster) > 0

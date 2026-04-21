@@ -37,10 +37,20 @@ from Fast_Swarm.Agents.Services.memory_service import (
 # Helpers
 # =============================================================================
 
-def _mock_memory(memory_id=None, agent_id="test-agent", memory_type="lesson",
-                 content="test memory content", weight=0.5, confidence=0.5,
-                 deleted=False, spawned_from=None, reinforcement_count=0,
-                 contradiction_count=0, context_snapshot=None):
+
+def _mock_memory(
+    memory_id=None,
+    agent_id="test-agent",
+    memory_type="lesson",
+    content="test memory content",
+    weight=0.5,
+    confidence=0.5,
+    deleted=False,
+    spawned_from=None,
+    reinforcement_count=0,
+    contradiction_count=0,
+    context_snapshot=None,
+):
     """Create a mock AgentMemory object."""
     mem = MagicMock(spec=AgentMemory)
     mem.memory_id = memory_id or str(uuid.uuid4())

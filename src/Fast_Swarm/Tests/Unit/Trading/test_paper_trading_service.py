@@ -137,9 +137,7 @@ class TestEvaluatePatterns:
         )
 
         mock_result = make_eval_result(matched=True, confidence=1.0)
-        mock_module = MagicMock(
-            evaluate_conditions=MagicMock(return_value=mock_result)
-        )
+        mock_module = MagicMock(evaluate_conditions=MagicMock(return_value=mock_result))
 
         with patch.dict("sys.modules", {"Fast_Swarm.local_agents.backtest.pattern_matcher": mock_module}):
             signal = await paper_trading_service._evaluate_patterns(agent, {"rsi": 85})
@@ -209,9 +207,7 @@ class TestEvaluatePatterns:
         )
 
         mock_result = make_eval_result(matched=True, confidence=1.0)
-        mock_module = MagicMock(
-            evaluate_conditions=MagicMock(return_value=mock_result)
-        )
+        mock_module = MagicMock(evaluate_conditions=MagicMock(return_value=mock_result))
 
         with patch.dict("sys.modules", {"Fast_Swarm.local_agents.backtest.pattern_matcher": mock_module}):
             signal = await paper_trading_service._evaluate_patterns(agent, {})
@@ -258,9 +254,7 @@ class TestEvaluatePatterns:
         )
 
         mock_result = make_eval_result(matched=True, confidence=1.0)
-        mock_module = MagicMock(
-            evaluate_conditions=MagicMock(return_value=mock_result)
-        )
+        mock_module = MagicMock(evaluate_conditions=MagicMock(return_value=mock_result))
 
         with patch.dict("sys.modules", {"Fast_Swarm.local_agents.backtest.pattern_matcher": mock_module}):
             signal = await paper_trading_service._evaluate_patterns(agent, {})
@@ -283,9 +277,7 @@ class TestEvaluatePatterns:
         )
 
         mock_result = make_eval_result(matched=True, confidence=0.8)
-        mock_module = MagicMock(
-            evaluate_conditions=MagicMock(return_value=mock_result)
-        )
+        mock_module = MagicMock(evaluate_conditions=MagicMock(return_value=mock_result))
 
         with patch.dict("sys.modules", {"Fast_Swarm.local_agents.backtest.pattern_matcher": mock_module}):
             signal = await paper_trading_service._evaluate_patterns(agent, {})
@@ -308,9 +300,7 @@ class TestEvaluatePatterns:
         )
 
         mock_result = make_eval_result(matched=True, confidence=0.9)
-        mock_module = MagicMock(
-            evaluate_conditions=MagicMock(return_value=mock_result)
-        )
+        mock_module = MagicMock(evaluate_conditions=MagicMock(return_value=mock_result))
 
         with patch.dict("sys.modules", {"Fast_Swarm.local_agents.backtest.pattern_matcher": mock_module}):
             signal = await paper_trading_service._evaluate_patterns(agent, {})
@@ -334,9 +324,7 @@ class TestEvaluatePatterns:
 
         # confidence 0.3 → buy_votes = 0.3 < 0.5 threshold
         mock_result = make_eval_result(matched=True, confidence=0.3)
-        mock_module = MagicMock(
-            evaluate_conditions=MagicMock(return_value=mock_result)
-        )
+        mock_module = MagicMock(evaluate_conditions=MagicMock(return_value=mock_result))
 
         with patch.dict("sys.modules", {"Fast_Swarm.local_agents.backtest.pattern_matcher": mock_module}):
             signal = await paper_trading_service._evaluate_patterns(agent, {})
@@ -358,9 +346,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        result = await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
-        )
+        result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
         expected_usd = BALANCE * KELLY  # 1000
         expected_size = expected_usd / PRICE  # 0.02
@@ -383,9 +369,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
-        )
+        await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
         # Find the LiveTradeUnified add call (production also adds a
         # PaperTradingSession row alongside it).
@@ -406,9 +390,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        result = await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
-        )
+        result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
         positions = paper_trading_service.active_positions[agent.agent_id]["positions"]
         assert SYMBOL in positions
@@ -420,9 +402,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        result = await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
-        )
+        result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
         assert result["action"] == "open"
         assert result["side"] == "long"
@@ -435,9 +415,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        result = await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "short", PRICE, {}, "bear"
-        )
+        result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "short", PRICE, {}, "bear")
 
         assert result["side"] == "short"
         assert result["action"] == "open"
@@ -451,9 +429,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent, balance=0.0)
 
-        result = await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
-        )
+        result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
         # Size should be 0 (0 * kelly / price)
         assert result["size"] == pytest.approx(0.0)
@@ -465,9 +441,7 @@ class TestOpenPosition:
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
 
-        await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
-        )
+        await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
         second = await paper_trading_service._open_position(
             mock_session, agent, SYMBOL, "short", PRICE + 1000, {}, "bear"
         )
@@ -484,9 +458,7 @@ class TestOpenPosition:
         _setup_active_agent(paper_trading_service, agent)
 
         assert paper_trading_service.active_positions[agent.agent_id]["trades_count"] == 0
-        await paper_trading_service._open_position(
-            mock_session, agent, SYMBOL, "long", PRICE, {}, "bull"
-        )
+        await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
         assert paper_trading_service.active_positions[agent.agent_id]["trades_count"] == 1
 
 
@@ -518,9 +490,7 @@ class TestClosePosition:
         result_proxy.first.return_value = trade_record
         mock_session.exec = AsyncMock(return_value=result_proxy)
 
-        result = await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, exit_price, {}, "bull"
-        )
+        result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bull")
 
         ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
         gross_decimal = (exit_price - entry) / entry
@@ -545,9 +515,7 @@ class TestClosePosition:
         result_proxy.first.return_value = trade_record
         mock_session.exec = AsyncMock(return_value=result_proxy)
 
-        result = await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, exit_price, {}, "bear"
-        )
+        result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bear")
 
         ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
         gross_decimal = (entry - exit_price) / entry
@@ -561,9 +529,7 @@ class TestClosePosition:
         _setup_active_agent(paper_trading_service, agent)
         # No position opened
 
-        result = await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, PRICE, {}, "bull"
-        )
+        result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, PRICE, {}, "bull")
 
         assert "error" in result
         assert "No position" in result["error"]
@@ -582,9 +548,7 @@ class TestClosePosition:
         result_proxy.first.return_value = trade_record
         mock_session.exec = AsyncMock(return_value=result_proxy)
 
-        result = await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, exit_price, {}, "bull"
-        )
+        result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bull")
 
         new_balance = paper_trading_service.active_positions[agent.agent_id]["balance"]
         assert new_balance == pytest.approx(BALANCE + result["pnl_usd"])
@@ -602,9 +566,7 @@ class TestClosePosition:
         result_proxy.first.return_value = trade_record
         mock_session.exec = AsyncMock(return_value=result_proxy)
 
-        await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, PRICE + 500, {}, "bull"
-        )
+        await paper_trading_service._close_position(mock_session, agent, SYMBOL, PRICE + 500, {}, "bull")
 
         assert trade_record.status == "closed"
         assert trade_record.exit_price == Decimal(str(PRICE + 500))
@@ -623,9 +585,7 @@ class TestClosePosition:
         result_proxy.first.return_value = trade_record
         mock_session.exec = AsyncMock(return_value=result_proxy)
 
-        await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, PRICE + 100, {}, "bull"
-        )
+        await paper_trading_service._close_position(mock_session, agent, SYMBOL, PRICE + 100, {}, "bull")
 
         positions = paper_trading_service.active_positions[agent.agent_id]["positions"]
         assert SYMBOL not in positions
@@ -642,9 +602,7 @@ class TestClosePosition:
         result_proxy.first.return_value = trade_record
         mock_session.exec = AsyncMock(return_value=result_proxy)
 
-        result = await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, PRICE, {}, "bull"
-        )
+        result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, PRICE, {}, "bull")
 
         assert "duration_seconds" in result
         assert result["duration_seconds"] >= 0
@@ -664,9 +622,7 @@ class TestClosePosition:
         result_proxy.first.return_value = trade_record
         mock_session.exec = AsyncMock(return_value=result_proxy)
 
-        result = await paper_trading_service._close_position(
-            mock_session, agent, SYMBOL, exit_price, {}, "bull"
-        )
+        result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bull")
 
         # realized_pnl should be set to the Decimal pnl value
         assert trade_record.realized_pnl is not None
@@ -682,9 +638,7 @@ class TestEvaluateAndTrade:
     """Tests for AgentPaperTradingService.evaluate_and_trade."""
 
     @pytest.mark.asyncio
-    async def test_defensive_trigger_force_closes(
-        self, paper_trading_service, mock_session, sample_agent_record
-    ):
+    async def test_defensive_trigger_force_closes(self, paper_trading_service, mock_session, sample_agent_record):
         """defensive_trigger=1 with an open position forces a close.
 
         2026-04-08: production now does THREE exec calls in evaluate_and_trade:
@@ -732,9 +686,7 @@ class TestEvaluateAndTrade:
         assert result["action"] == "close"
 
     @pytest.mark.asyncio
-    async def test_defensive_trigger_blocks_opening(
-        self, paper_trading_service, mock_session, sample_agent_record
-    ):
+    async def test_defensive_trigger_blocks_opening(self, paper_trading_service, mock_session, sample_agent_record):
         """defensive_trigger=1 without open position blocks new trades (returns None)."""
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
@@ -743,9 +695,7 @@ class TestEvaluateAndTrade:
         _mock_session_with_agent(mock_session, agent)
 
         candle = {"defensive_trigger": 1}
-        result = await paper_trading_service.evaluate_and_trade(
-            mock_session, agent.agent_id, SYMBOL, PRICE, candle
-        )
+        result = await paper_trading_service.evaluate_and_trade(mock_session, agent.agent_id, SYMBOL, PRICE, candle)
 
         assert result is None
 
@@ -757,12 +707,8 @@ class TestEvaluateAndTrade:
 
         _mock_session_with_agent(mock_session, agent)
 
-        with patch.object(
-            paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="buy"
-        ):
-            result = await paper_trading_service.evaluate_and_trade(
-                mock_session, agent.agent_id, SYMBOL, PRICE, {}
-            )
+        with patch.object(paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="buy"):
+            result = await paper_trading_service.evaluate_and_trade(mock_session, agent.agent_id, SYMBOL, PRICE, {})
 
         assert result is not None
         assert result["action"] == "open"
@@ -776,12 +722,8 @@ class TestEvaluateAndTrade:
 
         _mock_session_with_agent(mock_session, agent)
 
-        with patch.object(
-            paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="sell"
-        ):
-            result = await paper_trading_service.evaluate_and_trade(
-                mock_session, agent.agent_id, SYMBOL, PRICE, {}
-            )
+        with patch.object(paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="sell"):
+            result = await paper_trading_service.evaluate_and_trade(mock_session, agent.agent_id, SYMBOL, PRICE, {})
 
         assert result is not None
         assert result["action"] == "open"
@@ -817,9 +759,7 @@ class TestEvaluateAndTrade:
 
         mock_session.exec = AsyncMock(side_effect=exec_side_effect)
 
-        with patch.object(
-            paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="close"
-        ):
+        with patch.object(paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="close"):
             result = await paper_trading_service.evaluate_and_trade(
                 mock_session, agent.agent_id, SYMBOL, PRICE + 200, {}
             )
@@ -835,12 +775,8 @@ class TestEvaluateAndTrade:
 
         _mock_session_with_agent(mock_session, agent)
 
-        with patch.object(
-            paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="hold"
-        ):
-            result = await paper_trading_service.evaluate_and_trade(
-                mock_session, agent.agent_id, SYMBOL, PRICE, {}
-            )
+        with patch.object(paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="hold"):
+            result = await paper_trading_service.evaluate_and_trade(mock_session, agent.agent_id, SYMBOL, PRICE, {})
 
         assert result is None
 
@@ -937,9 +873,7 @@ class TestLifecycle:
         agent = make_agent(status="retired")
         _mock_session_with_agent(mock_session, agent)
 
-        result = await paper_trading_service.start_paper_trading(
-            mock_session, agent.agent_id
-        )
+        result = await paper_trading_service.start_paper_trading(mock_session, agent.agent_id)
 
         assert "error" in result
         assert "not active" in result["error"]

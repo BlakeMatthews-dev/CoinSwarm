@@ -17,8 +17,8 @@ from Fast_Swarm.Agents.Services.cull_service import AgentCullService, get_best_r
 # Helpers
 # =============================================================================
 
-def _mock_agent(agent_id, fitness_score, status="active", backtest_count=10,
-                fitness_by_regime=None, generation=1):
+
+def _mock_agent(agent_id, fitness_score, status="active", backtest_count=10, fitness_by_regime=None, generation=1):
     """Create a mock Agent object for cull tests."""
     agent = MagicMock()
     agent.agent_id = agent_id
@@ -68,21 +68,15 @@ class TestGetBestRegimeFitness:
         assert get_best_regime_fitness(agent) == 75.0
 
     def test_returns_best_regime(self):
-        agent = _mock_agent("a1", 50.0, fitness_by_regime={
-            "bull": 90.0, "bear": 20.0, "crash": 10.0
-        })
+        agent = _mock_agent("a1", 50.0, fitness_by_regime={"bull": 90.0, "bear": 20.0, "crash": 10.0})
         assert get_best_regime_fitness(agent) == 90.0
 
     def test_filters_none_values(self):
-        agent = _mock_agent("a1", 40.0, fitness_by_regime={
-            "bull": None, "bear": 60.0, "sideways": None
-        })
+        agent = _mock_agent("a1", 40.0, fitness_by_regime={"bull": None, "bear": 60.0, "sideways": None})
         assert get_best_regime_fitness(agent) == 60.0
 
     def test_all_none_falls_back_to_aggregate(self):
-        agent = _mock_agent("a1", 30.0, fitness_by_regime={
-            "bull": None, "bear": None
-        })
+        agent = _mock_agent("a1", 30.0, fitness_by_regime={"bull": None, "bear": None})
         assert get_best_regime_fitness(agent) == 30.0
 
 
@@ -198,10 +192,8 @@ class TestElitism:
     @pytest.mark.asyncio
     async def test_specialist_with_high_regime_fitness_survives(self):
         # Agent has low aggregate fitness but high in one regime
-        specialist = _mock_agent("specialist", 20.0, backtest_count=10,
-                                 fitness_by_regime={"bull": 95.0, "bear": 5.0})
-        low_agent = _mock_agent("low", 15.0, backtest_count=10,
-                                fitness_by_regime={"bull": 10.0, "bear": 10.0})
+        specialist = _mock_agent("specialist", 20.0, backtest_count=10, fitness_by_regime={"bull": 95.0, "bear": 5.0})
+        low_agent = _mock_agent("low", 15.0, backtest_count=10, fitness_by_regime={"bull": 10.0, "bear": 10.0})
         agents = [specialist, low_agent]
         session = _mock_session_with_agents(agents)
 

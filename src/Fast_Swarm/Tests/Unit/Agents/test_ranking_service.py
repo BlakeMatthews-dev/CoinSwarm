@@ -17,8 +17,10 @@ from Fast_Swarm.Agents.Services.ranking_service import AgentRankingService
 # Helpers
 # =============================================================================
 
-def _mock_agent(agent_id, fitness_score, generation=1, status="active",
-                sharpe_ratio=None, win_rate=None, total_trades=0):
+
+def _mock_agent(
+    agent_id, fitness_score, generation=1, status="active", sharpe_ratio=None, win_rate=None, total_trades=0
+):
     """Create a mock Agent object."""
     agent = MagicMock()
     agent.id = hash(agent_id) % 10000
@@ -60,8 +62,7 @@ def _mock_session_exec(agents):
     scalars_mock.all.return_value = agents
     execute_result.scalars.return_value = scalars_mock
     execute_result.scalar.return_value = (
-        sum(a.fitness_score or 0 for a in agents) / max(len(agents), 1)
-        if agents else 0
+        sum(a.fitness_score or 0 for a in agents) / max(len(agents), 1) if agents else 0
     )
     session.execute = AsyncMock(return_value=execute_result)
 

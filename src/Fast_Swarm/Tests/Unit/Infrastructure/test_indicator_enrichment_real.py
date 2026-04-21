@@ -336,10 +336,21 @@ class TestComputeDerivedForCandle:
     def test_none_indicators_skipped(self):
         """None indicator values should not produce derived keys."""
         candle = _make_candle_dict(
-            ema_9=None, ema_21=None, sma_50=None, sma_200=None,
-            macd_line=None, macd_signal=None, rsi_14=None, stoch_k=None,
-            adx_14=None, natr_14=None, bb_upper=None, bb_lower=None,
-            bb_width=None, volume=None, volume_sma_20=None,
+            ema_9=None,
+            ema_21=None,
+            sma_50=None,
+            sma_200=None,
+            macd_line=None,
+            macd_signal=None,
+            rsi_14=None,
+            stoch_k=None,
+            adx_14=None,
+            natr_14=None,
+            bb_upper=None,
+            bb_lower=None,
+            bb_width=None,
+            volume=None,
+            volume_sma_20=None,
         )
         derived = compute_derived_for_candle(candle)
         # Should still have session indicators from timestamp
@@ -351,13 +362,16 @@ class TestComputeDerivedForCandle:
     def test_price_above_ma_booleans(self):
         """Price above/below MA booleans should be correct."""
         candle = _make_candle_dict(
-            close=50000.0, ema_9=49000.0, ema_21=51000.0,
-            sma_50=48000.0, sma_200=52000.0,
+            close=50000.0,
+            ema_9=49000.0,
+            ema_21=51000.0,
+            sma_50=48000.0,
+            sma_200=52000.0,
         )
         derived = compute_derived_for_candle(candle)
-        assert derived["price_above_ema_9"] == 1   # 50k > 49k
-        assert derived["price_above_ema_21"] == 0   # 50k < 51k
-        assert derived["price_above_sma_50"] == 1   # 50k > 48k
+        assert derived["price_above_ema_9"] == 1  # 50k > 49k
+        assert derived["price_above_ema_21"] == 0  # 50k < 51k
+        assert derived["price_above_sma_50"] == 1  # 50k > 48k
         assert derived["price_above_sma_200"] == 0  # 50k < 52k
 
     def test_unix_timestamp_seconds(self):
@@ -413,15 +427,29 @@ class TestEnrichCandleDict:
         candle = _make_candle_dict()
         enrich_candle_dict(candle)
         expected_keys = [
-            "ma_cross_20_50", "golden_cross", "death_cross", "macd_cross",
-            "price_vs_ema_9_pct", "price_vs_ema_21_pct",
-            "rsi_oversold", "rsi_overbought", "rsi_neutral",
-            "stoch_oversold", "stoch_overbought",
-            "strong_trend", "weak_trend",
-            "volatility_regime", "trend_regime",
-            "is_asian_session", "is_london_session", "is_us_session",
-            "price_at_bb_upper", "price_at_bb_lower", "bb_squeeze",
-            "high_volume", "low_volume",
+            "ma_cross_20_50",
+            "golden_cross",
+            "death_cross",
+            "macd_cross",
+            "price_vs_ema_9_pct",
+            "price_vs_ema_21_pct",
+            "rsi_oversold",
+            "rsi_overbought",
+            "rsi_neutral",
+            "stoch_oversold",
+            "stoch_overbought",
+            "strong_trend",
+            "weak_trend",
+            "volatility_regime",
+            "trend_regime",
+            "is_asian_session",
+            "is_london_session",
+            "is_us_session",
+            "price_at_bb_upper",
+            "price_at_bb_lower",
+            "bb_squeeze",
+            "high_volume",
+            "low_volume",
         ]
         for key in expected_keys:
             assert key in candle, f"Missing derived key: {key}"
@@ -442,7 +470,10 @@ class TestComputeDerivedIndicatorsBatch:
         await _insert_enhanced_candle(db_session, symbol="TEST", timeframe="1h")
 
         updated = await compute_derived_indicators_batch(
-            db_session, symbol="TEST", timeframe="1h", limit=100,
+            db_session,
+            symbol="TEST",
+            timeframe="1h",
+            limit=100,
         )
         assert updated == 1
 
@@ -458,12 +489,17 @@ class TestComputeDerivedIndicatorsBatch:
     async def test_batch_skips_already_enriched(self, db_session: AsyncSession):
         """Batch should skip candles that already have derived_computed_at set."""
         await _insert_enhanced_candle(
-            db_session, symbol="TEST", timeframe="1h",
+            db_session,
+            symbol="TEST",
+            timeframe="1h",
             derived_computed_at=datetime.now(UTC),
         )
 
         updated = await compute_derived_indicators_batch(
-            db_session, symbol="TEST", timeframe="1h", limit=100,
+            db_session,
+            symbol="TEST",
+            timeframe="1h",
+            limit=100,
         )
         assert updated == 0
 
@@ -476,14 +512,15 @@ class TestComputeDerivedIndicatorsBatch:
         await _insert_enhanced_candle(db_session, symbol="ETH", timeframe="1h", time=t2)
 
         updated = await compute_derived_indicators_batch(
-            db_session, symbol="BTC", timeframe="1h", limit=100,
+            db_session,
+            symbol="BTC",
+            timeframe="1h",
+            limit=100,
         )
         assert updated == 1
 
         # ETH should still be unenriched
-        result = await db_session.execute(
-            text("SELECT derived_computed_at FROM enhanced_candles WHERE symbol = 'ETH'")
-        )
+        result = await db_session.execute(text("SELECT derived_computed_at FROM enhanced_candles WHERE symbol = 'ETH'"))
         row = result.fetchone()
         assert row[0] is None
 
@@ -493,13 +530,18 @@ class TestComputeDerivedIndicatorsBatch:
         base_time = datetime(2024, 6, 15, 0, 0, tzinfo=UTC)
         for i in range(5):
             await _insert_enhanced_candle(
-                db_session, symbol="MULTI", timeframe="1h",
+                db_session,
+                symbol="MULTI",
+                timeframe="1h",
                 time=base_time + timedelta(hours=i),
                 close=50000.0 + i * 100,
             )
 
         updated = await compute_derived_indicators_batch(
-            db_session, symbol="MULTI", timeframe="1h", limit=100,
+            db_session,
+            symbol="MULTI",
+            timeframe="1h",
+            limit=100,
         )
         assert updated == 5
 
@@ -509,12 +551,17 @@ class TestComputeDerivedIndicatorsBatch:
         base_time = datetime(2024, 6, 15, 0, 0, tzinfo=UTC)
         for i in range(10):
             await _insert_enhanced_candle(
-                db_session, symbol="LIM", timeframe="1h",
+                db_session,
+                symbol="LIM",
+                timeframe="1h",
                 time=base_time + timedelta(hours=i),
             )
 
         updated = await compute_derived_indicators_batch(
-            db_session, symbol="LIM", timeframe="1h", limit=3,
+            db_session,
+            symbol="LIM",
+            timeframe="1h",
+            limit=3,
         )
         assert updated == 3
 
@@ -587,9 +634,7 @@ class TestEnrichCandleOnDemand:
         assert "ma_cross_20_50" in derived
 
         # DB should NOT be updated
-        result = await db_session.execute(
-            text("SELECT derived_computed_at FROM enhanced_candles WHERE symbol = 'NP'")
-        )
+        result = await db_session.execute(text("SELECT derived_computed_at FROM enhanced_candles WHERE symbol = 'NP'"))
         row = result.fetchone()
         assert row[0] is None
 
@@ -663,13 +708,15 @@ class TestGetEnrichmentStatus:
 
 async def _get_enrichment_status_with_session(session: AsyncSession) -> dict:
     """Helper: run enrichment status query using the test session."""
-    result = await session.execute(text("""
+    result = await session.execute(
+        text("""
         SELECT
             COUNT(*) as total,
             COUNT(derived_computed_at) as enriched,
             COUNT(*) - COUNT(derived_computed_at) as pending
         FROM enhanced_candles
-    """))
+    """)
+    )
     row = result.fetchone()
     total = row[0]
     return {

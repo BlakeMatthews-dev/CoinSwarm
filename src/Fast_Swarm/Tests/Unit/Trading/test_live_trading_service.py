@@ -34,35 +34,41 @@ def mock_client():
     client = AsyncMock()
     client.get_account_balance = AsyncMock(return_value={"USD": 10000.0})
     client.get_positions = AsyncMock(return_value=[])
-    client.place_limit_order = AsyncMock(return_value={
-        "order_id": "ord-123",
-        "client_oid": "c-123",
-        "symbol": "BTCUSD-PERP",
-        "side": "buy",
-        "size": 0.01,
-        "price": 50050.0,
-        "status": "submitted",
-        "commission": 0,
-    })
-    client.place_market_order = AsyncMock(return_value={
-        "order_id": "ord-mkt-456",
-        "symbol": "BTCUSD-PERP",
-        "side": "sell",
-        "size": 0.01,
-        "price": 49900.0,
-        "status": "filled",
-        "commission": 0,
-    })
-    client.get_order_status = AsyncMock(return_value={
-        "order_id": "ord-123",
-        "symbol": "BTCUSD-PERP",
-        "side": "buy",
-        "status": "filled",
-        "size": 0.01,
-        "filled_size": 0.01,
-        "avg_price": 50050.0,
-        "commission": 0.5,
-    })
+    client.place_limit_order = AsyncMock(
+        return_value={
+            "order_id": "ord-123",
+            "client_oid": "c-123",
+            "symbol": "BTCUSD-PERP",
+            "side": "buy",
+            "size": 0.01,
+            "price": 50050.0,
+            "status": "submitted",
+            "commission": 0,
+        }
+    )
+    client.place_market_order = AsyncMock(
+        return_value={
+            "order_id": "ord-mkt-456",
+            "symbol": "BTCUSD-PERP",
+            "side": "sell",
+            "size": 0.01,
+            "price": 49900.0,
+            "status": "filled",
+            "commission": 0,
+        }
+    )
+    client.get_order_status = AsyncMock(
+        return_value={
+            "order_id": "ord-123",
+            "symbol": "BTCUSD-PERP",
+            "side": "buy",
+            "status": "filled",
+            "size": 0.01,
+            "filled_size": 0.01,
+            "avg_price": 50050.0,
+            "commission": 0.5,
+        }
+    )
     client.cancel_order = AsyncMock(return_value=True)
     client.cancel_all_orders = AsyncMock(return_value=1)
     client.close = AsyncMock()
@@ -146,9 +152,7 @@ class TestInit:
     async def test_initialize_creates_client(self):
         """Successful initialize creates exchange client."""
         svc = AgentLiveTradingService(api_key="k", api_secret="s", use_sandbox=True)
-        with patch(
-            "Fast_Swarm.Trading.Services.agent_live_trading_service.create_cryptocom_client"
-        ) as mock_create:
+        with patch("Fast_Swarm.Trading.Services.agent_live_trading_service.create_cryptocom_client") as mock_create:
             mock_create.return_value = AsyncMock()
             result = await svc.initialize()
             assert result is True
@@ -187,9 +191,7 @@ class TestEvaluate:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_evaluate_returns_none_when_paused(
-        self, initialized_service, mock_session, sample_candle_data
-    ):
+    async def test_evaluate_returns_none_when_paused(self, initialized_service, mock_session, sample_candle_data):
         """No action when agent is paused."""
         initialized_service.active_agents["agent-001"] = {
             "agent_id": "agent-001",
@@ -212,9 +214,7 @@ class TestEvaluate:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_evaluate_respects_daily_trade_limit(
-        self, initialized_service, mock_session, sample_candle_data
-    ):
+    async def test_evaluate_respects_daily_trade_limit(self, initialized_service, mock_session, sample_candle_data):
         """No action when daily trade limit reached."""
         initialized_service.active_agents["agent-001"] = {
             "agent_id": "agent-001",
@@ -237,9 +237,7 @@ class TestEvaluate:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_evaluate_hold_signal_returns_none(
-        self, initialized_service, mock_session
-    ):
+    async def test_evaluate_hold_signal_returns_none(self, initialized_service, mock_session):
         """Hold signal produces no action."""
         initialized_service.active_agents["agent-001"] = {
             "agent_id": "agent-001",
@@ -263,9 +261,7 @@ class TestEvaluate:
             assert result is None
 
     @pytest.mark.asyncio
-    async def test_defensive_trigger_closes_existing_position(
-        self, initialized_service, mock_session
-    ):
+    async def test_defensive_trigger_closes_existing_position(self, initialized_service, mock_session):
         """DEFENSIVE trigger force-closes an open position via market order."""
         initialized_service.active_agents["agent-001"] = {
             "agent_id": "agent-001",
@@ -292,16 +288,12 @@ class TestEvaluate:
             "daily_reset": datetime.now(UTC).date(),
         }
         candle = {"defensive_trigger": 1}
-        result = await initialized_service.evaluate_and_execute(
-            mock_session, "agent-001", "BTC-USDT", 50000.0, candle
-        )
+        result = await initialized_service.evaluate_and_execute(mock_session, "agent-001", "BTC-USDT", 50000.0, candle)
         assert result is not None
         assert result.get("action") in ("emergency_closed", "emergency_close_failed")
 
     @pytest.mark.asyncio
-    async def test_defensive_trigger_blocks_new_entry(
-        self, initialized_service, mock_session
-    ):
+    async def test_defensive_trigger_blocks_new_entry(self, initialized_service, mock_session):
         """DEFENSIVE trigger without position blocks new entries."""
         initialized_service.active_agents["agent-001"] = {
             "agent_id": "agent-001",
@@ -319,9 +311,7 @@ class TestEvaluate:
             "daily_reset": datetime.now(UTC).date(),
         }
         candle = {"defensive_trigger": 1}
-        result = await initialized_service.evaluate_and_execute(
-            mock_session, "agent-001", "BTC-USDT", 50000.0, candle
-        )
+        result = await initialized_service.evaluate_and_execute(mock_session, "agent-001", "BTC-USDT", 50000.0, candle)
         assert result is None
 
     @pytest.mark.asyncio
@@ -410,9 +400,7 @@ class TestOrderPlacement:
         agent.traits = {"kelly_fraction": 0.1}
         agent.pattern_weights = {}
 
-        await initialized_service._place_entry_order(
-            mock_session, agent, "BTC-USDT", "long", 50000.0, {}, "bull"
-        )
+        await initialized_service._place_entry_order(mock_session, agent, "BTC-USDT", "long", 50000.0, {}, "bull")
 
         call_kwargs = mock_client.place_limit_order.call_args
         limit_price = call_kwargs.kwargs.get("price") or call_kwargs[1].get("price")
@@ -420,9 +408,7 @@ class TestOrderPlacement:
         assert abs(limit_price - expected) < 0.01
 
     @pytest.mark.asyncio
-    async def test_place_entry_order_respects_kelly_fraction(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_place_entry_order_respects_kelly_fraction(self, initialized_service, mock_session, mock_client):
         """Position size derived from kelly_fraction of available balance."""
         self._setup_agent(initialized_service)
         mock_client.get_account_balance.return_value = {"USD": 20000.0}
@@ -438,9 +424,7 @@ class TestOrderPlacement:
         assert abs(result["size_usd"] - 1000.0) < 1.0
 
     @pytest.mark.asyncio
-    async def test_place_entry_order_caps_at_max_position_pct(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_place_entry_order_caps_at_max_position_pct(self, initialized_service, mock_session, mock_client):
         """Position size capped at max_position_pct even if kelly is higher."""
         self._setup_agent(initialized_service)
         initialized_service.active_agents["agent-001"]["max_position_pct"] = 0.05
@@ -465,16 +449,12 @@ class TestOrderPlacement:
         agent.traits = {"kelly_fraction": 0.1}
         agent.pattern_weights = {}
 
-        await initialized_service._place_entry_order(
-            mock_session, agent, "BTC-USDT", "long", 50000.0, {}, "bull"
-        )
+        await initialized_service._place_entry_order(mock_session, agent, "BTC-USDT", "long", 50000.0, {}, "bull")
         mock_session.add.assert_called_once()
         mock_session.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_place_entry_order_handles_exchange_error(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_place_entry_order_handles_exchange_error(self, initialized_service, mock_session, mock_client):
         """Exchange error returns error dict without crashing."""
         self._setup_agent(initialized_service)
         mock_client.get_account_balance.return_value = {"USD": 10000.0}
@@ -494,9 +474,7 @@ class TestOrderPlacement:
         assert "error" in result
 
     @pytest.mark.asyncio
-    async def test_place_entry_order_zero_balance(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_place_entry_order_zero_balance(self, initialized_service, mock_session, mock_client):
         """Zero balance returns error."""
         self._setup_agent(initialized_service)
         mock_client.get_account_balance.return_value = {"USD": 0.0}
@@ -551,9 +529,7 @@ class TestFillPolling:
         }
 
     @pytest.mark.asyncio
-    async def test_check_fills_detects_filled_order(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_check_fills_detects_filled_order(self, initialized_service, mock_session, mock_client):
         """Filled order is detected and processed."""
         self._setup_agent_with_order(initialized_service)
         mock_client.get_order_status.return_value = {
@@ -567,9 +543,7 @@ class TestFillPolling:
         assert len(events) >= 1
 
     @pytest.mark.asyncio
-    async def test_check_fills_handles_cancelled_order(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_check_fills_handles_cancelled_order(self, initialized_service, mock_session, mock_client):
         """Cancelled orders are removed from tracking."""
         self._setup_agent_with_order(initialized_service)
         mock_client.get_order_status.return_value = {
@@ -581,9 +555,7 @@ class TestFillPolling:
         assert any(e.get("action") == "order_cancelled" for e in events)
 
     @pytest.mark.asyncio
-    async def test_check_fills_handles_api_error(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_check_fills_handles_api_error(self, initialized_service, mock_session, mock_client):
         """API error on status check is handled gracefully."""
         self._setup_agent_with_order(initialized_service)
         mock_client.get_order_status.return_value = {
@@ -596,18 +568,14 @@ class TestFillPolling:
         assert isinstance(events, list)
 
     @pytest.mark.asyncio
-    async def test_check_fills_timeout_cancels_stale_order(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_check_fills_timeout_cancels_stale_order(self, initialized_service, mock_session, mock_client):
         """Orders older than ORDER_TIMEOUT are cancelled."""
         from datetime import timedelta
 
         self._setup_agent_with_order(initialized_service)
         # Make the order appear old
         agent_info = initialized_service.active_agents["agent-001"]
-        agent_info["open_orders"]["ord-123"]["placed_at"] = (
-            datetime.now(UTC) - timedelta(seconds=400)
-        )
+        agent_info["open_orders"]["ord-123"]["placed_at"] = datetime.now(UTC) - timedelta(seconds=400)
         mock_client.get_order_status.return_value = {
             "order_id": "ord-123",
             "status": "pending",
@@ -618,9 +586,7 @@ class TestFillPolling:
         mock_client.cancel_order.assert_awaited()
 
     @pytest.mark.asyncio
-    async def test_check_fills_no_agents_returns_empty(
-        self, initialized_service, mock_session
-    ):
+    async def test_check_fills_no_agents_returns_empty(self, initialized_service, mock_session):
         """No active agents means no events."""
         events = await initialized_service.check_order_fills(mock_session)
         assert events == []
@@ -662,9 +628,7 @@ class TestEmergencyExit:
         }
 
     @pytest.mark.asyncio
-    async def test_emergency_close_uses_market_order(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_emergency_close_uses_market_order(self, initialized_service, mock_session, mock_client):
         """Emergency close places a market order (not limit)."""
         self._setup_agent_with_position(initialized_service)
         result = await initialized_service._emergency_close(
@@ -674,9 +638,7 @@ class TestEmergencyExit:
         assert result["action"] == "emergency_closed"
 
     @pytest.mark.asyncio
-    async def test_emergency_close_calculates_pnl(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_emergency_close_calculates_pnl(self, initialized_service, mock_session, mock_client):
         """Emergency close calculates P&L correctly."""
         self._setup_agent_with_position(initialized_service)
         mock_client.place_market_order.return_value = {
@@ -691,20 +653,14 @@ class TestEmergencyExit:
         assert result["pnl_pct"] > 0
 
     @pytest.mark.asyncio
-    async def test_emergency_close_removes_position(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_emergency_close_removes_position(self, initialized_service, mock_session, mock_client):
         """After emergency close, position is removed from tracking."""
         self._setup_agent_with_position(initialized_service)
-        await initialized_service._emergency_close(
-            mock_session, "agent-001", "BTC-USDT", 50000.0, "stop_loss"
-        )
+        await initialized_service._emergency_close(mock_session, "agent-001", "BTC-USDT", 50000.0, "stop_loss")
         assert "BTC-USDT" not in initialized_service.active_agents["agent-001"]["positions"]
 
     @pytest.mark.asyncio
-    async def test_emergency_close_no_position(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_emergency_close_no_position(self, initialized_service, mock_session, mock_client):
         """Emergency close with no position returns error."""
         initialized_service.active_agents["agent-001"] = {
             "agent_id": "agent-001",
@@ -721,24 +677,18 @@ class TestEmergencyExit:
             "daily_trades": 0,
             "daily_reset": datetime.now(UTC).date(),
         }
-        result = await initialized_service._emergency_close(
-            mock_session, "agent-001", "BTC-USDT", 50000.0, "defensive"
-        )
+        result = await initialized_service._emergency_close(mock_session, "agent-001", "BTC-USDT", 50000.0, "defensive")
         assert "error" in result
 
     @pytest.mark.asyncio
-    async def test_emergency_close_exchange_failure(
-        self, initialized_service, mock_session, mock_client
-    ):
+    async def test_emergency_close_exchange_failure(self, initialized_service, mock_session, mock_client):
         """Exchange failure on emergency close returns failure action."""
         self._setup_agent_with_position(initialized_service)
         mock_client.place_market_order.return_value = {
             "error": "exchange_down",
             "message": "Exchange maintenance",
         }
-        result = await initialized_service._emergency_close(
-            mock_session, "agent-001", "BTC-USDT", 50000.0, "defensive"
-        )
+        result = await initialized_service._emergency_close(mock_session, "agent-001", "BTC-USDT", 50000.0, "defensive")
         assert result["action"] == "emergency_close_failed"
 
 

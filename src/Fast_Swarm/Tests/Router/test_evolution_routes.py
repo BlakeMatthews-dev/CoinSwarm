@@ -20,9 +20,7 @@ class TestPostStartEvolution:
 
     async def test_start_evolution_202(self, async_client):
         """CONTRACT: Returns 200 with task info (background task)."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.trigger_evolution = AsyncMock(
                 return_value={
                     "status": "started",
@@ -44,9 +42,7 @@ class TestPostStartEvolution:
 
     async def test_start_evolution_returns_task_id(self, async_client):
         """CONTRACT: Response includes run_id or task identifier."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.trigger_evolution = AsyncMock(
                 return_value={
                     "status": "started",
@@ -64,9 +60,7 @@ class TestPostStartEvolution:
 
     async def test_start_evolution_already_running(self, async_client):
         """CONTRACT: Returns 409 Conflict if already running."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.trigger_evolution = AsyncMock(
                 return_value={
                     "status": "already_running",
@@ -89,9 +83,7 @@ class TestGetEvolutionStatus:
 
     async def test_get_status_200(self, async_client):
         """CONTRACT: Returns 200 OK."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.get_evolution_status.return_value = {
                 "is_running": False,
                 "last_result": None,
@@ -102,9 +94,7 @@ class TestGetEvolutionStatus:
 
     async def test_get_status_current_phase(self, async_client):
         """CONTRACT: Response includes is_running."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.get_evolution_status.return_value = {
                 "is_running": True,
                 "last_result": {"generation": 3, "best_fitness": 75.0},
@@ -116,9 +106,7 @@ class TestGetEvolutionStatus:
 
     async def test_get_status_progress(self, async_client):
         """CONTRACT: Response includes last_result when available."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.get_evolution_status.return_value = {
                 "is_running": False,
                 "last_result": {
@@ -135,9 +123,7 @@ class TestGetEvolutionStatus:
 
     async def test_get_status_running_state(self, async_client):
         """CONTRACT: Response includes is_running boolean."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.get_evolution_status.return_value = {
                 "is_running": True,
                 "last_result": None,
@@ -157,9 +143,7 @@ class TestPostStopEvolution:
 
     async def test_stop_evolution_200(self, async_client):
         """CONTRACT: Status shows not running after evolution completes."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.get_evolution_status.return_value = {
                 "is_running": False,
                 "last_result": {"generation": 10, "completed": True},
@@ -172,9 +156,7 @@ class TestPostStopEvolution:
 
     async def test_stop_evolution_not_running(self, async_client):
         """CONTRACT: Status returns is_running=False when not running."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.get_evolution_status.return_value = {
                 "is_running": False,
                 "last_result": None,
@@ -192,9 +174,7 @@ class TestGetEvolutionHistory:
 
     async def test_get_history_200(self, async_client):
         """CONTRACT: Returns 200 OK."""
-        with patch(
-            "Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor"
-        ) as mock_mon:
+        with patch("Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor") as mock_mon:
             mock_mon.get_recent_cycles = AsyncMock(return_value=[])
 
             resp = await async_client.get("/evolution/monitor/cycles")
@@ -202,9 +182,7 @@ class TestGetEvolutionHistory:
 
     async def test_get_history_list(self, async_client):
         """CONTRACT: Returns list of past cycles."""
-        with patch(
-            "Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor"
-        ) as mock_mon:
+        with patch("Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor") as mock_mon:
             mock_cycle = MagicMock()
             mock_cycle.model_dump.return_value = {
                 "cycle_id": "cycle-001",
@@ -220,9 +198,7 @@ class TestGetEvolutionHistory:
 
     async def test_get_history_pagination(self, async_client):
         """CONTRACT: Supports limit parameter."""
-        with patch(
-            "Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor"
-        ) as mock_mon:
+        with patch("Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor") as mock_mon:
             mock_mon.get_recent_cycles = AsyncMock(return_value=[])
 
             resp = await async_client.get("/evolution/monitor/cycles?limit=3")
@@ -238,9 +214,7 @@ class TestPostResetEvolution:
 
     async def test_reset_evolution_200(self, async_client):
         """CONTRACT: Can start a new evolution with default params."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             mock_svc.trigger_evolution = AsyncMock(
                 return_value={
                     "status": "started",
@@ -257,13 +231,9 @@ class TestPostResetEvolution:
 
     async def test_reset_clears_state(self, async_client):
         """CONTRACT: After new start, status reflects new run."""
-        with patch(
-            "Fast_Swarm.Agents.Routers.evolution_router.evolution_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Agents.Routers.evolution_router.evolution_service") as mock_svc:
             # First start
-            mock_svc.trigger_evolution = AsyncMock(
-                return_value={"status": "started", "run_id": "new-run"}
-            )
+            mock_svc.trigger_evolution = AsyncMock(return_value={"status": "started", "run_id": "new-run"})
             await async_client.post("/evolution/start", json={})
 
             # Then check status shows running
@@ -283,9 +253,7 @@ class TestGetEvolutionMetrics:
 
     async def test_get_metrics_200(self, async_client):
         """CONTRACT: Returns 404 when no active cycle."""
-        with patch(
-            "Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor"
-        ) as mock_mon:
+        with patch("Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor") as mock_mon:
             mock_mon.get_current_cycle = AsyncMock(return_value=None)
 
             resp = await async_client.get("/evolution/monitor/current")
@@ -294,9 +262,7 @@ class TestGetEvolutionMetrics:
 
     async def test_get_metrics_generation_count(self, async_client):
         """CONTRACT: Returns current cycle when running."""
-        with patch(
-            "Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor"
-        ) as mock_mon:
+        with patch("Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor") as mock_mon:
             mock_cycle = MagicMock()
             mock_cycle.cycle_number = 5
             mock_cycle.status = "running"
@@ -315,9 +281,7 @@ class TestGetEvolutionMetrics:
 
     async def test_get_metrics_population_stats(self, async_client):
         """CONTRACT: Evolution events endpoint exists."""
-        with patch(
-            "Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor"
-        ) as mock_mon:
+        with patch("Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor") as mock_mon:
             mock_mon.get_cycle_events = AsyncMock(return_value=[])
 
             resp = await async_client.get("/evolution/monitor/events/cycle-001")

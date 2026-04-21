@@ -47,9 +47,7 @@ class TestDatabaseConfig:
         password = os.environ.get("POSTGRES_PASSWORD", "coinswarm_dev_2024")
         db = os.environ.get("POSTGRES_DB", "coinswarm")
         url = f"postgresql+asyncpg://{user}:{password}@{host}:{port}/{db}"
-        assert url.startswith("postgresql"), (
-            f"DB URL must start with 'postgresql', got: {url[:30]}"
-        )
+        assert url.startswith("postgresql"), f"DB URL must start with 'postgresql', got: {url[:30]}"
 
     def test_database_pool_size(self):
         """CONTRACT: Pool size within valid range."""
@@ -140,17 +138,13 @@ class TestBacktestConfig:
         """CONTRACT: Slippage in valid range (0-100 bps)."""
         # Default slippage should be reasonable
         default_slippage_bps = 5  # 5 basis points
-        assert 0 <= default_slippage_bps <= 100, (
-            f"Slippage ({default_slippage_bps} bps) must be in [0, 100]"
-        )
+        assert 0 <= default_slippage_bps <= 100, f"Slippage ({default_slippage_bps} bps) must be in [0, 100]"
 
     def test_fee_rate_valid(self):
         """CONTRACT: Fee rate in valid range (0-1%)."""
         # Standard exchange fee: 0.1% = 0.001
         default_fee_rate = 0.001
-        assert 0 <= default_fee_rate <= 0.01, (
-            f"Fee rate ({default_fee_rate}) must be in [0, 0.01]"
-        )
+        assert 0 <= default_fee_rate <= 0.01, f"Fee rate ({default_fee_rate}) must be in [0, 0.01]"
 
 
 class TestTraitConfig:
@@ -158,18 +152,14 @@ class TestTraitConfig:
 
     def test_trait_count_22(self):
         """CONTRACT: System expects exactly 22 traits."""
-        assert len(ALL_22_TRAITS) == 22, (
-            f"System expects 22 traits, got {len(ALL_22_TRAITS)}"
-        )
+        assert len(ALL_22_TRAITS) == 22, f"System expects 22 traits, got {len(ALL_22_TRAITS)}"
 
     def test_mutation_rate_valid(self):
         """CONTRACT: Mutation rate in [0, 1]."""
         config_service = ConfigService()
         config = config_service.load_yaml()
         mutation_rate = config.get("evolution.mutation_rate", 0.15)
-        assert 0 <= mutation_rate <= 1, (
-            f"Mutation rate ({mutation_rate}) must be in [0, 1]"
-        )
+        assert 0 <= mutation_rate <= 1, f"Mutation rate ({mutation_rate}) must be in [0, 1]"
 
 
 class TestMemoryConfig:
@@ -177,17 +167,13 @@ class TestMemoryConfig:
 
     def test_memory_type_count_6(self):
         """CONTRACT: System supports exactly 6 memory types."""
-        assert len(MemoryType) == 6, (
-            f"System expects 6 memory types, got {len(MemoryType)}"
-        )
+        assert len(MemoryType) == 6, f"System expects 6 memory types, got {len(MemoryType)}"
 
     def test_weak_memory_threshold_valid(self):
         """CONTRACT: Weak memory threshold in valid range."""
         # Each memory type has weight bounds; min weight is the weak threshold
         for mem_type, (min_w, max_w) in WEIGHT_BOUNDS.items():
-            assert 0 < min_w < max_w <= 1.0, (
-                f"{mem_type.value}: bounds ({min_w}, {max_w}) must be 0 < min < max <= 1"
-            )
+            assert 0 < min_w < max_w <= 1.0, f"{mem_type.value}: bounds ({min_w}, {max_w}) must be 0 < min < max <= 1"
 
 
 class TestEnvironmentVariables:
@@ -226,6 +212,7 @@ class TestSecurityConfig:
     def test_no_secrets_in_logs(self):
         """CONTRACT: Secrets not logged."""
         import logging
+
         # Verify that logger format doesn't include password-like fields
         # The config service logs keys but not values of secrets
         logging.getLogger("Config.config_service")
@@ -270,9 +257,7 @@ class TestLimitConfig:
         """CONTRACT: Pagination limit configured."""
         # Default pagination limit should be reasonable
         default_limit = 100
-        assert 1 <= default_limit <= 1000, (
-            f"Pagination limit ({default_limit}) must be in [1, 1000]"
-        )
+        assert 1 <= default_limit <= 1000, f"Pagination limit ({default_limit}) must be in [1, 1000]"
 
     def test_timeout_limits(self):
         """CONTRACT: Timeout limits configured."""
@@ -306,10 +291,12 @@ class TestConfigValidationOnStartup:
         config_service = ConfigService()
         # A missing YAML file should return empty dict (graceful)
         from pathlib import Path
+
         # Simulate loading from non-existent path
         old_yaml_path = YAML_PATH
         try:
             import Fast_Swarm.Config.config_service as cs
+
             cs.YAML_PATH = Path("/nonexistent/config.yaml")
             result = config_service.load_yaml()
             assert result == {}, "Missing config file should return empty dict"
@@ -319,6 +306,7 @@ class TestConfigValidationOnStartup:
     def test_config_error_messages_clear(self):
         """CONTRACT: Config errors have clear messages."""
         from Fast_Swarm.Agents.Services.trait_service import validate_trait_value
+
         # Validation functions should return clear error messages
         is_valid, error = validate_trait_value(None)
         assert not is_valid

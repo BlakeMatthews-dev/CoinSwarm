@@ -25,8 +25,7 @@ import importlib.util
 from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 spec = importlib.util.spec_from_file_location(
-    "canonical_windows",
-    Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
+    "canonical_windows", Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
 )
 canonical_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(canonical_mod)
@@ -48,9 +47,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     start_tz = start.replace(tzinfo=UTC)
     end_tz = end.replace(tzinfo=UTC)
 
-    df_1h = df_1h.filter(
-        (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
-    )
+    df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
     if len(df_1h) == 0:
         return None
@@ -59,12 +56,10 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -148,26 +143,30 @@ def simulate_hold_btc(df, use_bear_protection: bool = False):
                     if btc_sold > 0:
                         usd_holdings += btc_sold * price
                         btc_holdings = target_btc
-                        trades.append({
-                            "time": row.get("time"),
-                            "action": "SELL",
-                            "amount": btc_sold,
-                            "price": price,
-                            "reason": "bear_protection_defensive",
-                        })
+                        trades.append(
+                            {
+                                "time": row.get("time"),
+                                "action": "SELL",
+                                "amount": btc_sold,
+                                "price": price,
+                                "reason": "bear_protection_defensive",
+                            }
+                        )
 
                 elif regime == Regime.AGGRESSIVE and last_regime != Regime.AGGRESSIVE:
                     # Entering AGGRESSIVE - buy BTC with USD
                     if usd_holdings > 0:
                         btc_bought = usd_holdings / price
                         btc_holdings += btc_bought
-                        trades.append({
-                            "time": row.get("time"),
-                            "action": "BUY",
-                            "amount": btc_bought,
-                            "price": price,
-                            "reason": "bear_protection_aggressive",
-                        })
+                        trades.append(
+                            {
+                                "time": row.get("time"),
+                                "action": "BUY",
+                                "amount": btc_bought,
+                                "price": price,
+                                "reason": "bear_protection_aggressive",
+                            }
+                        )
                         usd_holdings = 0
 
                 last_regime = regime
@@ -178,14 +177,16 @@ def simulate_hold_btc(df, use_bear_protection: bool = False):
 
         # Calculate equity
         total_equity = btc_holdings * price + usd_holdings
-        equity_curve.append({
-            "time": row.get("time"),
-            "price": price,
-            "equity": total_equity,
-            "btc_holdings": btc_holdings,
-            "usd_holdings": usd_holdings,
-            "regime": regime.value if regime else "HOLD_BTC",
-        })
+        equity_curve.append(
+            {
+                "time": row.get("time"),
+                "price": price,
+                "equity": total_equity,
+                "btc_holdings": btc_holdings,
+                "usd_holdings": usd_holdings,
+                "regime": regime.value if regime else "HOLD_BTC",
+            }
+        )
 
     # Calculate metrics
     if not equity_curve:
@@ -253,7 +254,11 @@ def main():
         print("=" * 100)
 
         # Load data
-        symbol = "BTC" if "btc" in period_key.lower() or period_key in ["flash_crash_may2021", "luna_collapse", "ftx_collapse"] else "ETH"
+        symbol = (
+            "BTC"
+            if "btc" in period_key.lower() or period_key in ["flash_crash_may2021", "luna_collapse", "ftx_collapse"]
+            else "ETH"
+        )
         df = load_mtf_for_period(symbol, window.start, window.end)
 
         if df is None or len(df) == 0:
@@ -271,29 +276,39 @@ def main():
         if result_no_bp and result_with_bp:
             print(f"\n  {'Metric':<25} {'No Protection':>15} {'With Protection':>15} {'Delta':>15}")
             print("  " + "-" * 75)
-            print(f"  {'Buy & Hold Return':<25} {result_no_bp['bh_return']:>14.1f}% {result_with_bp['bh_return']:>14.1f}%")
-            print(f"  {'Strategy Return':<25} {result_no_bp['strategy_return']:>14.1f}% {result_with_bp['strategy_return']:>14.1f}% {result_with_bp['strategy_return'] - result_no_bp['strategy_return']:>+14.1f}%")
-            print(f"  {'Max Drawdown':<25} {result_no_bp['max_dd']:>14.1f}% {result_with_bp['max_dd']:>14.1f}% {result_with_bp['max_dd'] - result_no_bp['max_dd']:>+14.1f}%")
+            print(
+                f"  {'Buy & Hold Return':<25} {result_no_bp['bh_return']:>14.1f}% {result_with_bp['bh_return']:>14.1f}%"
+            )
+            print(
+                f"  {'Strategy Return':<25} {result_no_bp['strategy_return']:>14.1f}% {result_with_bp['strategy_return']:>14.1f}% {result_with_bp['strategy_return'] - result_no_bp['strategy_return']:>+14.1f}%"
+            )
+            print(
+                f"  {'Max Drawdown':<25} {result_no_bp['max_dd']:>14.1f}% {result_with_bp['max_dd']:>14.1f}% {result_with_bp['max_dd'] - result_no_bp['max_dd']:>+14.1f}%"
+            )
             print(f"  {'Trades':<25} {result_no_bp['trades']:>15} {result_with_bp['trades']:>15}")
-            print(f"  {'Regime Changes':<25} {result_no_bp['regime_changes']:>15} {result_with_bp['regime_changes']:>15}")
+            print(
+                f"  {'Regime Changes':<25} {result_no_bp['regime_changes']:>15} {result_with_bp['regime_changes']:>15}"
+            )
 
             # Calculate protection value
-            protection_value = result_with_bp['strategy_return'] - result_no_bp['strategy_return']
-            dd_reduction = result_no_bp['max_dd'] - result_with_bp['max_dd']
+            protection_value = result_with_bp["strategy_return"] - result_no_bp["strategy_return"]
+            dd_reduction = result_no_bp["max_dd"] - result_with_bp["max_dd"]
 
             print(f"\n  PROTECTION VALUE: {protection_value:+.1f}% return improvement")
             print(f"  DRAWDOWN REDUCTION: {dd_reduction:+.1f}% less drawdown")
 
-            results.append({
-                "period": period_name,
-                "bh_return": result_no_bp['bh_return'],
-                "no_bp_return": result_no_bp['strategy_return'],
-                "with_bp_return": result_with_bp['strategy_return'],
-                "no_bp_dd": result_no_bp['max_dd'],
-                "with_bp_dd": result_with_bp['max_dd'],
-                "protection_value": protection_value,
-                "dd_reduction": dd_reduction,
-            })
+            results.append(
+                {
+                    "period": period_name,
+                    "bh_return": result_no_bp["bh_return"],
+                    "no_bp_return": result_no_bp["strategy_return"],
+                    "with_bp_return": result_with_bp["strategy_return"],
+                    "no_bp_dd": result_no_bp["max_dd"],
+                    "with_bp_dd": result_with_bp["max_dd"],
+                    "protection_value": protection_value,
+                    "dd_reduction": dd_reduction,
+                }
+            )
 
     # Summary
     print("\n" + "=" * 100)
@@ -313,14 +328,16 @@ def main():
         for r in results:
             is_crash = "bull" not in r["period"].lower()
             marker = "*" if is_crash else " "
-            print(f"{marker}{r['period']:<24} {r['bh_return']:>9.1f}% {r['no_bp_return']:>9.1f}% {r['with_bp_return']:>9.1f}% {r['protection_value']:>+11.1f}% {r['dd_reduction']:>+9.1f}%")
+            print(
+                f"{marker}{r['period']:<24} {r['bh_return']:>9.1f}% {r['no_bp_return']:>9.1f}% {r['with_bp_return']:>9.1f}% {r['protection_value']:>+11.1f}% {r['dd_reduction']:>+9.1f}%"
+            )
 
-            total_protection += r['protection_value']
-            total_dd_saved += r['dd_reduction']
+            total_protection += r["protection_value"]
+            total_dd_saved += r["dd_reduction"]
 
             if is_crash:
-                crash_protection += r['protection_value']
-                crash_dd_saved += r['dd_reduction']
+                crash_protection += r["protection_value"]
+                crash_dd_saved += r["dd_reduction"]
                 crash_count += 1
 
         print("-" * 85)
@@ -329,8 +346,8 @@ def main():
         if crash_count > 0:
             print("\n* = Crash period")
             print(f"\nCRASH PERIODS ONLY ({crash_count}):")
-            print(f"  Average Protection Value: {crash_protection/crash_count:+.1f}%")
-            print(f"  Average DD Reduction: {crash_dd_saved/crash_count:+.1f}%")
+            print(f"  Average Protection Value: {crash_protection / crash_count:+.1f}%")
+            print(f"  Average DD Reduction: {crash_dd_saved / crash_count:+.1f}%")
 
         print("\n" + "=" * 100)
         print("CONCLUSION")

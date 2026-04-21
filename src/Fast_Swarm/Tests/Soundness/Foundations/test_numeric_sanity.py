@@ -51,8 +51,12 @@ class TestPriceValidation:
     def test_price_never_nan(self):
         """CONTRACT: Prices cannot be NaN."""
         trade = TradeData(
-            pnl=float("nan"), pnl_pct=float("nan"), is_win=True,
-            entry_price=float("nan"), exit_price=float("nan"), size=1.0,
+            pnl=float("nan"),
+            pnl_pct=float("nan"),
+            is_win=True,
+            entry_price=float("nan"),
+            exit_price=float("nan"),
+            size=1.0,
         )
         # NaN trades should be filtered out by fitness calculation
         result = calculate_fitness([trade])
@@ -62,8 +66,12 @@ class TestPriceValidation:
     def test_price_never_inf(self):
         """CONTRACT: Prices cannot be Infinity."""
         trade = TradeData(
-            pnl=float("inf"), pnl_pct=float("inf"), is_win=True,
-            entry_price=float("inf"), exit_price=float("inf"), size=1.0,
+            pnl=float("inf"),
+            pnl_pct=float("inf"),
+            is_win=True,
+            entry_price=float("inf"),
+            exit_price=float("inf"),
+            size=1.0,
         )
         result = calculate_fitness([trade])
         assert not math.isinf(result.fitness_score), "Inf prices must not produce Inf fitness"
@@ -86,37 +94,27 @@ class TestOHLCVValidation:
     def test_high_greater_or_equal_low(self, sample_candles):
         """CONTRACT: high >= low always."""
         for candle in sample_candles:
-            assert candle["high"] >= candle["low"], (
-                f"High ({candle['high']}) must >= Low ({candle['low']})"
-            )
+            assert candle["high"] >= candle["low"], f"High ({candle['high']}) must >= Low ({candle['low']})"
 
     def test_high_greater_or_equal_open(self, sample_candles):
         """CONTRACT: high >= open always."""
         for candle in sample_candles:
-            assert candle["high"] >= candle["open"], (
-                f"High ({candle['high']}) must >= Open ({candle['open']})"
-            )
+            assert candle["high"] >= candle["open"], f"High ({candle['high']}) must >= Open ({candle['open']})"
 
     def test_high_greater_or_equal_close(self, sample_candles):
         """CONTRACT: high >= close always."""
         for candle in sample_candles:
-            assert candle["high"] >= candle["close"], (
-                f"High ({candle['high']}) must >= Close ({candle['close']})"
-            )
+            assert candle["high"] >= candle["close"], f"High ({candle['high']}) must >= Close ({candle['close']})"
 
     def test_low_less_or_equal_open(self, sample_candles):
         """CONTRACT: low <= open always."""
         for candle in sample_candles:
-            assert candle["low"] <= candle["open"], (
-                f"Low ({candle['low']}) must <= Open ({candle['open']})"
-            )
+            assert candle["low"] <= candle["open"], f"Low ({candle['low']}) must <= Open ({candle['open']})"
 
     def test_low_less_or_equal_close(self, sample_candles):
         """CONTRACT: low <= close always."""
         for candle in sample_candles:
-            assert candle["low"] <= candle["close"], (
-                f"Low ({candle['low']}) must <= Close ({candle['close']})"
-            )
+            assert candle["low"] <= candle["close"], f"Low ({candle['low']}) must <= Close ({candle['close']})"
 
     def test_volume_non_negative(self, sample_candles):
         """CONTRACT: volume >= 0 always."""
@@ -137,9 +135,7 @@ class TestPercentageValidation:
         # Valid PnL percentages from factory
         trades = TradeFactory.create_batch(20, seed=42)
         for trade in trades:
-            assert -100 <= trade.pnl_pct <= 1000, (
-                f"PnL % ({trade.pnl_pct}) should be in [-100, 1000]"
-            )
+            assert -100 <= trade.pnl_pct <= 1000, f"PnL % ({trade.pnl_pct}) should be in [-100, 1000]"
 
     def test_win_rate_0_to_100(self):
         """CONTRACT: Win rate in [0, 100]."""
@@ -175,9 +171,7 @@ class TestRatioValidation:
         trades = TradeFactory.create_batch(20, seed=42)
         result = calculate_fitness(trades)
         # Sortino (used instead of Sharpe) is capped at [0, 4]
-        assert 0 <= result.metrics.sortino <= 4, (
-            f"Sortino ({result.metrics.sortino}) should be in [0, 4]"
-        )
+        assert 0 <= result.metrics.sortino <= 4, f"Sortino ({result.metrics.sortino}) should be in [0, 4]"
 
     def test_sortino_non_negative(self):
         """CONTRACT: Sortino >= 0."""
@@ -228,36 +222,28 @@ class TestFitnessValidation:
         edge_cases = TradeFactory.edge_cases()
         for name, trades in edge_cases.items():
             result = calculate_fitness(trades)
-            assert result.fitness_score >= 0.0, (
-                f"Scenario '{name}': Fitness ({result.fitness_score}) must be >= 0"
-            )
+            assert result.fitness_score >= 0.0, f"Scenario '{name}': Fitness ({result.fitness_score}) must be >= 0"
 
     def test_fitness_maximum_100(self):
         """CONTRACT: Fitness <= 100."""
         edge_cases = TradeFactory.edge_cases()
         for name, trades in edge_cases.items():
             result = calculate_fitness(trades)
-            assert result.fitness_score <= 100.0, (
-                f"Scenario '{name}': Fitness ({result.fitness_score}) must be <= 100"
-            )
+            assert result.fitness_score <= 100.0, f"Scenario '{name}': Fitness ({result.fitness_score}) must be <= 100"
 
     def test_fitness_never_nan(self):
         """CONTRACT: Fitness cannot be NaN."""
         edge_cases = TradeFactory.edge_cases()
         for name, trades in edge_cases.items():
             result = calculate_fitness(trades)
-            assert not math.isnan(result.fitness_score), (
-                f"Scenario '{name}': Fitness must not be NaN"
-            )
+            assert not math.isnan(result.fitness_score), f"Scenario '{name}': Fitness must not be NaN"
 
     def test_fitness_never_inf(self):
         """CONTRACT: Fitness cannot be Infinity."""
         edge_cases = TradeFactory.edge_cases()
         for name, trades in edge_cases.items():
             result = calculate_fitness(trades)
-            assert not math.isinf(result.fitness_score), (
-                f"Scenario '{name}': Fitness must not be Infinity"
-            )
+            assert not math.isinf(result.fitness_score), f"Scenario '{name}': Fitness must not be Infinity"
 
 
 class TestIndicatorValidation:
@@ -300,16 +286,12 @@ class TestMemoryWeightValidation:
     def test_memory_weight_minimum(self):
         """CONTRACT: Memory weight >= 0.1 (floor)."""
         for mem_type, (min_w, _max_w) in WEIGHT_BOUNDS.items():
-            assert min_w >= 0.1, (
-                f"Memory type {mem_type.value}: min weight ({min_w}) must be >= 0.1"
-            )
+            assert min_w >= 0.1, f"Memory type {mem_type.value}: min weight ({min_w}) must be >= 0.1"
 
     def test_memory_weight_maximum(self):
         """CONTRACT: Memory weight <= 1.0."""
         for mem_type, (_min_w, max_w) in WEIGHT_BOUNDS.items():
-            assert max_w <= 1.0, (
-                f"Memory type {mem_type.value}: max weight ({max_w}) must be <= 1.0"
-            )
+            assert max_w <= 1.0, f"Memory type {mem_type.value}: max weight ({max_w}) must be <= 1.0"
 
 
 class TestELOValidation:
@@ -318,9 +300,8 @@ class TestELOValidation:
     def test_elo_minimum_100(self):
         """CONTRACT: ELO >= 100."""
         from Fast_Swarm.Tests.Fixtures.factories import DEFAULT_ELO_RATING, AgentFactory
-        assert DEFAULT_ELO_RATING >= 100, (
-            f"Default ELO ({DEFAULT_ELO_RATING}) must be >= 100"
-        )
+
+        assert DEFAULT_ELO_RATING >= 100, f"Default ELO ({DEFAULT_ELO_RATING}) must be >= 100"
         # Verify agent factory creates ELOs >= 100
         agent = AgentFactory.create()
         assert agent["elo_rating"] >= 100
@@ -328,8 +309,7 @@ class TestELOValidation:
     def test_elo_maximum_3000(self):
         """CONTRACT: ELO <= 3000."""
         from Fast_Swarm.Tests.Fixtures.factories import DEFAULT_ELO_RATING, AgentFactory
-        assert DEFAULT_ELO_RATING <= 3000, (
-            f"Default ELO ({DEFAULT_ELO_RATING}) must be <= 3000"
-        )
+
+        assert DEFAULT_ELO_RATING <= 3000, f"Default ELO ({DEFAULT_ELO_RATING}) must be <= 3000"
         agent = AgentFactory.create()
         assert agent["elo_rating"] <= 3000

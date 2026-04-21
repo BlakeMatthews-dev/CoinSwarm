@@ -5,7 +5,6 @@ Source of truth: Master_plan.md (Evolution Cycle)
 4-Phase cycle: SPAWN → BACKTEST → SELECT → REPRODUCE
 """
 
-
 from Fast_Swarm.Agents.Services.evolution_service import (
     AgentEvolutionService,
     _extract_patterns_from_agent,
@@ -26,6 +25,7 @@ def make_mock_agent(
     parent_a_id: str | None = None,
 ) -> object:
     """Create a mock agent object for testing."""
+
     class MockAgent:
         pass
 
@@ -562,14 +562,34 @@ class TestCrossoverPatterns:
     @pytest.mark.asyncio
     async def test_merges_both_parents_as_dict(self):
         """Child assigned_patterns is a dict (not list), containing patterns from both parents."""
-        parent_a = self._make_parent("pa-1", patterns={
-            "base": [{"pattern_id": "p-a1", "entry_conditions": [{"ind": "rsi"}], "exit_conditions": {"sl": 5}, "fitness_score": 55.0}],
-            "weights": {"p-a1": 1.0},
-        })
-        parent_b = self._make_parent("pb-2", patterns={
-            "base": [{"pattern_id": "p-b1", "entry_conditions": [{"ind": "macd"}], "exit_conditions": {"sl": 3}, "fitness_score": 65.0}],
-            "weights": {"p-b1": 1.0},
-        })
+        parent_a = self._make_parent(
+            "pa-1",
+            patterns={
+                "base": [
+                    {
+                        "pattern_id": "p-a1",
+                        "entry_conditions": [{"ind": "rsi"}],
+                        "exit_conditions": {"sl": 5},
+                        "fitness_score": 55.0,
+                    }
+                ],
+                "weights": {"p-a1": 1.0},
+            },
+        )
+        parent_b = self._make_parent(
+            "pb-2",
+            patterns={
+                "base": [
+                    {
+                        "pattern_id": "p-b1",
+                        "entry_conditions": [{"ind": "macd"}],
+                        "exit_conditions": {"sl": 3},
+                        "fitness_score": 65.0,
+                    }
+                ],
+                "weights": {"p-b1": 1.0},
+            },
+        )
 
         # Build merged patterns the same way the service does
         patterns_a = _extract_patterns_from_agent(parent_a)
@@ -587,14 +607,34 @@ class TestCrossoverPatterns:
     @pytest.mark.asyncio
     async def test_deduplicates_by_pattern_id(self):
         """Duplicate pattern IDs are merged, keeping higher fitness."""
-        parent_a = self._make_parent("pa-dup", patterns={
-            "base": [{"pattern_id": "shared", "entry_conditions": [{"ind": "rsi"}], "exit_conditions": {"sl": 5}, "fitness_score": 40.0}],
-            "weights": {"shared": 1.0},
-        })
-        parent_b = self._make_parent("pb-dup", patterns={
-            "base": [{"pattern_id": "shared", "entry_conditions": [{"ind": "rsi"}], "exit_conditions": {"sl": 5}, "fitness_score": 90.0}],
-            "weights": {"shared": 1.0},
-        })
+        parent_a = self._make_parent(
+            "pa-dup",
+            patterns={
+                "base": [
+                    {
+                        "pattern_id": "shared",
+                        "entry_conditions": [{"ind": "rsi"}],
+                        "exit_conditions": {"sl": 5},
+                        "fitness_score": 40.0,
+                    }
+                ],
+                "weights": {"shared": 1.0},
+            },
+        )
+        parent_b = self._make_parent(
+            "pb-dup",
+            patterns={
+                "base": [
+                    {
+                        "pattern_id": "shared",
+                        "entry_conditions": [{"ind": "rsi"}],
+                        "exit_conditions": {"sl": 5},
+                        "fitness_score": 90.0,
+                    }
+                ],
+                "weights": {"shared": 1.0},
+            },
+        )
 
         patterns_a = _extract_patterns_from_agent(parent_a)
         patterns_b = _extract_patterns_from_agent(parent_b)
@@ -617,6 +657,7 @@ class TestCrossoverPatterns:
     def test_trait_inheritance_50_50(self):
         """Over many runs, each trait comes ~50% from each parent."""
         import random
+
         random.seed(123)
 
         traits_a = {"risk_tolerance": 0.1, "volatility_seeking": 0.9}
@@ -642,6 +683,7 @@ class TestCrossoverPatterns:
     def test_noise_rate_applied(self):
         """Traits deviate from parent values by at most ±noise_rate."""
         import random
+
         random.seed(99)
 
         noise_rate = 0.05
@@ -750,6 +792,7 @@ class TestCloneActual:
     def test_trait_mutation_bounded(self):
         """Each mutated trait stays within ±mutation_rate of parent value, clamped [0,1]."""
         import random
+
         random.seed(42)
 
         parent_traits = {"risk_tolerance": 0.4, "volatility_seeking": 0.6, "stop_loss_tightness": 0.95}
@@ -785,6 +828,7 @@ class TestCloneActual:
     def test_mutation_rate_zero(self):
         """mutation_rate=0 means traits are identical to parent."""
         import random
+
         random.seed(77)
 
         parent_traits = {
@@ -801,6 +845,4 @@ class TestCloneActual:
             mutated[key] = max(0, min(1, value + mutation))
 
         for key in parent_traits:
-            assert mutated[key] == parent_traits[key], (
-                f"{key}: expected {parent_traits[key]}, got {mutated[key]}"
-            )
+            assert mutated[key] == parent_traits[key], f"{key}: expected {parent_traits[key]}, got {mutated[key]}"

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
 
 from Fast_Swarm.utilities.scrapers.base import BaseScraper, ScrapedArticle
-
 
 BABYPIPS_SEEDS = [
     "https://www.babypips.com/learn/forex/relative-strength-index",
@@ -45,11 +44,7 @@ class BabyPipsScraper(BaseScraper):
         title_el = soup.find("h1")
         title = title_el.get_text(" ", strip=True) if title_el else url
 
-        body_el = (
-            soup.select_one("article .lesson-content")
-            or soup.find("article")
-            or soup.find("main")
-        )
+        body_el = soup.select_one("article .lesson-content") or soup.find("article") or soup.find("main")
         if not body_el:
             return None
 
@@ -64,7 +59,7 @@ class BabyPipsScraper(BaseScraper):
             source=self.source_name,
             title=title,
             prose=prose,
-            fetched_at=datetime.now(timezone.utc),
+            fetched_at=datetime.now(UTC),
         )
         article.indicators_mentioned = self.detect_indicators(prose)
         return article

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
 
 from Fast_Swarm.utilities.scrapers.base import BaseScraper, ScrapedArticle
-
 
 # Curated seed list — well-known indicator definitions on Investopedia.
 # v1 has no crawler; if we want more pages later, just append to this list.
@@ -55,19 +54,24 @@ class InvestopediaScraper(BaseScraper):
 
         # Body — Investopedia uses both legacy and new templates.
         body_el = (
-            soup.find("div", attrs={"data-component": "article-body"})
-            or soup.find("article")
-            or soup.find("main")
+            soup.find("div", attrs={"data-component": "article-body"}) or soup.find("article") or soup.find("main")
         )
         if not body_el:
             return None
 
         # Strip noise: ads, related-terms boxes, footnotes, scripts.
         for sel in [
-            "script", "style", "aside", "figure",
-            ".ad-", ".ad", ".mntl-recirc",
-            ".related-terms", ".article-related",
-            "sup", "noscript",
+            "script",
+            "style",
+            "aside",
+            "figure",
+            ".ad-",
+            ".ad",
+            ".mntl-recirc",
+            ".related-terms",
+            ".article-related",
+            "sup",
+            "noscript",
         ]:
             for tag in body_el.select(sel):
                 tag.decompose()
@@ -81,7 +85,7 @@ class InvestopediaScraper(BaseScraper):
             source=self.source_name,
             title=title,
             prose=prose,
-            fetched_at=datetime.now(timezone.utc),
+            fetched_at=datetime.now(UTC),
         )
         article.indicators_mentioned = self.detect_indicators(prose)
         return article

@@ -183,11 +183,13 @@ class TestOrderMethods:
     @pytest.mark.asyncio
     async def test_place_market_order(self, client):
         """Market order sends correct params."""
-        client._signed_request = AsyncMock(return_value={
-            "order_id": "o1",
-            "avg_price": "50010",
-            "status": "FILLED",
-        })
+        client._signed_request = AsyncMock(
+            return_value={
+                "order_id": "o1",
+                "avg_price": "50010",
+                "status": "FILLED",
+            }
+        )
 
         result = await client.place_market_order("BTCUSD-PERP", "buy", 0.1)
         assert result["order_id"] == "o1"
@@ -201,10 +203,12 @@ class TestOrderMethods:
     @pytest.mark.asyncio
     async def test_place_limit_order(self, client):
         """Limit order sends correct params including TIF."""
-        client._signed_request = AsyncMock(return_value={
-            "order_id": "o2",
-            "status": "ACTIVE",
-        })
+        client._signed_request = AsyncMock(
+            return_value={
+                "order_id": "o2",
+                "status": "ACTIVE",
+            }
+        )
 
         result = await client.place_limit_order("BTCUSD-PERP", "sell", 0.1, 51000.0, "IOC")
         assert result["order_id"] == "o2"
@@ -225,30 +229,34 @@ class TestOrderMethods:
     @pytest.mark.asyncio
     async def test_cancel_order_failure(self, client):
         """Cancel order returns False on error."""
-        client._signed_request = AsyncMock(return_value={
-            "error": "order_not_found",
-            "message": "Order not found",
-        })
+        client._signed_request = AsyncMock(
+            return_value={
+                "error": "order_not_found",
+                "message": "Order not found",
+            }
+        )
         result = await client.cancel_order("bad-id", "BTCUSD-PERP")
         assert result is False
 
     @pytest.mark.asyncio
     async def test_get_order_status(self, client):
         """Order status maps crypto.com status to common format."""
-        client._signed_request = AsyncMock(return_value={
-            "order_info": {
-                "order_id": "o1",
-                "instrument_name": "BTCUSD-PERP",
-                "side": "BUY",
-                "type": "LIMIT",
-                "quantity": "0.1",
-                "price": "50000",
-                "cumulative_quantity": "0.05",
-                "avg_price": "50010",
-                "status": "ACTIVE",
-                "cumulative_fee": "0.25",
+        client._signed_request = AsyncMock(
+            return_value={
+                "order_info": {
+                    "order_id": "o1",
+                    "instrument_name": "BTCUSD-PERP",
+                    "side": "BUY",
+                    "type": "LIMIT",
+                    "quantity": "0.1",
+                    "price": "50000",
+                    "cumulative_quantity": "0.05",
+                    "avg_price": "50010",
+                    "status": "ACTIVE",
+                    "cumulative_fee": "0.25",
+                }
             }
-        })
+        )
 
         status = await client.get_order_status("o1", "BTCUSD-PERP")
         assert status["status"] == "open"
@@ -267,16 +275,18 @@ class TestPublicMethods:
     @pytest.mark.asyncio
     async def test_get_ticker(self, client):
         """Ticker returns price data."""
-        client._public_request = AsyncMock(return_value={
-            "data": {
-                "a": "50000",
-                "b": "49999",
-                "k": "50001",
-                "v": "1000",
-                "h": "51000",
-                "l": "49000",
+        client._public_request = AsyncMock(
+            return_value={
+                "data": {
+                    "a": "50000",
+                    "b": "49999",
+                    "k": "50001",
+                    "v": "1000",
+                    "h": "51000",
+                    "l": "49000",
+                }
             }
-        })
+        )
 
         ticker = await client.get_ticker("BTCUSD-PERP")
         assert ticker["price"] == 50000.0
@@ -366,20 +376,22 @@ class TestAdditionalMethods:
     @pytest.mark.asyncio
     async def test_get_open_orders(self, client):
         """Open orders returns list of order dicts."""
-        client._signed_request = AsyncMock(return_value={
-            "data": [
-                {
-                    "order_id": "o1",
-                    "instrument_name": "BTCUSD-PERP",
-                    "side": "BUY",
-                    "type": "LIMIT",
-                    "quantity": "0.1",
-                    "price": "49000",
-                    "cumulative_quantity": "0",
-                    "status": "ACTIVE",
-                }
-            ]
-        })
+        client._signed_request = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "order_id": "o1",
+                        "instrument_name": "BTCUSD-PERP",
+                        "side": "BUY",
+                        "type": "LIMIT",
+                        "quantity": "0.1",
+                        "price": "49000",
+                        "cumulative_quantity": "0",
+                        "status": "ACTIVE",
+                    }
+                ]
+            }
+        )
         orders = await client.get_open_orders("BTCUSD-PERP")
         assert len(orders) == 1
         assert orders[0]["side"] == "buy"
@@ -409,9 +421,7 @@ class TestFactory:
     def test_ccxt_backend_creates_ccxt_client(self):
         """EXCHANGE_BACKEND=ccxt creates CCXTClient."""
         with patch.dict("os.environ", {"EXCHANGE_BACKEND": "ccxt"}, clear=False):
-            with patch(
-                "Fast_Swarm.exchanges.ccxt_client.create_exchange_client"
-            ) as mock_ccxt:
+            with patch("Fast_Swarm.exchanges.ccxt_client.create_exchange_client") as mock_ccxt:
                 mock_ccxt.return_value = MagicMock()
                 create_cryptocom_client(api_key="k", api_secret="s")
                 mock_ccxt.assert_called_once()

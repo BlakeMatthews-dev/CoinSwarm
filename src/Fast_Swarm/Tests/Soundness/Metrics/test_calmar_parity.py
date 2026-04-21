@@ -98,10 +98,11 @@ class TestCalmarVsQuantStats:
         # Our impl needs annualized return and max drawdown separately
         total_return = 1.0
         for r in positive_returns:
-            total_return *= (1 + r)
+            total_return *= 1 + r
         annualized_pct = (total_return - 1) * 100
 
         from Fast_Swarm.local_agents.shared.metrics import calculate_max_drawdown_from_returns
+
         max_dd = calculate_max_drawdown_from_returns(positive_returns) * 100
 
         our_calmar = calculate_calmar_ratio(annualized_pct, max_dd)
@@ -118,10 +119,11 @@ class TestCalmarVsQuantStats:
 
         total_return = 1.0
         for r in crash_scenario_returns:
-            total_return *= (1 + r)
+            total_return *= 1 + r
         annualized_pct = (total_return - 1) * 100
 
         from Fast_Swarm.local_agents.shared.metrics import calculate_max_drawdown_from_returns
+
         max_dd = calculate_max_drawdown_from_returns(crash_scenario_returns) * 100
 
         calculate_calmar_ratio(annualized_pct, max_dd)

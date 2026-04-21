@@ -46,36 +46,44 @@ def mock_exchange():
     client = AsyncMock(spec=ExchangeClient)
     client.get_account_balance = AsyncMock(return_value={"USD": 100000.0, "BTC": 1.0})
     client.get_positions = AsyncMock(return_value=[])
-    client.place_market_order = AsyncMock(return_value={
-        "order_id": "ord-1",
-        "symbol": "BTCUSD-PERP",
-        "side": "buy",
-        "size": 0.1,
-        "price": 50010.0,
-        "status": "filled",
-        "commission": 0.5,
-    })
-    client.place_limit_order = AsyncMock(return_value={
-        "order_id": "ord-lim-1",
-        "symbol": "BTCUSD-PERP",
-        "side": "buy",
-        "size": 0.1,
-        "price": 50000.0,
-        "status": "pending",
-    })
+    client.place_market_order = AsyncMock(
+        return_value={
+            "order_id": "ord-1",
+            "symbol": "BTCUSD-PERP",
+            "side": "buy",
+            "size": 0.1,
+            "price": 50010.0,
+            "status": "filled",
+            "commission": 0.5,
+        }
+    )
+    client.place_limit_order = AsyncMock(
+        return_value={
+            "order_id": "ord-lim-1",
+            "symbol": "BTCUSD-PERP",
+            "side": "buy",
+            "size": 0.1,
+            "price": 50000.0,
+            "status": "pending",
+        }
+    )
     client.cancel_order = AsyncMock(return_value=True)
-    client.get_order_status = AsyncMock(return_value={
-        "order_id": "ord-1",
-        "status": "filled",
-        "filled_size": 0.1,
-        "avg_price": 50010.0,
-    })
-    client.get_ticker = AsyncMock(return_value={
-        "symbol": "BTCUSD-PERP",
-        "price": 50000.0,
-        "bid": 49999.0,
-        "ask": 50001.0,
-    })
+    client.get_order_status = AsyncMock(
+        return_value={
+            "order_id": "ord-1",
+            "status": "filled",
+            "filled_size": 0.1,
+            "avg_price": 50010.0,
+        }
+    )
+    client.get_ticker = AsyncMock(
+        return_value={
+            "symbol": "BTCUSD-PERP",
+            "price": 50000.0,
+            "bid": 49999.0,
+            "ask": 50001.0,
+        }
+    )
     return client
 
 

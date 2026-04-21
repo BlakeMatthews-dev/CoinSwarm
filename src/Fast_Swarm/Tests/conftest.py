@@ -40,17 +40,17 @@ if os.environ["POSTGRES_DB"] == "coinswarm":
         "Set FAST_SWARM_TEST_DB to override; default is coinswarm_test."
     )
 
-import uuid  # noqa: E402
-from collections.abc import AsyncGenerator  # noqa: E402
-from datetime import datetime  # noqa: E402
-from typing import Any  # noqa: E402
+import uuid
+from collections.abc import AsyncGenerator
+from datetime import datetime
+from typing import Any
 
-import pytest  # noqa: E402
-import pytest_asyncio  # noqa: E402
-from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
-from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlmodel import SQLModel  # noqa: E402
-from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402  — has .exec()
+import pytest
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.orm import sessionmaker
+from sqlmodel import SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 # ============================================================================
 # DATABASE FIXTURES - PostgreSQL with Transaction Rollback

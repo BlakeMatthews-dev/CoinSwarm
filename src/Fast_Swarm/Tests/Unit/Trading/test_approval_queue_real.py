@@ -122,9 +122,7 @@ class TestPaperOnlyMode:
     async def test_paper_only_does_not_call_callback(self, db_session: AsyncSession):
         """PAPER_ONLY mode never invokes the execution callback."""
         callback = AsyncMock()
-        service = make_approval_service(
-            mode=TradingMode.PAPER_ONLY, execute_callback=callback
-        )
+        service = make_approval_service(mode=TradingMode.PAPER_ONLY, execute_callback=callback)
 
         await submit_standard_trade(service, db_session)
 
@@ -143,13 +141,9 @@ class TestApprovalModeQueued:
     @pytest.mark.critical
     async def test_normal_trade_queued_as_pending(self, db_session: AsyncSession):
         """Normal entry signal in APPROVAL mode is queued."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
-        result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
 
         assert result["action"] == "queued"
         assert result["message"] == "Trade queued for approval"
@@ -162,13 +156,9 @@ class TestApprovalModeQueued:
     @pytest.mark.asyncio
     async def test_queued_trade_appears_in_pending_list(self, db_session: AsyncSession):
         """Queued trade is visible via get_pending_trades."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
 
         pending = await service.get_pending_trades("agent-approval")
         assert len(pending) == 1
@@ -180,16 +170,10 @@ class TestApprovalModeQueued:
     @pytest.mark.asyncio
     async def test_multiple_trades_queue_independently(self, db_session: AsyncSession):
         """Multiple submissions create independent pending entries."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
-        r1 = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", symbol="BTC-USDT"
-        )
-        r2 = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", symbol="ETH-USDT"
-        )
+        r1 = await submit_standard_trade(service, db_session, agent_id="agent-approval", symbol="BTC-USDT")
+        r2 = await submit_standard_trade(service, db_session, agent_id="agent-approval", symbol="ETH-USDT")
 
         pending = await service.get_pending_trades("agent-approval")
         assert len(pending) == 2
@@ -258,9 +242,7 @@ class TestBearProtectionBypass:
     @pytest.mark.asyncio
     async def test_bear_protection_not_queued(self, db_session: AsyncSession):
         """Bear protection trades do not appear in the pending queue."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
         await submit_standard_trade(
             service,
@@ -293,9 +275,7 @@ class TestFullAutoMode:
             execute_callback=callback,
         )
 
-        result = await submit_standard_trade(
-            service, db_session, agent_id="agent-auto"
-        )
+        result = await submit_standard_trade(service, db_session, agent_id="agent-auto")
 
         assert result["action"] == "auto_executed"
         assert result["reason"] == "full_auto_mode"
@@ -305,9 +285,7 @@ class TestFullAutoMode:
     @pytest.mark.asyncio
     async def test_full_auto_not_queued(self, db_session: AsyncSession):
         """FULL_AUTO trades are not added to the pending queue."""
-        service = make_approval_service(
-            agent_id="agent-auto", mode=TradingMode.FULL_AUTO
-        )
+        service = make_approval_service(agent_id="agent-auto", mode=TradingMode.FULL_AUTO)
 
         await submit_standard_trade(service, db_session, agent_id="agent-auto")
 
@@ -317,9 +295,7 @@ class TestFullAutoMode:
     @pytest.mark.asyncio
     async def test_full_auto_without_callback_simulates(self, db_session: AsyncSession):
         """FULL_AUTO without a callback returns a simulated result."""
-        service = make_approval_service(
-            agent_id="agent-auto", mode=TradingMode.FULL_AUTO
-        )
+        service = make_approval_service(agent_id="agent-auto", mode=TradingMode.FULL_AUTO)
 
         result = await submit_standard_trade(service, db_session, agent_id="agent-auto")
 
@@ -346,9 +322,7 @@ class TestApproveTrade:
             execute_callback=callback,
         )
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
         trade_id = submit_result["trade_id"]
 
         approve_result = await service.approve_trade(db_session, trade_id)
@@ -361,13 +335,9 @@ class TestApproveTrade:
     @pytest.mark.asyncio
     async def test_approve_removes_from_queue(self, db_session: AsyncSession):
         """Approved trade is removed from the pending queue."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
         trade_id = submit_result["trade_id"]
 
         await service.approve_trade(db_session, trade_id)
@@ -378,9 +348,7 @@ class TestApproveTrade:
     @pytest.mark.asyncio
     async def test_approve_nonexistent_returns_error(self, db_session: AsyncSession):
         """Approving a non-existent trade ID returns an error."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
         result = await service.approve_trade(db_session, "trade-nonexistent")
 
@@ -397,9 +365,7 @@ class TestApproveTrade:
             execute_callback=callback,
         )
 
-        await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", side="buy", price=50000.0
-        )
+        await submit_standard_trade(service, db_session, agent_id="agent-approval", side="buy", price=50000.0)
 
         pending = await service.get_pending_trades("agent-approval")
         trade_id = pending[0]["trade_id"]
@@ -422,9 +388,7 @@ class TestApproveTrade:
             execute_callback=callback,
         )
 
-        await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", side="sell", price=50000.0
-        )
+        await submit_standard_trade(service, db_session, agent_id="agent-approval", side="sell", price=50000.0)
 
         pending = await service.get_pending_trades("agent-approval")
         trade_id = pending[0]["trade_id"]
@@ -448,13 +412,9 @@ class TestRejectTrade:
     @pytest.mark.critical
     async def test_reject_removes_from_queue(self, db_session: AsyncSession):
         """Rejected trade is removed from the pending queue."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
         trade_id = submit_result["trade_id"]
 
         reject_result = await service.reject_trade(trade_id, reason="Too risky")
@@ -476,9 +436,7 @@ class TestRejectTrade:
             execute_callback=callback,
         )
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
 
         await service.reject_trade(submit_result["trade_id"])
 
@@ -487,9 +445,7 @@ class TestRejectTrade:
     @pytest.mark.asyncio
     async def test_reject_nonexistent_returns_error(self, db_session: AsyncSession):
         """Rejecting a non-existent trade ID returns an error."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
         result = await service.reject_trade("trade-nonexistent")
 
@@ -514,9 +470,7 @@ class TestExpiredTradeCleanup:
             timeout_minutes=1,  # 1 minute timeout
         )
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
 
         # Manually expire the trade by backdating expires_at
         trade = service._find_trade(submit_result["trade_id"])
@@ -534,9 +488,7 @@ class TestExpiredTradeCleanup:
             timeout_minutes=1,
         )
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
         trade_id = submit_result["trade_id"]
 
         # Expire the trade
@@ -583,9 +535,7 @@ class TestQueueStats:
     @pytest.mark.asyncio
     async def test_empty_queue_stats(self, db_session: AsyncSession):
         """Empty queue has zero stats."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
         stats = service.get_queue_stats()
 
@@ -596,9 +546,7 @@ class TestQueueStats:
     @pytest.mark.asyncio
     async def test_stats_count_pending_only(self, db_session: AsyncSession):
         """Stats only count PENDING trades, not approved/rejected/expired."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
         # Submit 3 trades
         r1 = await submit_standard_trade(service, db_session, agent_id="agent-approval")
@@ -651,15 +599,9 @@ class TestBatchOperations:
             execute_callback=callback,
         )
 
-        await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", symbol="BTC-USDT"
-        )
-        await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", symbol="ETH-USDT"
-        )
-        await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", symbol="SOL-USDT"
-        )
+        await submit_standard_trade(service, db_session, agent_id="agent-approval", symbol="BTC-USDT")
+        await submit_standard_trade(service, db_session, agent_id="agent-approval", symbol="ETH-USDT")
+        await submit_standard_trade(service, db_session, agent_id="agent-approval", symbol="SOL-USDT")
 
         result = await service.approve_all(db_session, "agent-approval")
 
@@ -675,16 +617,10 @@ class TestBatchOperations:
     @pytest.mark.critical
     async def test_reject_all_removes_all_pending(self, db_session: AsyncSession):
         """reject_all removes all pending trades for an agent."""
-        service = make_approval_service(
-            agent_id="agent-approval", mode=TradingMode.APPROVAL
-        )
+        service = make_approval_service(agent_id="agent-approval", mode=TradingMode.APPROVAL)
 
-        await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", symbol="BTC-USDT"
-        )
-        await submit_standard_trade(
-            service, db_session, agent_id="agent-approval", symbol="ETH-USDT"
-        )
+        await submit_standard_trade(service, db_session, agent_id="agent-approval", symbol="BTC-USDT")
+        await submit_standard_trade(service, db_session, agent_id="agent-approval", symbol="ETH-USDT")
 
         result = await service.reject_all("agent-approval", reason="Market too volatile")
 
@@ -750,9 +686,7 @@ class TestDefaultBehavior:
         """Submitting for unconfigured agent uses PAPER_ONLY path."""
         service = ApprovalQueueService()
 
-        result = await submit_standard_trade(
-            service, db_session, agent_id="unconfigured-agent"
-        )
+        result = await submit_standard_trade(service, db_session, agent_id="unconfigured-agent")
 
         assert result["action"] == "paper_recorded"
 
@@ -776,9 +710,7 @@ class TestCallbackErrorHandling:
             execute_callback=callback,
         )
 
-        submit_result = await submit_standard_trade(
-            service, db_session, agent_id="agent-approval"
-        )
+        submit_result = await submit_standard_trade(service, db_session, agent_id="agent-approval")
 
         approve_result = await service.approve_trade(db_session, submit_result["trade_id"])
 
@@ -795,9 +727,7 @@ class TestCallbackErrorHandling:
             execute_callback=callback,
         )
 
-        result = await submit_standard_trade(
-            service, db_session, agent_id="agent-auto"
-        )
+        result = await submit_standard_trade(service, db_session, agent_id="agent-auto")
 
         assert result["execution"]["success"] is False
         assert "timed out" in result["execution"]["error"]

@@ -63,9 +63,7 @@ class TestSignatureGeneration:
 
         # Manually compute expected signature
         payload = f"{method}{client._request_id}{client.api_key}{nonce}"
-        expected = hmac.new(
-            b"test_api_secret_456", payload.encode("utf-8"), hashlib.sha256
-        ).hexdigest()
+        expected = hmac.new(b"test_api_secret_456", payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
         assert sig == expected
         assert len(sig) == 64  # SHA256 hex digest is 64 chars
@@ -84,16 +82,9 @@ class TestSignatureGeneration:
         sig = client._generate_signature(method, params, nonce)
 
         # Sorted keys: instrument_name, quantity, side, type
-        sorted_param_str = (
-            "instrument_nameBTCUSD-PERP"
-            "quantity0.01"
-            "sideBUY"
-            "typeMARKET"
-        )
+        sorted_param_str = "instrument_nameBTCUSD-PERPquantity0.01sideBUYtypeMARKET"
         payload = f"{method}{client._request_id}{client.api_key}{sorted_param_str}{nonce}"
-        expected = hmac.new(
-            b"test_api_secret_456", payload.encode("utf-8"), hashlib.sha256
-        ).hexdigest()
+        expected = hmac.new(b"test_api_secret_456", payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
         assert sig == expected
 
@@ -256,12 +247,12 @@ class TestResponseParsing:
             "code": 0,
             "result": {
                 "data": {
-                    "a": "42500.00",   # Last price
-                    "b": "42499.50",   # Best bid
-                    "k": "42500.50",   # Best ask
-                    "v": "1234.56",    # Volume
-                    "h": "43000.00",   # 24h high
-                    "l": "41000.00",   # 24h low
+                    "a": "42500.00",  # Last price
+                    "b": "42499.50",  # Best bid
+                    "k": "42500.50",  # Best ask
+                    "v": "1234.56",  # Volume
+                    "h": "43000.00",  # 24h high
+                    "l": "41000.00",  # 24h low
                 },
             },
         }

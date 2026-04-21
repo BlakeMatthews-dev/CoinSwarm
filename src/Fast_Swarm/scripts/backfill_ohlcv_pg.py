@@ -542,7 +542,7 @@ async def backfill_all(
 
     async with aiohttp.ClientSession() as session:
         # Process by timeframe (daily first for max coverage)
-        for timeframe in sorted(timeframes, key=lambda t: (0 if t == "1d" else 1)):
+        for timeframe in sorted(timeframes, key=lambda t: 0 if t == "1d" else 1):
             tasks = []
             for asset in assets:
                 task = backfill_asset_timeframe(session, conn, asset, timeframe, semaphore)

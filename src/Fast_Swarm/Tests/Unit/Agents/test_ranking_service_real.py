@@ -21,13 +21,27 @@ from Fast_Swarm.Agents.Services.ranking_service import AgentRankingService
 
 def _default_traits() -> dict[str, float]:
     return {
-        "risk_tolerance": 0.5, "hold_duration_bias": 0.5, "volatility_seeking": 0.5,
-        "profit_target_greed": 0.5, "win_rate_preference": 0.5, "drawdown_sensitivity": 0.5,
-        "momentum_vs_reversion": 0.5, "stop_loss_tightness": 0.5, "entry_aggression": 0.5,
-        "exit_aggression": 0.5, "lookback_preference": 0.5, "sentiment_weight": 0.5,
-        "news_reactivity": 0.5, "sentiment_contrarian": 0.5, "funding_rate_sensitivity": 0.5,
-        "correlation_awareness": 0.5, "patience": 0.5, "adaptability": 0.5,
-        "trend_following": 0.5, "mean_reversion": 0.5, "breakout_preference": 0.5,
+        "risk_tolerance": 0.5,
+        "hold_duration_bias": 0.5,
+        "volatility_seeking": 0.5,
+        "profit_target_greed": 0.5,
+        "win_rate_preference": 0.5,
+        "drawdown_sensitivity": 0.5,
+        "momentum_vs_reversion": 0.5,
+        "stop_loss_tightness": 0.5,
+        "entry_aggression": 0.5,
+        "exit_aggression": 0.5,
+        "lookback_preference": 0.5,
+        "sentiment_weight": 0.5,
+        "news_reactivity": 0.5,
+        "sentiment_contrarian": 0.5,
+        "funding_rate_sensitivity": 0.5,
+        "correlation_awareness": 0.5,
+        "patience": 0.5,
+        "adaptability": 0.5,
+        "trend_following": 0.5,
+        "mean_reversion": 0.5,
+        "breakout_preference": 0.5,
         "volume_sensitivity": 0.5,
     }
 
@@ -80,13 +94,16 @@ class TestRankAgents:
 
     async def test_rank_agents_descending_by_fitness(self, db_session: AsyncSession):
         """Agents should be ranked in descending fitness order."""
-        await _insert_agents(db_session, [
-            {"fitness": 10.0},
-            {"fitness": 90.0},
-            {"fitness": 50.0},
-            {"fitness": 70.0},
-            {"fitness": 30.0},
-        ])
+        await _insert_agents(
+            db_session,
+            [
+                {"fitness": 10.0},
+                {"fitness": 90.0},
+                {"fitness": 50.0},
+                {"fitness": 70.0},
+                {"fitness": 30.0},
+            ],
+        )
 
         svc = AgentRankingService()
         ranked = await svc.rank_agents(session=db_session)
@@ -98,9 +115,12 @@ class TestRankAgents:
 
     async def test_rank_agents_includes_metadata(self, db_session: AsyncSession):
         """Ranked result should contain agent_id, fitness_score, generation, etc."""
-        await _insert_agents(db_session, [
-            {"fitness": 60.0, "win_rate": 0.65, "sharpe": 1.2, "total_trades": 100},
-        ])
+        await _insert_agents(
+            db_session,
+            [
+                {"fitness": 60.0, "win_rate": 0.65, "sharpe": 1.2, "total_trades": 100},
+            ],
+        )
 
         svc = AgentRankingService()
         ranked = await svc.rank_agents(session=db_session)
@@ -118,12 +138,15 @@ class TestRankAgents:
 
     async def test_rank_specific_agent_ids(self, db_session: AsyncSession):
         """rank_agents with agent_ids should only rank those agents."""
-        agents = await _insert_agents(db_session, [
-            {"fitness": 80.0},
-            {"fitness": 60.0},
-            {"fitness": 40.0},
-            {"fitness": 20.0},
-        ])
+        agents = await _insert_agents(
+            db_session,
+            [
+                {"fitness": 80.0},
+                {"fitness": 60.0},
+                {"fitness": 40.0},
+                {"fitness": 20.0},
+            ],
+        )
 
         svc = AgentRankingService()
         subset_ids = [agents[0].agent_id, agents[2].agent_id]
@@ -141,12 +164,15 @@ class TestRankAgents:
 
     async def test_rank_agents_excludes_non_active(self, db_session: AsyncSession):
         """Only 'active' status agents should appear in rankings."""
-        await _insert_agents(db_session, [
-            {"fitness": 90.0, "status": "active"},
-            {"fitness": 95.0, "status": "retired"},
-            {"fitness": 5.0, "status": "culled"},
-            {"fitness": 80.0, "status": "active"},
-        ])
+        await _insert_agents(
+            db_session,
+            [
+                {"fitness": 90.0, "status": "active"},
+                {"fitness": 95.0, "status": "retired"},
+                {"fitness": 5.0, "status": "culled"},
+                {"fitness": 80.0, "status": "active"},
+            ],
+        )
 
         svc = AgentRankingService()
         ranked = await svc.rank_agents(session=db_session)
@@ -163,10 +189,13 @@ class TestGetAllAgentsRanked:
 
     async def test_returns_agent_objects(self, db_session: AsyncSession):
         """Should return actual Agent model instances, not dicts."""
-        await _insert_agents(db_session, [
-            {"fitness": 70.0},
-            {"fitness": 30.0},
-        ])
+        await _insert_agents(
+            db_session,
+            [
+                {"fitness": 70.0},
+                {"fitness": 30.0},
+            ],
+        )
 
         svc = AgentRankingService()
         agents = await svc.get_all_agents_ranked(session=db_session)
@@ -183,9 +212,7 @@ class TestTopBottomAgents:
 
     async def test_top_agents_fixed_count(self, db_session: AsyncSession):
         """get_top_agents(top_n=3) should return the 3 highest fitness agents."""
-        await _insert_agents(db_session, [
-            {"fitness": f} for f in [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-        ])
+        await _insert_agents(db_session, [{"fitness": f} for f in [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]])
 
         svc = AgentRankingService()
         top3 = await svc.get_top_agents(session=db_session, top_n=3)
@@ -196,9 +223,7 @@ class TestTopBottomAgents:
 
     async def test_top_agents_by_percentile(self, db_session: AsyncSession):
         """get_top_agents with top_percentile=0.20 on 10 agents should return 2."""
-        await _insert_agents(db_session, [
-            {"fitness": float(i * 10)} for i in range(1, 11)
-        ])
+        await _insert_agents(db_session, [{"fitness": float(i * 10)} for i in range(1, 11)])
 
         svc = AgentRankingService()
         top20 = await svc.get_top_agents(session=db_session, top_percentile=0.20)
@@ -206,9 +231,7 @@ class TestTopBottomAgents:
 
     async def test_bottom_agents_fixed_count(self, db_session: AsyncSession):
         """get_bottom_agents(bottom_n=3) should return the 3 lowest fitness agents."""
-        await _insert_agents(db_session, [
-            {"fitness": f} for f in [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-        ])
+        await _insert_agents(db_session, [{"fitness": f} for f in [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]])
 
         svc = AgentRankingService()
         bottom3 = await svc.get_bottom_agents(session=db_session, bottom_n=3)
@@ -219,9 +242,7 @@ class TestTopBottomAgents:
 
     async def test_bottom_agents_by_percentile(self, db_session: AsyncSession):
         """get_bottom_agents with bottom_percentile=0.30 on 10 agents should return 3."""
-        await _insert_agents(db_session, [
-            {"fitness": float(i * 10)} for i in range(1, 11)
-        ])
+        await _insert_agents(db_session, [{"fitness": float(i * 10)} for i in range(1, 11)])
 
         svc = AgentRankingService()
         bottom30 = await svc.get_bottom_agents(session=db_session, bottom_percentile=0.30)
@@ -236,9 +257,7 @@ class TestPopulationStats:
     async def test_stats_with_agents(self, db_session: AsyncSession):
         """Stats should include correct min, max, avg, median."""
         # Fitness: 10, 20, 30, 40, 50 -> avg=30, median=30, min=10, max=50
-        await _insert_agents(db_session, [
-            {"fitness": float(f)} for f in [10, 20, 30, 40, 50]
-        ])
+        await _insert_agents(db_session, [{"fitness": float(f)} for f in [10, 20, 30, 40, 50]])
 
         svc = AgentRankingService()
         stats = await svc.calculate_population_stats(session=db_session)
@@ -272,11 +291,14 @@ class TestPopulationStats:
 
     async def test_stats_generation_tracking(self, db_session: AsyncSession):
         """Stats should track generation info."""
-        await _insert_agents(db_session, [
-            {"fitness": 50.0, "generation": 1},
-            {"fitness": 60.0, "generation": 3},
-            {"fitness": 70.0, "generation": 5},
-        ])
+        await _insert_agents(
+            db_session,
+            [
+                {"fitness": 50.0, "generation": 1},
+                {"fitness": 60.0, "generation": 3},
+                {"fitness": 70.0, "generation": 5},
+            ],
+        )
 
         svc = AgentRankingService()
         stats = await svc.calculate_population_stats(session=db_session)

@@ -16,7 +16,6 @@ The plan says: HARD GATE is correct. Soft gate is the bug.
 These tests document current behavior, then assert the FIX once applied.
 """
 
-
 from Fast_Swarm.Agents.Services.fitness_service import calculate_ev_multiplier
 from Fast_Swarm.local_agents.shared.fitness import expectancy_multiplier
 
@@ -127,17 +126,17 @@ class TestEVGateSpecialValues:
 
     def test_nan_returns_zero(self):
         """NaN EV -> 0.0 (gate closed)."""
-        result = expectancy_multiplier(float('nan'))
+        result = expectancy_multiplier(float("nan"))
         assert result == 0.0
 
     def test_negative_inf(self):
         """Negative infinity -> 0.0."""
-        result = expectancy_multiplier(float('-inf'))
+        result = expectancy_multiplier(float("-inf"))
         assert result == 0.0
 
     def test_positive_inf(self):
         """Positive infinity -> 0.0 (non-finite data rejected)."""
-        result = expectancy_multiplier(float('inf'))
+        result = expectancy_multiplier(float("inf"))
         assert result == 0.0
 
 

@@ -9,7 +9,7 @@ if sys.platform == "win32":
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import UTC, timedelta
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -194,11 +194,16 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
     _candle_time = candle.get("time")
     if _candle_time is not None:
         try:
-            from datetime import datetime as _dt, timezone as _tz
-            _now = _dt.now(_tz.utc)
-            _age = (_now - _candle_time.replace(tzinfo=_tz.utc) if _candle_time.tzinfo is None else _now - _candle_time).total_seconds()
+            from datetime import datetime as _dt
+
+            _now = _dt.now(UTC)
+            _age = (
+                _now - _candle_time.replace(tzinfo=UTC) if _candle_time.tzinfo is None else _now - _candle_time
+            ).total_seconds()
             if _age > _max_age:
-                print(f"[Stale Candle] {symbol} {timeframe}: latest is {_age:.0f}s old (max {_max_age}s) — refusing to serve stale data")
+                print(
+                    f"[Stale Candle] {symbol} {timeframe}: latest is {_age:.0f}s old (max {_max_age}s) — refusing to serve stale data"
+                )
                 return None
         except Exception as _e:
             print(f"[Stale Candle] freshness check error for {symbol} {timeframe}: {_e}")

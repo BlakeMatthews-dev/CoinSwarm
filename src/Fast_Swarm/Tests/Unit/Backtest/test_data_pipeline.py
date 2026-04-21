@@ -210,7 +210,9 @@ class TestDataLoading:
             return_value=mock_engine,
         ):
             df = loader.load_candles(
-                asset="BTC", timeframe="1h", with_indicators=False,
+                asset="BTC",
+                timeframe="1h",
+                with_indicators=False,
             )
 
         assert not df.empty
@@ -402,21 +404,23 @@ class TestVectorizedEnrich:
         """_vectorized_enrich should detect Asian/London/NY sessions."""
         # Create candles at specific hours
         base_ts = 1704067200000  # 2024-01-01 00:00:00 UTC (Monday)
-        df = pd.DataFrame({
-            "timestamp": [base_ts + h * 3600000 for h in [2, 10, 14, 20]],
-            "open": [50000] * 4,
-            "high": [50100] * 4,
-            "low": [49900] * 4,
-            "close": [50050] * 4,
-            "volume": [100] * 4,
-        })
+        df = pd.DataFrame(
+            {
+                "timestamp": [base_ts + h * 3600000 for h in [2, 10, 14, 20]],
+                "open": [50000] * 4,
+                "high": [50100] * 4,
+                "low": [49900] * 4,
+                "close": [50050] * 4,
+                "volume": [100] * 4,
+            }
+        )
 
         result = _vectorized_enrich(df)
 
-        assert result["isAsianSession"].iloc[0] == 1   # Hour 2 = Asian
-        assert result["isLondonSession"].iloc[1] == 1   # Hour 10 = London
+        assert result["isAsianSession"].iloc[0] == 1  # Hour 2 = Asian
+        assert result["isLondonSession"].iloc[1] == 1  # Hour 10 = London
         assert result["isLondonNYOverlap"].iloc[2] == 1  # Hour 14 = Overlap
-        assert result["isNYSession"].iloc[3] == 1       # Hour 20 = NY
+        assert result["isNYSession"].iloc[3] == 1  # Hour 20 = NY
 
 
 # =============================================================================

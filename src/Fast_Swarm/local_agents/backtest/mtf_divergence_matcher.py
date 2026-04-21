@@ -32,18 +32,18 @@ class DivergenceConfig:
     """Configuration for divergence signal detection."""
 
     # Signal thresholds (z-scores)
-    entry_velocity_threshold: float = -1.5   # Velocity must be BELOW this (falling)
-    entry_accel_threshold: float = 3.0       # Acceleration must be ABOVE this (slowing)
-    exit_velocity_threshold: float = 1.5     # Opposite for exit
-    exit_accel_threshold: float = -3.0       # Opposite for exit
+    entry_velocity_threshold: float = -1.5  # Velocity must be BELOW this (falling)
+    entry_accel_threshold: float = 3.0  # Acceleration must be ABOVE this (slowing)
+    exit_velocity_threshold: float = 1.5  # Opposite for exit
+    exit_accel_threshold: float = -3.0  # Opposite for exit
 
     # Tiered Kelly multipliers based on confirmation count
-    kelly_1tf: float = 0.50    # Single timeframe - cautious
-    kelly_2tf: float = 2.50    # Two timeframes - leveraged
-    kelly_3tf: float = 5.00    # All three - maximum conviction
+    kelly_1tf: float = 0.50  # Single timeframe - cautious
+    kelly_2tf: float = 2.50  # Two timeframes - leveraged
+    kelly_3tf: float = 5.00  # All three - maximum conviction
 
     # Risk management
-    base_kelly: float = 0.10   # Base Kelly fraction before multiplier
+    base_kelly: float = 0.10  # Base Kelly fraction before multiplier
     max_position_pct: float = 2.50  # Maximum position (250% with 3TF)
     min_position_pct: float = 0.05  # Minimum position
 
@@ -60,12 +60,12 @@ class DivergenceSignal:
 
     time: datetime
     price: float
-    confirmations: int          # How many timeframes confirm (1, 2, or 3)
+    confirmations: int  # How many timeframes confirm (1, 2, or 3)
     confirming_timeframes: list  # Which timeframes confirmed
-    kelly_multiplier: float     # Position size multiplier
-    velocity_values: dict       # velocity z-score per timeframe
-    accel_values: dict          # acceleration z-score per timeframe
-    confidence: float           # 0-1 confidence score
+    kelly_multiplier: float  # Position size multiplier
+    velocity_values: dict  # velocity z-score per timeframe
+    accel_values: dict  # acceleration z-score per timeframe
+    confidence: float  # 0-1 confidence score
 
     @property
     def is_strong(self) -> bool:
@@ -120,13 +120,13 @@ class MTFDivergenceMatcher:
 
         if is_entry:
             return (
-                velocity_zscore < self.config.entry_velocity_threshold and
-                accel_zscore > self.config.entry_accel_threshold
+                velocity_zscore < self.config.entry_velocity_threshold
+                and accel_zscore > self.config.entry_accel_threshold
             )
         else:
             return (
-                velocity_zscore > self.config.exit_velocity_threshold and
-                accel_zscore < self.config.exit_accel_threshold
+                velocity_zscore > self.config.exit_velocity_threshold
+                and accel_zscore < self.config.exit_accel_threshold
             )
 
     def count_confirmations(

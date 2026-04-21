@@ -19,6 +19,7 @@ from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import (
 # Helper: build a candle dict with sensible defaults
 # ---------------------------------------------------------------------------
 
+
 def _candle(
     close=100.0,
     ema_9=None,

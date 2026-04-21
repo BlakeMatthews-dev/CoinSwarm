@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
 
 from Fast_Swarm.utilities.scrapers.base import BaseScraper, ScrapedArticle
-
 
 # Discovered live from the StockCharts ChartSchool TOC on 2026-04-09 —
 # the previous URL convention was wrong. If these drift again, re-run:
@@ -62,18 +61,20 @@ class StockChartsScraper(BaseScraper):
         title_el = soup.find("h1")
         title = title_el.get_text(" ", strip=True) if title_el else url
 
-        body_el = (
-            soup.select_one("div.article-content")
-            or soup.find("article")
-            or soup.find("main")
-        )
+        body_el = soup.select_one("div.article-content") or soup.find("article") or soup.find("main")
         if not body_el:
             return None
 
         for sel in [
-            "script", "style", "nav", "aside", "footer",
-            ".sidebar", "table.example-data",
-            ".related-articles", ".comments",
+            "script",
+            "style",
+            "nav",
+            "aside",
+            "footer",
+            ".sidebar",
+            "table.example-data",
+            ".related-articles",
+            ".comments",
         ]:
             for tag in body_el.select(sel):
                 tag.decompose()
@@ -85,7 +86,7 @@ class StockChartsScraper(BaseScraper):
             source=self.source_name,
             title=title,
             prose=prose,
-            fetched_at=datetime.now(timezone.utc),
+            fetched_at=datetime.now(UTC),
         )
         article.indicators_mentioned = self.detect_indicators(prose)
         return article

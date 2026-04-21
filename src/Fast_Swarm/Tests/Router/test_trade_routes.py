@@ -20,9 +20,7 @@ class TestGetTradesList:
 
     async def test_get_trades_200(self, async_client):
         """CONTRACT: GET /trades returns 200 OK."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(return_value=[])
 
             resp = await async_client.get("/trades/")
@@ -30,9 +28,7 @@ class TestGetTradesList:
 
     async def test_get_trades_list(self, async_client):
         """CONTRACT: Response is list of trades."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(
                 return_value=[
                     {"trade_id": "t1", "symbol": "BTC/USDT", "pnl": 10.0},
@@ -47,9 +43,7 @@ class TestGetTradesList:
 
     async def test_get_trades_pagination(self, async_client):
         """CONTRACT: Supports offset and limit."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(return_value=[])
 
             resp = await async_client.get("/trades/?skip=10&limit=5")
@@ -61,9 +55,7 @@ class TestGetTradesList:
 
     async def test_get_trades_filter_agent_id(self, async_client):
         """CONTRACT: ?agent_id=X filters by agent."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(return_value=[])
 
             resp = await async_client.get("/trades/?agent_id=agent-001")
@@ -73,9 +65,7 @@ class TestGetTradesList:
 
     async def test_get_trades_filter_asset(self, async_client):
         """CONTRACT: ?symbol=BTC filters by symbol."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(return_value=[])
 
             resp = await async_client.get("/trades/?symbol=BTC")
@@ -85,9 +75,7 @@ class TestGetTradesList:
 
     async def test_get_trades_filter_date_range(self, async_client):
         """CONTRACT: ?source=evolution_backtest filters by source."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(return_value=[])
 
             resp = await async_client.get("/trades/?source=evolution_backtest")
@@ -97,9 +85,7 @@ class TestGetTradesList:
 
     async def test_get_trades_order_by_timestamp(self, async_client):
         """CONTRACT: Trades returned in order (service handles ordering)."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(
                 return_value=[
                     {"trade_id": "t1", "pnl": 10.0},
@@ -119,9 +105,7 @@ class TestGetTradeById:
 
     async def test_get_trade_by_id_200(self, async_client):
         """CONTRACT: Valid ID returns 200 OK."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_trade_by_id = AsyncMock(
                 return_value={
                     "trade_id": "trade-001",
@@ -136,9 +120,7 @@ class TestGetTradeById:
 
     async def test_get_trade_by_id_404(self, async_client):
         """CONTRACT: Invalid ID returns 404."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_trade_by_id = AsyncMock(return_value=None)
 
             resp = await async_client.get("/trades/nonexistent-trade")
@@ -148,9 +130,7 @@ class TestGetTradeById:
 
     async def test_get_trade_includes_pnl(self, async_client):
         """CONTRACT: Response includes pnl and pnl_pct."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_trade_by_id = AsyncMock(
                 return_value={
                     "trade_id": "trade-001",
@@ -171,9 +151,7 @@ class TestGetTradeById:
 
     async def test_get_trade_includes_indicators(self, async_client):
         """CONTRACT: Response includes symbol and trade details."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_trade_by_id = AsyncMock(
                 return_value={
                     "trade_id": "trade-001",
@@ -197,9 +175,7 @@ class TestGetTradesByAgent:
 
     async def test_get_trades_by_agent_200(self, async_client):
         """CONTRACT: Returns 200 OK."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_agent_trade_stats = AsyncMock(
                 return_value={
                     "agent_id": "agent-001",
@@ -214,9 +190,7 @@ class TestGetTradesByAgent:
 
     async def test_get_trades_by_agent_list(self, async_client):
         """CONTRACT: Returns agent's trade stats."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_agent_trade_stats = AsyncMock(
                 return_value={
                     "agent_id": "agent-001",
@@ -231,12 +205,8 @@ class TestGetTradesByAgent:
 
     async def test_get_trades_by_agent_404(self, async_client):
         """CONTRACT: Stats for nonexistent agent returns empty or error."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
-            mock_svc.get_agent_trade_stats = AsyncMock(
-                return_value={"agent_id": "nonexistent", "total_trades": 0}
-            )
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
+            mock_svc.get_agent_trade_stats = AsyncMock(return_value={"agent_id": "nonexistent", "total_trades": 0})
 
             resp = await async_client.get("/trades/stats/nonexistent")
             assert resp.status_code == 200
@@ -250,9 +220,7 @@ class TestGetTradesByPattern:
 
     async def test_get_trades_by_pattern_200(self, async_client):
         """CONTRACT: Returns 200 OK."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(return_value=[])
 
             resp = await async_client.get("/trades/?pattern_id=pat-001")
@@ -260,9 +228,7 @@ class TestGetTradesByPattern:
 
     async def test_get_trades_by_pattern_list(self, async_client):
         """CONTRACT: Returns list of pattern's trades."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_all_trades = AsyncMock(
                 return_value=[
                     {"trade_id": "t1", "pattern_id": "pat-001"},
@@ -284,9 +250,7 @@ class TestGetTradeStats:
 
     async def test_get_trade_stats_200(self, async_client):
         """CONTRACT: Returns 200 OK."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_agent_trade_stats = AsyncMock(
                 return_value={
                     "total_trades": 100,
@@ -300,9 +264,7 @@ class TestGetTradeStats:
 
     async def test_get_trade_stats_total_count(self, async_client):
         """CONTRACT: Response includes total_trades."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_agent_trade_stats = AsyncMock(
                 return_value={
                     "total_trades": 250,
@@ -318,9 +280,7 @@ class TestGetTradeStats:
 
     async def test_get_trade_stats_win_rate(self, async_client):
         """CONTRACT: Response includes win_rate."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_agent_trade_stats = AsyncMock(
                 return_value={
                     "total_trades": 100,
@@ -336,9 +296,7 @@ class TestGetTradeStats:
 
     async def test_get_trade_stats_average_pnl(self, async_client):
         """CONTRACT: Response includes average_pnl."""
-        with patch(
-            "Fast_Swarm.Trades.Routers.trade_router.trade_service"
-        ) as mock_svc:
+        with patch("Fast_Swarm.Trades.Routers.trade_router.trade_service") as mock_svc:
             mock_svc.get_agent_trade_stats = AsyncMock(
                 return_value={
                     "total_trades": 100,

@@ -94,15 +94,15 @@ def compute_derivatives(closes: list[float], adx_values: list[float]) -> dict:
     # Compute price derivatives
     velocities = []
     for i in range(1, n):
-        velocities.append(closes[i] - closes[i-1])
+        velocities.append(closes[i] - closes[i - 1])
 
     accelerations = []
     for i in range(1, len(velocities)):
-        accelerations.append(velocities[i] - velocities[i-1])
+        accelerations.append(velocities[i] - velocities[i - 1])
 
     jerks = []
     for i in range(1, len(accelerations)):
-        jerks.append(accelerations[i] - accelerations[i-1])
+        jerks.append(accelerations[i] - accelerations[i - 1])
 
     # Z-score the current values
     if len(accelerations) >= ZSCORE_WINDOW:
@@ -117,15 +117,15 @@ def compute_derivatives(closes: list[float], adx_values: list[float]) -> dict:
     if len(valid_adx) >= ZSCORE_WINDOW + 3:
         adx_vels = []
         for i in range(1, len(valid_adx)):
-            adx_vels.append(valid_adx[i] - valid_adx[i-1])
+            adx_vels.append(valid_adx[i] - valid_adx[i - 1])
 
         adx_accs = []
         for i in range(1, len(adx_vels)):
-            adx_accs.append(adx_vels[i] - adx_vels[i-1])
+            adx_accs.append(adx_vels[i] - adx_vels[i - 1])
 
         adx_jerks = []
         for i in range(1, len(adx_accs)):
-            adx_jerks.append(adx_accs[i] - adx_accs[i-1])
+            adx_jerks.append(adx_accs[i] - adx_accs[i - 1])
 
         if len(adx_jerks) >= ZSCORE_WINDOW:
             result["adx_14_jerk_zscore"] = compute_zscore(adx_jerks[:-1], adx_jerks[-1])
@@ -180,12 +180,15 @@ async def compute_motion_derivatives_for_candle(
         LIMIT :limit
     """)
 
-    result = await session.execute(query, {
-        "symbol": symbol,
-        "exchange": exchange,
-        "timeframe": timeframe,
-        "limit": window_size,
-    })
+    result = await session.execute(
+        query,
+        {
+            "symbol": symbol,
+            "exchange": exchange,
+            "timeframe": timeframe,
+            "limit": window_size,
+        },
+    )
     rows = result.fetchall()
 
     if len(rows) < ZSCORE_WINDOW:
@@ -205,7 +208,9 @@ async def compute_motion_derivatives_for_candle(
     motion_data = compute_derivatives(closes, adx_values)
 
     if motion_data.get("defensive_trigger") == 1:
-        logger.warning(f"DEFENSIVE TRIGGER: {symbol}/{timeframe} - acc={motion_data['close_acceleration_zscore']:.2f}, jerk={motion_data['adx_14_jerk_zscore']:.2f}")
+        logger.warning(
+            f"DEFENSIVE TRIGGER: {symbol}/{timeframe} - acc={motion_data['close_acceleration_zscore']:.2f}, jerk={motion_data['adx_14_jerk_zscore']:.2f}"
+        )
 
     return motion_data
 
@@ -293,7 +298,4 @@ def check_multi_tf_defensive(tf_1h_candle: dict, tf_4h_candle: dict) -> bool:
     Returns:
         True if BOTH timeframes show danger (CTC signal fires)
     """
-    return (
-        tf_1h_candle.get("defensive_trigger") == 1
-        and tf_4h_candle.get("defensive_trigger") == 1
-    )
+    return tf_1h_candle.get("defensive_trigger") == 1 and tf_4h_candle.get("defensive_trigger") == 1

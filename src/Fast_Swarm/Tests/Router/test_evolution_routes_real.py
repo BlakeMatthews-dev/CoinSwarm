@@ -116,9 +116,7 @@ class TestListCycles:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_list_cycles_returns_results(
-        self, db_session: AsyncSession, evolution_cycles
-    ):
+    async def test_list_cycles_returns_results(self, db_session: AsyncSession, evolution_cycles):
         """Listing cycles returns cycle records."""
         from Fast_Swarm.Evolution.Services.evolution_monitor import get_recent_cycles
 
@@ -127,9 +125,7 @@ class TestListCycles:
         assert len(result) >= 5
 
     @pytest.mark.asyncio
-    async def test_list_cycles_ordered_by_cycle_number_desc(
-        self, db_session: AsyncSession, evolution_cycles
-    ):
+    async def test_list_cycles_ordered_by_cycle_number_desc(self, db_session: AsyncSession, evolution_cycles):
         """Cycles are ordered by cycle_number descending (most recent first)."""
         from Fast_Swarm.Evolution.Services.evolution_monitor import get_recent_cycles
 
@@ -142,9 +138,7 @@ class TestListCycles:
                 assert test_cycles[i].cycle_number >= test_cycles[i + 1].cycle_number
 
     @pytest.mark.asyncio
-    async def test_list_cycles_respects_limit(
-        self, db_session: AsyncSession, evolution_cycles
-    ):
+    async def test_list_cycles_respects_limit(self, db_session: AsyncSession, evolution_cycles):
         """Limit parameter restricts returned cycles."""
         from Fast_Swarm.Evolution.Services.evolution_monitor import get_recent_cycles
 
@@ -172,9 +166,7 @@ class TestCurrentCycle:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_current_cycle_returns_running(
-        self, db_session: AsyncSession, evolution_cycles
-    ):
+    async def test_current_cycle_returns_running(self, db_session: AsyncSession, evolution_cycles):
         """Current cycle returns the running cycle."""
         from Fast_Swarm.Evolution.Services.evolution_monitor import get_current_cycle
 
@@ -185,9 +177,7 @@ class TestCurrentCycle:
         assert result.status == "running"
 
     @pytest.mark.asyncio
-    async def test_current_cycle_none_when_all_completed(
-        self, db_session: AsyncSession
-    ):
+    async def test_current_cycle_none_when_all_completed(self, db_session: AsyncSession):
         """Returns None when no cycle is running."""
         from Fast_Swarm.Evolution.Services.evolution_monitor import get_current_cycle
 
@@ -221,9 +211,7 @@ class TestCycleEvents:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_get_cycle_events(
-        self, db_session: AsyncSession, evolution_events, evolution_cycles
-    ):
+    async def test_get_cycle_events(self, db_session: AsyncSession, evolution_events, evolution_cycles):
         """Getting events for a cycle returns event records."""
         from Fast_Swarm.Evolution.Services.evolution_monitor import get_cycle_events
 
@@ -244,9 +232,7 @@ class TestCycleEvents:
         assert len(result) == 0
 
     @pytest.mark.asyncio
-    async def test_get_cycle_events_ordered_desc(
-        self, db_session: AsyncSession, evolution_events, evolution_cycles
-    ):
+    async def test_get_cycle_events_ordered_desc(self, db_session: AsyncSession, evolution_events, evolution_cycles):
         """Events are ordered by occurred_at descending."""
         from Fast_Swarm.Evolution.Services.evolution_monitor import get_cycle_events
 
@@ -269,9 +255,7 @@ class TestListAgents:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_list_agents_returns_active_only(
-        self, db_session: AsyncSession, population_agents
-    ):
+    async def test_list_agents_returns_active_only(self, db_session: AsyncSession, population_agents):
         """Default listing returns only active agents."""
         from Fast_Swarm.Agents.Services.agent_service import get_all_agents
 
@@ -282,9 +266,7 @@ class TestListAgents:
             assert agent.is_active is True
 
     @pytest.mark.asyncio
-    async def test_list_agents_pagination(
-        self, db_session: AsyncSession, population_agents
-    ):
+    async def test_list_agents_pagination(self, db_session: AsyncSession, population_agents):
         """Pagination with limit/offset works."""
         from Fast_Swarm.Agents.Services.agent_service import get_all_agents
 
@@ -306,9 +288,7 @@ class TestGetAgent:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_get_agent_by_id(
-        self, db_session: AsyncSession, population_agents
-    ):
+    async def test_get_agent_by_id(self, db_session: AsyncSession, population_agents):
         """Getting an agent by valid ID returns the agent."""
         from Fast_Swarm.Agents.Services.agent_service import get_agent_by_id
 
@@ -329,9 +309,7 @@ class TestGetAgent:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_get_agent_has_traits(
-        self, db_session: AsyncSession, population_agents
-    ):
+    async def test_get_agent_has_traits(self, db_session: AsyncSession, population_agents):
         """Retrieved agent has valid traits dict."""
         from Fast_Swarm.Agents.Services.agent_service import get_agent_by_id
 
@@ -352,9 +330,7 @@ class TestPopulationStats:
     """Tests for GET /agents/stats/average endpoint."""
 
     @pytest.mark.asyncio
-    async def test_average_stats_returns_dict(
-        self, db_session: AsyncSession, population_agents
-    ):
+    async def test_average_stats_returns_dict(self, db_session: AsyncSession, population_agents):
         """Average stats endpoint returns a dict with aggregated values."""
         from Fast_Swarm.Agents.Services.agent_stats_service import (
             get_agent_average_stats,
@@ -365,9 +341,7 @@ class TestPopulationStats:
         assert isinstance(result, dict)
 
     @pytest.mark.asyncio
-    async def test_average_stats_has_expected_keys(
-        self, db_session: AsyncSession, population_agents
-    ):
+    async def test_average_stats_has_expected_keys(self, db_session: AsyncSession, population_agents):
         """Average stats contains expected aggregate keys."""
         from Fast_Swarm.Agents.Services.agent_stats_service import (
             get_agent_average_stats,

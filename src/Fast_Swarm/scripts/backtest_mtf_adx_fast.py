@@ -17,6 +17,7 @@ DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 @dataclass
 class Config:
     """Backtest configuration."""
+
     initial_capital: float = 10000.0
 
     # Signal thresholds
@@ -29,9 +30,9 @@ class Config:
     exit_acc_threshold: float = -3.0
 
     # Position sizing (NO LEVERAGE)
-    kelly_1tf: float = 0.25   # 12.5% position
-    kelly_2tf: float = 0.50   # 25% position
-    kelly_3tf: float = 1.00   # 50% position (max)
+    kelly_1tf: float = 0.25  # 12.5% position
+    kelly_2tf: float = 0.50  # 25% position
+    kelly_3tf: float = 1.00  # 50% position (max)
     base_kelly: float = 0.50
 
     # Stop loss
@@ -52,41 +53,37 @@ def load_and_align(symbol: str = "BTC") -> pl.DataFrame:
     print(f"  1d: {len(df_1d):,} rows")
 
     # Prepare columns for join
-    df_4h_join = df_4h.select([
-        pl.col("time").alias("tf_4h_time"),
-        pl.col("close_velocity_zscore").alias("tf_4h_vel"),
-        pl.col("close_acceleration_zscore").alias("tf_4h_acc"),
-        pl.col("adx_14_velocity_zscore").alias("tf_4h_adx_vel"),
-    ])
+    df_4h_join = df_4h.select(
+        [
+            pl.col("time").alias("tf_4h_time"),
+            pl.col("close_velocity_zscore").alias("tf_4h_vel"),
+            pl.col("close_acceleration_zscore").alias("tf_4h_acc"),
+            pl.col("adx_14_velocity_zscore").alias("tf_4h_adx_vel"),
+        ]
+    )
 
-    df_1d_join = df_1d.select([
-        pl.col("time").alias("tf_1d_time"),
-        pl.col("close_velocity_zscore").alias("tf_1d_vel"),
-        pl.col("close_acceleration_zscore").alias("tf_1d_acc"),
-        pl.col("adx_14_velocity_zscore").alias("tf_1d_adx_vel"),
-    ])
+    df_1d_join = df_1d.select(
+        [
+            pl.col("time").alias("tf_1d_time"),
+            pl.col("close_velocity_zscore").alias("tf_1d_vel"),
+            pl.col("close_acceleration_zscore").alias("tf_1d_acc"),
+            pl.col("adx_14_velocity_zscore").alias("tf_1d_adx_vel"),
+        ]
+    )
 
     # Asof join - align 4h and 1d to 1h candles
-    result = df_1h.join_asof(
-        df_4h_join,
-        left_on="time",
-        right_on="tf_4h_time",
-        strategy="backward"
-    )
+    result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
 
-    result = result.join_asof(
-        df_1d_join,
-        left_on="time",
-        right_on="tf_1d_time",
-        strategy="backward"
-    )
+    result = result.join_asof(df_1d_join, left_on="time", right_on="tf_1d_time", strategy="backward")
 
     # Rename 1h columns for consistency
-    result = result.rename({
-        "close_velocity_zscore": "tf_1h_vel",
-        "close_acceleration_zscore": "tf_1h_acc",
-        "adx_14_velocity_zscore": "tf_1h_adx_vel",
-    })
+    result = result.rename(
+        {
+            "close_velocity_zscore": "tf_1h_vel",
+            "close_acceleration_zscore": "tf_1h_acc",
+            "adx_14_velocity_zscore": "tf_1h_adx_vel",
+        }
+    )
 
     print(f"Aligned: {len(result):,} rows")
     return result
@@ -118,18 +115,15 @@ def count_confirmations(row: dict, config: Config, check_adx: bool = True) -> in
     count = 0
 
     # 1h
-    if check_signal(row.get("tf_1h_vel"), row.get("tf_1h_acc"),
-                    row.get("tf_1h_adx_vel"), config, check_adx):
+    if check_signal(row.get("tf_1h_vel"), row.get("tf_1h_acc"), row.get("tf_1h_adx_vel"), config, check_adx):
         count += 1
 
     # 4h
-    if check_signal(row.get("tf_4h_vel"), row.get("tf_4h_acc"),
-                    row.get("tf_4h_adx_vel"), config, check_adx):
+    if check_signal(row.get("tf_4h_vel"), row.get("tf_4h_acc"), row.get("tf_4h_adx_vel"), config, check_adx):
         count += 1
 
     # 1d
-    if check_signal(row.get("tf_1d_vel"), row.get("tf_1d_acc"),
-                    row.get("tf_1d_adx_vel"), config, check_adx):
+    if check_signal(row.get("tf_1d_vel"), row.get("tf_1d_acc"), row.get("tf_1d_adx_vel"), config, check_adx):
         count += 1
 
     return count
@@ -146,8 +140,7 @@ def check_exit(row: dict, config: Config) -> bool:
     return vel > config.exit_vel_threshold and acc < config.exit_acc_threshold
 
 
-def run_backtest(df: pl.DataFrame, config: Config, min_conf: int = 1,
-                 check_adx: bool = True) -> dict:
+def run_backtest(df: pl.DataFrame, config: Config, min_conf: int = 1, check_adx: bool = True) -> dict:
     """Run backtest on aligned data."""
     rows = df.to_dicts()
 
@@ -172,26 +165,30 @@ def run_backtest(df: pl.DataFrame, config: Config, min_conf: int = 1,
             if ret <= -config.stop_loss_pct:
                 pnl = position["size"] * ret
                 capital += position["size"] + pnl
-                trades.append({
-                    "entry_time": position["entry_time"],
-                    "exit_time": time,
-                    "return_pct": ret * 100,
-                    "reason": "STOP",
-                    "conf": position["conf"],
-                })
+                trades.append(
+                    {
+                        "entry_time": position["entry_time"],
+                        "exit_time": time,
+                        "return_pct": ret * 100,
+                        "reason": "STOP",
+                        "conf": position["conf"],
+                    }
+                )
                 position = None
 
             # Exit signal
             elif check_exit(row, config):
                 pnl = position["size"] * ret
                 capital += position["size"] + pnl
-                trades.append({
-                    "entry_time": position["entry_time"],
-                    "exit_time": time,
-                    "return_pct": ret * 100,
-                    "reason": "SIGNAL",
-                    "conf": position["conf"],
-                })
+                trades.append(
+                    {
+                        "entry_time": position["entry_time"],
+                        "exit_time": time,
+                        "return_pct": ret * 100,
+                        "reason": "SIGNAL",
+                        "conf": position["conf"],
+                    }
+                )
                 position = None
 
         # Entry check
@@ -230,13 +227,15 @@ def run_backtest(df: pl.DataFrame, config: Config, min_conf: int = 1,
         ret = (final_price / position["entry_price"]) - 1
         pnl = position["size"] * ret
         capital += position["size"] + pnl
-        trades.append({
-            "entry_time": position["entry_time"],
-            "exit_time": rows[-1].get("time"),
-            "return_pct": ret * 100,
-            "reason": "END",
-            "conf": position["conf"],
-        })
+        trades.append(
+            {
+                "entry_time": position["entry_time"],
+                "exit_time": rows[-1].get("time"),
+                "return_pct": ret * 100,
+                "reason": "END",
+                "conf": position["conf"],
+            }
+        )
 
     if not trades:
         return {"error": "No trades"}

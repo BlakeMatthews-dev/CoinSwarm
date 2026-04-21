@@ -5,8 +5,6 @@ Pure evaluation functions are tested synchronously.
 Service-level functions involving DB are tested async with mocked sessions.
 """
 
-
-
 from Fast_Swarm.Patterns.Services.pattern_matching_service import (
     INDICATOR_BOUNDS,
     INDICATORS,

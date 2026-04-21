@@ -244,9 +244,7 @@ def calculate_metrics_for_trades(
     # Profit factor
     gross_wins = sum(winning) if winning else 0.0
     gross_losses = abs(sum(losing)) if losing else 0.0
-    profit_factor = (
-        _safe_div(gross_wins, gross_losses, gross_wins if gross_wins > 0 else 0.0)
-    )
+    profit_factor = _safe_div(gross_wins, gross_losses, gross_wins if gross_wins > 0 else 0.0)
 
     # Expectancy (per-trade expected value in pct)
     avg_win = _safe_div(sum(winning), len(winning), 0.0) if winning else 0.0
@@ -308,9 +306,7 @@ def calculate_metrics_for_trades(
         pnl = float(t.get("pnl_pct", 0) or 0)
         eff = max(-1.0, min(1.0, pnl / mfe))
         valid_efficiencies.append(eff)
-    avg_exit_efficiency = (
-        sum(valid_efficiencies) / len(valid_efficiencies) if valid_efficiencies else 0.5
-    )
+    avg_exit_efficiency = sum(valid_efficiencies) / len(valid_efficiencies) if valid_efficiencies else 0.5
 
     # Annualize PnL and benchmark for apples-to-apples alpha.
     # DR 2026-04-08: was `alpha_pct = total_pnl_pct - benchmark_return_pct`
@@ -515,9 +511,8 @@ async def backtest_pattern_on_windows(
                 if trades:
                     try:
                         from Fast_Swarm.Trades.Services.trade_service import persist_backtest_trades
-                        await persist_backtest_trades(
-                            session, trades, source="pattern_backtest", timeframe=timeframe
-                        )
+
+                        await persist_backtest_trades(session, trades, source="pattern_backtest", timeframe=timeframe)
                     except Exception as persist_err:
                         print(f"[Backtest] Trade persist error for {pattern_id}: {persist_err}")
 

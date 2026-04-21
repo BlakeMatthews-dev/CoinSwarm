@@ -48,9 +48,7 @@ async def fetch_fear_greed(session: AsyncSession, days: int = 30) -> int:
             # Check if already exists
             from sqlmodel import select
 
-            existing = await session.execute(
-                select(FearGreedIndex).where(FearGreedIndex.timestamp == ts)
-            )
+            existing = await session.execute(select(FearGreedIndex).where(FearGreedIndex.timestamp == ts))
             if existing.scalar_one_or_none():
                 continue
 

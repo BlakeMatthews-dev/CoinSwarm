@@ -7,9 +7,8 @@ import sys
 
 sys.path.insert(0, "C:/Users/Admin/Documents/Fast_Swarm")
 
-from sqlalchemy import text
-
 from Database import get_session
+from sqlalchemy import text
 
 
 async def check_progress():

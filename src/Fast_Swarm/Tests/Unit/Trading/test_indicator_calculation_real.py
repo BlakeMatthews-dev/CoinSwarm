@@ -33,14 +33,16 @@ def make_ohlcv(closes: list[float], spread: float = 0.5, base_volume: float = 10
     lows = [min(o, c) - spread for o, c in zip(opens, closes, strict=False)]
     volumes = [base_volume + i * 10 for i in range(n)]
     timestamps = [1_700_000_000_000 + i * 3_600_000 for i in range(n)]
-    return pd.DataFrame({
-        "timestamp": timestamps,
-        "open": opens,
-        "high": highs,
-        "low": lows,
-        "close": closes,
-        "volume": volumes,
-    })
+    return pd.DataFrame(
+        {
+            "timestamp": timestamps,
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": volumes,
+        }
+    )
 
 
 def make_monotonic_up(n: int = 250, start: float = 100.0, step: float = 1.0) -> pd.DataFrame:
@@ -149,8 +151,10 @@ class TestMACD:
         hist = result["MACDh_12_26_9"]
         mask = diff.notna() & hist.notna()
         np.testing.assert_allclose(
-            diff[mask].values, hist[mask].values, atol=1e-10,
-            err_msg="MACD histogram should equal MACD line minus signal line"
+            diff[mask].values,
+            hist[mask].values,
+            atol=1e-10,
+            err_msg="MACD histogram should equal MACD line minus signal line",
         )
 
 
@@ -173,8 +177,10 @@ class TestBollingerBands:
         diff_upper = upper - middle
         diff_lower = middle - lower
         np.testing.assert_allclose(
-            diff_upper.values, diff_lower.values, atol=1e-10,
-            err_msg="Bollinger bands should be symmetric around the middle"
+            diff_upper.values,
+            diff_lower.values,
+            atol=1e-10,
+            err_msg="Bollinger bands should be symmetric around the middle",
         )
 
     def test_bollinger_middle_equals_sma20(self):
@@ -185,7 +191,7 @@ class TestBollingerBands:
             result.loc[mask, "BBM_20_2.0"].values,
             result.loc[mask, "SMA_20"].values,
             atol=1e-10,
-            err_msg="Bollinger middle band should equal SMA(20)"
+            err_msg="Bollinger middle band should equal SMA(20)",
         )
 
     def test_bollinger_flat_price_zero_width(self):
@@ -193,9 +199,7 @@ class TestBollingerBands:
         result = calculate_indicators_fast(df)
         mask = result["BBU_20_2.0"].notna()
         bandwidth = result.loc[mask, "BBU_20_2.0"] - result.loc[mask, "BBL_20_2.0"]
-        assert bandwidth.iloc[-1] == pytest.approx(0.0, abs=1e-8), (
-            "Bollinger band width should be 0 for flat prices"
-        )
+        assert bandwidth.iloc[-1] == pytest.approx(0.0, abs=1e-8), "Bollinger band width should be 0 for flat prices"
 
 
 # =============================================================================
@@ -262,8 +266,7 @@ class TestMotionDerivatives:
         derivs = _compute_derivatives_for_series(values)
         for name in ["velocity", "acceleration", "jerk", "snap", "crackle", "pop"]:
             valid = derivs[name][~np.isnan(derivs[name])]
-            np.testing.assert_allclose(valid, 0.0, atol=1e-10,
-                                       err_msg=f"{name} should be 0 for constant series")
+            np.testing.assert_allclose(valid, 0.0, atol=1e-10, err_msg=f"{name} should be 0 for constant series")
 
     def test_linear_series_zero_acceleration(self):
         # y = 3x => velocity = -3 (convolution sign), acceleration = 0
@@ -337,5 +340,5 @@ class TestFallbackIndicators:
             fast_result.loc[mask, "RSI_14"].values,
             fallback_result.loc[mask, "RSI_14"].values,
             atol=1e-8,
-            err_msg="Fast and fallback RSI should match"
+            err_msg="Fast and fallback RSI should match",
         )

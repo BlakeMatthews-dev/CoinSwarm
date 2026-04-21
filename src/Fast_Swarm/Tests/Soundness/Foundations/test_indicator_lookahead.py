@@ -100,9 +100,9 @@ def test_calculate_indicators_fast_no_lookahead(synthetic_ohlcv: pd.DataFrame):
 
     # Compare every indicator column that exists in both outputs.
     indicator_cols = [
-        c for c in full_enriched.columns
-        if c not in {"open", "high", "low", "close", "volume"}
-        and c in half_enriched.columns
+        c
+        for c in full_enriched.columns
+        if c not in {"open", "high", "low", "close", "volume"} and c in half_enriched.columns
     ]
     assert indicator_cols, "calculate_indicators_fast produced no indicator columns"
 

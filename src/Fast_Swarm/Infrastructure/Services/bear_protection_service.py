@@ -31,36 +31,39 @@ logger = logging.getLogger(__name__)
 
 class Regime(Enum):
     """Market regime states."""
-    DEFENSIVE = "DEFENSIVE"   # Crash protection - 25% max
-    NEUTRAL = "NEUTRAL"       # Normal operation - 50% max
-    AGGRESSIVE = "AGGRESSIVE" # Opportunity mode - 75% max
+
+    DEFENSIVE = "DEFENSIVE"  # Crash protection - 25% max
+    NEUTRAL = "NEUTRAL"  # Normal operation - 50% max
+    AGGRESSIVE = "AGGRESSIVE"  # Opportunity mode - 75% max
 
 
 @dataclass
 class RegimeConfig:
     """Position limits by regime."""
-    defensive_max: float = 0.0    # 0% - FULL EXIT in DEFENSIVE
-    neutral_max: float = 0.65     # 65% max position in NEUTRAL (was 50%)
+
+    defensive_max: float = 0.0  # 0% - FULL EXIT in DEFENSIVE
+    neutral_max: float = 0.65  # 65% max position in NEUTRAL (was 50%)
     aggressive_max: float = 0.90  # 90% max position in AGGRESSIVE (was 85%)
 
     # DEFENSIVE signal thresholds - AJ config (Acceleration + Jerk only)
     # Velocity removed after testing: acc+jerk outperformed vel+acc+jerk
-    exit_vel_threshold: float = 1.0       # DEPRECATED - not used in v3 DEFENSIVE
-    exit_acc_threshold: float = -1.5      # Was -2.0 - looser for better signal quality
-    exit_adx_jerk_threshold: float = -0.5 # Unchanged - requires negative jerk
+    exit_vel_threshold: float = 1.0  # DEPRECATED - not used in v3 DEFENSIVE
+    exit_acc_threshold: float = -1.5  # Was -2.0 - looser for better signal quality
+    exit_adx_jerk_threshold: float = -0.5  # Unchanged - requires negative jerk
 
     # AGGRESSIVE signal thresholds - made EASIER to trigger
-    entry_vel_threshold: float = -0.5     # Was -1.5 - easier to recognize recovery
-    entry_acc_threshold: float = 1.5      # Was 3.0 - lower bar for acceleration
+    entry_vel_threshold: float = -0.5  # Was -1.5 - easier to recognize recovery
+    entry_acc_threshold: float = 1.5  # Was 3.0 - lower bar for acceleration
 
     # Multi-timeframe confirmation: require N timeframes to agree
     defensive_tf_confirm: int = 2  # Need 2+ timeframes showing danger (was 1)
-    aggressive_tf_confirm: int = 1 # Only 1 timeframe needed for opportunity
+    aggressive_tf_confirm: int = 1  # Only 1 timeframe needed for opportunity
 
 
 @dataclass
 class MarketState:
     """Current market state from derivatives."""
+
     time: datetime
     symbol: str
 
@@ -83,6 +86,7 @@ class MarketState:
 @dataclass
 class RegimeState:
     """Current regime and limits."""
+
     regime: Regime
     max_position: float
     triggered_by: str  # Which timeframe/signal triggered
@@ -130,19 +134,13 @@ class BearProtectionService:
         # Only require acc and adx_jerk (velocity ignored in v3)
         if acc is None or adx_jerk is None:
             return False
-        return (
-            acc < self.config.exit_acc_threshold
-            and adx_jerk < self.config.exit_adx_jerk_threshold
-        )
+        return acc < self.config.exit_acc_threshold and adx_jerk < self.config.exit_adx_jerk_threshold
 
     def _check_entry_signal(self, vel: float, acc: float) -> bool:
         """Check if entry (opportunity) signal fires for one timeframe."""
         if vel is None or acc is None:
             return False
-        return (
-            vel < self.config.entry_vel_threshold
-            and acc > self.config.entry_acc_threshold
-        )
+        return vel < self.config.entry_vel_threshold and acc > self.config.entry_acc_threshold
 
     def evaluate(self, state: MarketState) -> RegimeState:
         """

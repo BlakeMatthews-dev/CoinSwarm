@@ -27,7 +27,6 @@ from Fast_Swarm.local_agents.backtest.pattern_matcher import INDICATOR_ALIASES
 from Fast_Swarm.utilities.llm_client import call_llm
 from Fast_Swarm.utilities.scrapers.base import ScrapedArticle
 
-
 # All canonical indicator names the engine knows how to evaluate.
 VALID_INDICATORS: frozenset[str] = frozenset(INDICATOR_ALIASES.values())
 
@@ -39,11 +38,19 @@ DEFAULT_MAX_HOLD = 48
 # Don't even try articles shorter than this — likely a stub or nav page.
 MIN_PROSE_CHARS = 500
 
-VALID_OPERATORS: frozenset[str] = frozenset({
-    ">", "<", ">=", "<=", "==",
-    "crosses_above", "crosses_below",
-    "between", "not_between",
-})
+VALID_OPERATORS: frozenset[str] = frozenset(
+    {
+        ">",
+        "<",
+        ">=",
+        "<=",
+        "==",
+        "crosses_above",
+        "crosses_below",
+        "between",
+        "not_between",
+    }
+)
 
 # Operators whose `value` field MUST be a 2-element list/tuple [low, high].
 RANGE_OPERATORS: frozenset[str] = frozenset({"between", "not_between"})
@@ -157,7 +164,7 @@ def _extract_json_object(s: str) -> dict[str, Any] | None:
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    blob = s[start:i + 1]
+                    blob = s[start : i + 1]
                     try:
                         return json.loads(blob)
                     except Exception:
@@ -203,10 +210,13 @@ def _validate_and_normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
                 return None
             if lo == hi:
                 return None
-            normalized_entry.append({
-                "indicator": ind, "operator": op,
-                "value": [min(lo, hi), max(lo, hi)],
-            })
+            normalized_entry.append(
+                {
+                    "indicator": ind,
+                    "operator": op,
+                    "value": [min(lo, hi), max(lo, hi)],
+                }
+            )
         else:
             # numeric or indicator-reference value
             if isinstance(val, str):
@@ -271,11 +281,13 @@ def _regex_extract(article: ScrapedArticle) -> dict[str, Any] | None:
         canonical = INDICATOR_ALIASES.get(ind_alias)
         if not canonical or canonical not in VALID_INDICATORS:
             continue
-        conds.append({
-            "indicator": canonical,
-            "operator": "crosses_above",
-            "value": float(m.group(2)),
-        })
+        conds.append(
+            {
+                "indicator": canonical,
+                "operator": "crosses_above",
+                "value": float(m.group(2)),
+            }
+        )
         if len(conds) >= 4:
             break
 
@@ -285,11 +297,13 @@ def _regex_extract(article: ScrapedArticle) -> dict[str, Any] | None:
             canonical = INDICATOR_ALIASES.get(ind_alias)
             if not canonical or canonical not in VALID_INDICATORS:
                 continue
-            conds.append({
-                "indicator": canonical,
-                "operator": "crosses_below",
-                "value": float(m.group(2)),
-            })
+            conds.append(
+                {
+                    "indicator": canonical,
+                    "operator": "crosses_below",
+                    "value": float(m.group(2)),
+                }
+            )
             if len(conds) >= 4:
                 break
 
@@ -316,10 +330,17 @@ def _regex_extract(article: ScrapedArticle) -> dict[str, Any] | None:
 # Operators we know how to sweep — purely numeric, single-value comparisons.
 # crosses_above/crosses_below are included because for variation purposes
 # they're identical to >=/<= — the threshold sweep is the interesting axis.
-_SWEEPABLE_OPS: frozenset[str] = frozenset({
-    "<", "<=", ">", ">=", "==",
-    "crosses_above", "crosses_below",
-})
+_SWEEPABLE_OPS: frozenset[str] = frozenset(
+    {
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "==",
+        "crosses_above",
+        "crosses_below",
+    }
+)
 
 
 def _expand_one_condition(
@@ -343,11 +364,7 @@ def _expand_one_condition(
     val = base_cond.get("value")
     indicator = base_cond.get("indicator")
 
-    if (
-        op not in _SWEEPABLE_OPS
-        or not isinstance(val, (int, float))
-        or indicator not in VALID_INDICATORS
-    ):
+    if op not in _SWEEPABLE_OPS or not isinstance(val, (int, float)) or indicator not in VALID_INDICATORS:
         return [base_cond]
 
     base_val = float(val)
@@ -373,14 +390,20 @@ def _expand_one_condition(
     else:
         lo_out = round(lo, 2)
         hi_out = round(hi, 2)
-    out.append({
-        "indicator": indicator, "operator": "between",
-        "value": [lo_out, hi_out],
-    })
-    out.append({
-        "indicator": indicator, "operator": "not_between",
-        "value": [lo_out, hi_out],
-    })
+    out.append(
+        {
+            "indicator": indicator,
+            "operator": "between",
+            "value": [lo_out, hi_out],
+        }
+    )
+    out.append(
+        {
+            "indicator": indicator,
+            "operator": "not_between",
+            "value": [lo_out, hi_out],
+        }
+    )
     return out
 
 

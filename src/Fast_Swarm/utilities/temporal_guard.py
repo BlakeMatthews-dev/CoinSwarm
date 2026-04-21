@@ -235,7 +235,7 @@ class BacktestTemporalContext:
         self.candle_time = candle_time
         self.previous_time: datetime | None = None
 
-    def __enter__(self) -> "BacktestTemporalContext":
+    def __enter__(self) -> BacktestTemporalContext:
         self.previous_time = self.guard.current_time
         self.guard.set_current_time(self.candle_time)
         return self

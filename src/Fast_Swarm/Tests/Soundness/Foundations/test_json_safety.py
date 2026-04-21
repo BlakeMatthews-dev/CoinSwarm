@@ -46,7 +46,7 @@ class TestMalformedJSONHandling:
         truncated_jsons = [
             '{"key": "val',
             '{"traits": {"risk_tolerance": 0.5',
-            '[1, 2, 3',
+            "[1, 2, 3",
             '{"nested": {"deep": ',
         ]
         for truncated in truncated_jsons:
@@ -89,7 +89,7 @@ class TestJSONRecursionDepth:
         """CONTRACT: Max depth is reasonable (e.g., 100)."""
         # Very deep nesting (near Python's recursion limit) should fail gracefully
         depth = 990  # Near Python's 1000 default recursion limit
-        deeply_nested = '{"a":' * depth + '1' + '}' * depth
+        deeply_nested = '{"a":' * depth + "1" + "}" * depth
         try:
             json.loads(deeply_nested)
             # If it parses, that's fine
@@ -145,6 +145,7 @@ class TestJSONTypeValidation:
         """CONTRACT: String expected, number rejected."""
         # When traits dict expects floats, a string should fail validation
         from Fast_Swarm.Agents.Services.trait_service import validate_trait_value
+
         is_valid, _error = validate_trait_value("not_a_number")
         assert not is_valid, "String should not validate as trait value"
 
@@ -325,6 +326,4 @@ class TestTraitsJSON:
         agent = AgentFactory.create()
         traits = agent["traits"]
         for name, value in traits.items():
-            assert isinstance(value, (int, float)), (
-                f"Trait {name} value must be numeric, got {type(value).__name__}"
-            )
+            assert isinstance(value, (int, float)), f"Trait {name} value must be numeric, got {type(value).__name__}"

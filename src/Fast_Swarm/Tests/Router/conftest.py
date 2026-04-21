@@ -16,6 +16,7 @@ from httpx import ASGITransport, AsyncClient
 # Lightweight FastAPI app containing only the routers under test
 # ---------------------------------------------------------------------------
 
+
 def _build_test_app() -> FastAPI:
     """Build a minimal FastAPI app with all routers, no lifespan side-effects."""
     app = FastAPI(title="CoinSwarm Test", redirect_slashes=False)
@@ -40,6 +41,7 @@ def _build_test_app() -> FastAPI:
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest_asyncio.fixture
 async def async_client():

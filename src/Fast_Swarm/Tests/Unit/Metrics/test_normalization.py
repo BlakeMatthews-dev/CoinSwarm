@@ -8,8 +8,6 @@ Three normalization curves:
 3. Diminishing returns: rewards improvement less at high end (Sortino)
 """
 
-
-
 from Fast_Swarm.Metrics.normalization import (
     diminishing_returns,
     logarithmic_penalty,

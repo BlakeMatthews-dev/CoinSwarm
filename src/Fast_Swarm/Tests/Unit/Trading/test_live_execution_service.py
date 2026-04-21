@@ -33,22 +33,28 @@ def service():
 def mock_client():
     """Create a mocked CryptoComRESTClient."""
     client = AsyncMock()
-    client.place_limit_order = AsyncMock(return_value={
-        "order_id": "ord-limit-1",
-        "status": "submitted",
-        "price": 50050.0,
-    })
-    client.place_market_order = AsyncMock(return_value={
-        "order_id": "ord-mkt-1",
-        "status": "filled",
-        "price": 49950.0,
-    })
-    client.get_order_status = AsyncMock(return_value={
-        "order_id": "ord-limit-1",
-        "status": "filled",
-        "filled_size": 0.01,
-        "avg_price": 50045.0,
-    })
+    client.place_limit_order = AsyncMock(
+        return_value={
+            "order_id": "ord-limit-1",
+            "status": "submitted",
+            "price": 50050.0,
+        }
+    )
+    client.place_market_order = AsyncMock(
+        return_value={
+            "order_id": "ord-mkt-1",
+            "status": "filled",
+            "price": 49950.0,
+        }
+    )
+    client.get_order_status = AsyncMock(
+        return_value={
+            "order_id": "ord-limit-1",
+            "status": "filled",
+            "filled_size": 0.01,
+            "avg_price": 50045.0,
+        }
+    )
     client.cancel_order = AsyncMock(return_value=True)
     client.close = AsyncMock()
     return client
@@ -91,9 +97,7 @@ class TestInit:
     async def test_init_with_creds_creates_client(self):
         """Valid credentials create client successfully."""
         svc = LiveExecutionService(api_key="k", api_secret="s", use_sandbox=True)
-        with patch(
-            "Fast_Swarm.Trading.Services.live_execution_service.create_cryptocom_client"
-        ) as mock_create:
+        with patch("Fast_Swarm.Trading.Services.live_execution_service.create_cryptocom_client") as mock_create:
             mock_create.return_value = AsyncMock()
             result = await svc.initialize()
             assert result is True
@@ -113,9 +117,7 @@ class TestInit:
         # fixture alongside `ready_service` returns the SAME instance because
         # ready_service(service) mutates that shared object, so the assertion
         # `service.is_ready() is False` would otherwise see the mutation.
-        fresh = LiveExecutionService(
-            api_key="test-key", api_secret="test-secret", use_sandbox=True
-        )
+        fresh = LiveExecutionService(api_key="test-key", api_secret="test-secret", use_sandbox=True)
         assert fresh.is_ready() is False
         assert ready_service.is_ready() is True
 

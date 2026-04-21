@@ -45,18 +45,20 @@ def _make_patterns(count=5):
     """Create a list of test pattern dicts."""
     patterns = []
     for i in range(count):
-        patterns.append({
-            "pattern_id": f"test-pat-{i}",
-            "name": f"Pattern {i}",
-            "type": "momentum" if i % 2 == 0 else "reversion",
-            "volatility": "high" if i % 3 == 0 else "low",
-            "win_rate_pct": 45 + i * 5,
-            "fitness_score": 50 + i * 10,
-            "entry_conditions": [
-                {"indicator": "rsi", "operator": "<", "value": 30},
-            ],
-            "exit_conditions": {},
-        })
+        patterns.append(
+            {
+                "pattern_id": f"test-pat-{i}",
+                "name": f"Pattern {i}",
+                "type": "momentum" if i % 2 == 0 else "reversion",
+                "volatility": "high" if i % 3 == 0 else "low",
+                "win_rate_pct": 45 + i * 5,
+                "fitness_score": 50 + i * 10,
+                "entry_conditions": [
+                    {"indicator": "rsi", "operator": "<", "value": 30},
+                ],
+                "exit_conditions": {},
+            }
+        )
     return patterns
 
 
@@ -103,8 +105,12 @@ class TestAgentCreation:
         spawn_agent(seed=42, available_patterns=patterns, use_llm=False, db=db1)
         spawn_agent(seed=99, available_patterns=patterns, use_llm=False, db=db2)
         # Both should have been called with different agent names
-        db1.create_agent.call_args[1].get("agent_name", db1.create_agent.call_args[0][0] if db1.create_agent.call_args[0] else "")
-        db2.create_agent.call_args[1].get("agent_name", db2.create_agent.call_args[0][0] if db2.create_agent.call_args[0] else "")
+        db1.create_agent.call_args[1].get(
+            "agent_name", db1.create_agent.call_args[0][0] if db1.create_agent.call_args[0] else ""
+        )
+        db2.create_agent.call_args[1].get(
+            "agent_name", db2.create_agent.call_args[0][0] if db2.create_agent.call_args[0] else ""
+        )
         # Different seeds should produce different names
         assert db1.create_agent.called
         assert db2.create_agent.called
@@ -139,15 +145,17 @@ class TestAgentCreation:
     def test_spawn_agent_generates_exit_conditions_when_missing(self):
         """Patterns without exit conditions get them generated at spawn."""
         db = _mock_db()
-        patterns = [{
-            "pattern_id": "no-exit",
-            "name": "NoExit",
-            "type": "momentum",
-            "win_rate_pct": 60,
-            "fitness_score": 70,
-            "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
-            "exit_conditions": {},
-        }]
+        patterns = [
+            {
+                "pattern_id": "no-exit",
+                "name": "NoExit",
+                "type": "momentum",
+                "win_rate_pct": 60,
+                "fitness_score": 70,
+                "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
+                "exit_conditions": {},
+            }
+        ]
         spawn_agent(seed=42, available_patterns=patterns, use_llm=False, db=db)
         _, kwargs = db.create_agent.call_args
         copies = kwargs.get("pattern_copies", [])

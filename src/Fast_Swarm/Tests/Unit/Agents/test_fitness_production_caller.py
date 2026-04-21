@@ -45,9 +45,7 @@ class TestCalculateFitness:
         )
 
         assert isinstance(result, FitnessResult)
-        assert result.fitness_score > 50, (
-            f"Expected fitness > 50 for a winning agent, got {result.fitness_score}"
-        )
+        assert result.fitness_score > 50, f"Expected fitness > 50 for a winning agent, got {result.fitness_score}"
 
     def test_losing_below_50(self):
         """Agent with <50% win rate and negative EV gets fitness < 50 (or 0 via EV gate)."""
@@ -56,9 +54,7 @@ class TestCalculateFitness:
 
         result = calculate_fitness(trades)
 
-        assert result.fitness_score < 50, (
-            f"Expected fitness < 50 for a losing agent, got {result.fitness_score}"
-        )
+        assert result.fitness_score < 50, f"Expected fitness < 50 for a losing agent, got {result.fitness_score}"
         # Negative EV should trigger EV gate, producing exactly 0
         assert result.fitness_score == 0.0
 
@@ -102,16 +98,14 @@ class TestCalculateFitness:
 
         result = calculate_fitness(
             trades,
-            benchmark_pct=100.0,       # max alpha
-            calibration_score=1.0,     # max calibration
-            exit_efficiency=1.0,       # max exit efficiency
-            loss_sizing=5.0,           # well above cap
-            ai_accuracy=1.0,           # max AI accuracy
+            benchmark_pct=100.0,  # max alpha
+            calibration_score=1.0,  # max calibration
+            exit_efficiency=1.0,  # max exit efficiency
+            loss_sizing=5.0,  # well above cap
+            ai_accuracy=1.0,  # max AI accuracy
         )
 
-        assert 0.0 <= result.fitness_score <= 100.0, (
-            f"Fitness must be in [0, 100], got {result.fitness_score}"
-        )
+        assert 0.0 <= result.fitness_score <= 100.0, f"Fitness must be in [0, 100], got {result.fitness_score}"
 
         # Also test with extreme negative params (should still be >= 0)
         trades_bad = TradeFactory.create_batch(20, avg_pnl=0.5, win_rate=0.55, seed=7)

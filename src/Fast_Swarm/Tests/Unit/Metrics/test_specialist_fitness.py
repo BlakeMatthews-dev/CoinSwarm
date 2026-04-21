@@ -29,6 +29,7 @@ from Fast_Swarm.Metrics.signal_quality import calculate_signal_quality
 @dataclass
 class MockRegimeMetrics:
     """Metrics for trades in a single regime."""
+
     sortino: float = 2.0
     alpha_pct: float = 10.0
     expectancy_pct: float = 2.0
@@ -49,6 +50,7 @@ class MockRegimeMetrics:
 @dataclass
 class MockPopulationReturns:
     """Average returns of the population for uniqueness calc."""
+
     returns: list = None
 
     def __post_init__(self):
@@ -358,11 +360,16 @@ class TestSpecialistFitnessFull:
         """Strong specialist in bull regime."""
         result = calculate_specialist_fitness(
             specialist_metrics=MockRegimeMetrics(
-                sortino=3.0, alpha_pct=40.0, expectancy_pct=4.0,
-                exit_efficiency=0.7, payoff_ratio=2.0,
+                sortino=3.0,
+                alpha_pct=40.0,
+                expectancy_pct=4.0,
+                exit_efficiency=0.7,
+                payoff_ratio=2.0,
             ),
             out_of_regime_metrics=MockRegimeMetrics(
-                exposure=0.05, max_drawdown_pct=3.0, risk_of_ruin=0.01,
+                exposure=0.05,
+                max_drawdown_pct=3.0,
+                risk_of_ruin=0.01,
             ),
             trades=[{"entry_confidence": 0.8, "outcome": 0.03}] * 80,
             agent_returns=[0.02, -0.005] * 40,

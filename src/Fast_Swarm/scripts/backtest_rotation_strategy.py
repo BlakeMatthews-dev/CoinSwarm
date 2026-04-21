@@ -45,6 +45,7 @@ MOMENTUM_LOOKBACK = 20  # 20 hourly candles for momentum calc
 # DATA LOADING
 # =============================================================================
 
+
 def load_all_symbols() -> dict:
     """Load all symbol data aligned by timestamp."""
     data = {}
@@ -61,17 +62,20 @@ def load_all_symbols() -> dict:
         df2 = pl.read_parquet(path_tf2).sort("timestamp") if path_tf2.exists() else None
 
         # Get derivative columns
-        deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                      "close_jerk_zscore", "ADX_14_jerk_zscore"]
+        deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore", "close_jerk_zscore", "ADX_14_jerk_zscore"]
 
         tf1_cols = [c for c in deriv_cols if c in df1.columns or c.lower() in df1.columns]
-        tf1_actual = [c if c in df1.columns else c.lower() for c in tf1_cols if c in df1.columns or c.lower() in df1.columns]
+        tf1_actual = [
+            c if c in df1.columns else c.lower() for c in tf1_cols if c in df1.columns or c.lower() in df1.columns
+        ]
 
         tf2_cols = []
         tf2_actual = []
         if df2 is not None:
             tf2_cols = [c for c in deriv_cols if c in df2.columns or c.lower() in df2.columns]
-            tf2_actual = [c if c in df2.columns else c.lower() for c in tf2_cols if c in df2.columns or c.lower() in df2.columns]
+            tf2_actual = [
+                c if c in df2.columns else c.lower() for c in tf2_cols if c in df2.columns or c.lower() in df2.columns
+            ]
 
             # Join TF2
             tf2_select = [pl.col("timestamp").alias("tf2_time")]
@@ -119,20 +123,24 @@ def row_to_market_state(row: dict, symbol: str, tf1_cols: list, tf2_cols: list) 
         return None
 
     return MarketState(
-        time=ts, symbol=symbol,
+        time=ts,
+        symbol=symbol,
         tf_1h_vel=get_val("tf1", tf1_cols, "velocity"),
         tf_1h_acc=get_val("tf1", tf1_cols, "acceleration"),
         tf_1h_adx_jerk=get_val("tf1", tf1_cols, "adx"),
         tf_4h_vel=get_val("tf2", tf2_cols, "velocity"),
         tf_4h_acc=get_val("tf2", tf2_cols, "acceleration"),
         tf_4h_adx_jerk=get_val("tf2", tf2_cols, "adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
 # =============================================================================
 # METRICS
 # =============================================================================
+
 
 def compute_sortino(returns: list) -> float:
     if len(returns) < 10:
@@ -161,6 +169,7 @@ def compute_max_drawdown(equity_curve: list) -> float:
 # =============================================================================
 # BACKTEST
 # =============================================================================
+
 
 def run_backtest():
     """Run the full comparison backtest."""
@@ -239,7 +248,7 @@ def run_backtest():
         # 1. Compute momentum for each symbol
         momentum = {}
         for sym in data:
-            mom = compute_momentum(prices[sym][:i+1], MOMENTUM_LOOKBACK)
+            mom = compute_momentum(prices[sym][: i + 1], MOMENTUM_LOOKBACK)
             momentum[sym] = mom
 
         # 2. Get bear protection regime for each symbol
@@ -253,7 +262,7 @@ def run_backtest():
         # 3. Rank by momentum (excluding DEFENSIVE assets)
         ranked = sorted(
             [(sym, mom) for sym, mom in momentum.items() if regimes[sym] != Regime.DEFENSIVE],
-            key=lambda x: -x[1]  # Descending by momentum
+            key=lambda x: -x[1],  # Descending by momentum
         )
 
         # If not enough non-defensive assets, include neutrals
@@ -282,7 +291,11 @@ def run_backtest():
         # 6. Execute rotation if needed
         if not rotation_holdings or need_rotation:
             # Liquidate current holdings
-            current_value = sum(shares * prices[sym][i] for sym, shares in rotation_holdings) if rotation_holdings else ROTATION_CAPITAL
+            current_value = (
+                sum(shares * prices[sym][i] for sym, shares in rotation_holdings)
+                if rotation_holdings
+                else ROTATION_CAPITAL
+            )
 
             # Buy new holdings
             new_holdings = []
@@ -306,11 +319,11 @@ def run_backtest():
     # =========================================================================
     # RESULTS
     # =========================================================================
-    print("="*80)
+    print("=" * 80)
     print("BACKTEST RESULTS")
-    print("="*80)
+    print("=" * 80)
     print()
-    print(f"Period: {len(common_ts):,} hourly candles (~{len(common_ts)/24/30:.1f} months)")
+    print(f"Period: {len(common_ts):,} hourly candles (~{len(common_ts) / 24 / 30:.1f} months)")
     print(f"Rotation trades: {rotation_trades}")
     print()
 
@@ -325,24 +338,28 @@ def run_backtest():
     rot_maxdd = compute_max_drawdown(rotation_equity)
 
     print(f"{'STRATEGY':<25} {'Capital':>12} {'Final':>12} {'ROI':>10} {'Sortino':>10} {'MaxDD':>10}")
-    print("-"*80)
-    print(f"{'Buy & Hold (7 assets)':<25} ${TOTAL_CAPITAL:>10,.0f} ${bh_equity[-1]:>10,.0f} {bh_roi:>+9.1f}% {bh_sortino:>9.2f} {bh_maxdd:>9.1f}%")
-    print(f"{'Rotation (top 2 + BP)':<25} ${ROTATION_CAPITAL:>10,.0f} ${rotation_equity[-1]:>10,.0f} {rot_roi:>+9.1f}% {rot_sortino:>9.2f} {rot_maxdd:>9.1f}%")
+    print("-" * 80)
+    print(
+        f"{'Buy & Hold (7 assets)':<25} ${TOTAL_CAPITAL:>10,.0f} ${bh_equity[-1]:>10,.0f} {bh_roi:>+9.1f}% {bh_sortino:>9.2f} {bh_maxdd:>9.1f}%"
+    )
+    print(
+        f"{'Rotation (top 2 + BP)':<25} ${ROTATION_CAPITAL:>10,.0f} ${rotation_equity[-1]:>10,.0f} {rot_roi:>+9.1f}% {rot_sortino:>9.2f} {rot_maxdd:>9.1f}%"
+    )
 
     # Normalize to same capital for fair comparison
     print()
     print("NORMALIZED COMPARISON (same starting capital):")
-    print("-"*80)
-    bh_norm_final = TOTAL_CAPITAL * (1 + bh_roi/100)
-    rot_norm_final = TOTAL_CAPITAL * (1 + rot_roi/100)  # Scale up rotation
+    print("-" * 80)
+    bh_norm_final = TOTAL_CAPITAL * (1 + bh_roi / 100)
+    rot_norm_final = TOTAL_CAPITAL * (1 + rot_roi / 100)  # Scale up rotation
 
     print(f"{'Buy & Hold (7 assets)':<25} ${TOTAL_CAPITAL:>10,.0f} ${bh_norm_final:>10,.0f} {bh_roi:>+9.1f}%")
     print(f"{'Rotation (scaled to 70k)':<25} ${TOTAL_CAPITAL:>10,.0f} ${rot_norm_final:>10,.0f} {rot_roi:>+9.1f}%")
 
     print()
-    print("="*80)
+    print("=" * 80)
     print("VERDICT")
-    print("="*80)
+    print("=" * 80)
     print()
 
     if rot_roi > bh_roi:

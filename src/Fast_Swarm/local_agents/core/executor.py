@@ -52,6 +52,7 @@ try:
         Regime,
         get_bear_protection,
     )
+
     BEAR_PROTECTION_AVAILABLE = True
 except ImportError:
     BEAR_PROTECTION_AVAILABLE = False
@@ -327,7 +328,9 @@ class AgentExecutor:
         self._current_indicators: dict[str, float] | None = None
 
         bp_status = "enabled" if self.use_bear_protection else "disabled"
-        logger.info(f"[AgentExecutor] Initialized {agent_record.agent_name} with {len(patterns)} patterns (bear_protection={bp_status})")
+        logger.info(
+            f"[AgentExecutor] Initialized {agent_record.agent_name} with {len(patterns)} patterns (bear_protection={bp_status})"
+        )
 
     # =========================================================================
     # Bear Protection
@@ -632,7 +635,7 @@ class AgentExecutor:
             # Cap position size at regime limit
             adjusted_position_size = min(base_position_size, max_position)
             if regime:
-                regime_info = f" [regime={regime.value}, max={max_position*100:.0f}%]"
+                regime_info = f" [regime={regime.value}, max={max_position * 100:.0f}%]"
                 self._last_regime = regime
         else:
             adjusted_position_size = base_position_size
@@ -655,7 +658,9 @@ class AgentExecutor:
         self.current_position = position
         self.state = AgentState.IN_POSITION
 
-        logger.debug(f"[AgentExecutor] {self.agent.agent_name} opened {direction} @ {current_price} size={adjusted_position_size*100:.0f}%{regime_info}")
+        logger.debug(
+            f"[AgentExecutor] {self.agent.agent_name} opened {direction} @ {current_price} size={adjusted_position_size * 100:.0f}%{regime_info}"
+        )
         return position
 
     def _close_position(

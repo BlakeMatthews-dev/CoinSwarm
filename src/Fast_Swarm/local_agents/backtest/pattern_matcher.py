@@ -1365,10 +1365,7 @@ def evaluate_conditions(
         )
 
     # Count evaluable conditions (exclude missing/nan indicators)
-    evaluable = sum(
-        1 for d in details
-        if d.get("status") not in ("missing", "nan", "type_mismatch")
-    )
+    evaluable = sum(1 for d in details if d.get("status") not in ("missing", "nan", "type_mismatch"))
 
     # Weighted confidence sum: each condition contributes 1/N of total score,
     # scaled by its logarithmic depth into the threshold.

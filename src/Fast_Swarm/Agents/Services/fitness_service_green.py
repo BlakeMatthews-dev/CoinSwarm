@@ -64,11 +64,7 @@ class _SpecialistMetrics:
 
 def _trades_to_returns(trades: list[TradeData]) -> list[float]:
     """Convert TradeData list to decimal returns."""
-    return [
-        t.pnl_pct / 100.0
-        for t in trades
-        if t.pnl_pct is not None and math.isfinite(t.pnl_pct)
-    ]
+    return [t.pnl_pct / 100.0 for t in trades if t.pnl_pct is not None and math.isfinite(t.pnl_pct)]
 
 
 def _compute_payoff_ratio(trades: list[TradeData]) -> float:
@@ -173,9 +169,9 @@ def calculate_fitness(
     """
     # Filter invalid trades
     valid_trades = [
-        t for t in trades
-        if t.pnl_pct is not None and math.isfinite(t.pnl_pct)
-        and t.pnl is not None and math.isfinite(t.pnl)
+        t
+        for t in trades
+        if t.pnl_pct is not None and math.isfinite(t.pnl_pct) and t.pnl is not None and math.isfinite(t.pnl)
     ]
 
     if not valid_trades:

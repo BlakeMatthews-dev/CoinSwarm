@@ -189,9 +189,7 @@ class TestLimitOrders:
         """CONTRACT: Custom expiry can be specified."""
         paper_client._prices["BTC"] = 50000.0
 
-        result = await paper_client.place_limit_order(
-            "BTC", "buy", 0.1, 48000.0, expiry_hours=1
-        )
+        result = await paper_client.place_limit_order("BTC", "buy", 0.1, 48000.0, expiry_hours=1)
 
         order = paper_client.pending_orders[result["order_id"]]
         created = datetime.fromisoformat(order["created_at"])
@@ -219,6 +217,7 @@ class TestLimitOrders:
 
         # Give async task time to complete
         import asyncio
+
         await asyncio.sleep(0.1)
 
         # Order should be filled or filling

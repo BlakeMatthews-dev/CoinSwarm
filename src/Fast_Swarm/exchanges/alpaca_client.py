@@ -36,9 +36,8 @@ class AlpacaExchangeClient(ExchangeClient):
         """Lazy-initialize the trading client."""
         if self._trading_client is None:
             from alpaca.trading.client import TradingClient
-            self._trading_client = TradingClient(
-                self.api_key, self.secret_key, paper=self.paper
-            )
+
+            self._trading_client = TradingClient(self.api_key, self.secret_key, paper=self.paper)
         return self._trading_client
 
     async def get_account_balance(self) -> dict[str, float]:
@@ -143,8 +142,12 @@ class AlpacaExchangeClient(ExchangeClient):
                 quotes = data_client.get_crypto_latest_quote(req)
                 quote = quotes.get(normalized)
                 if quote:
-                    return {"symbol": symbol, "price": float(quote.ask_price),
-                            "bid": float(quote.bid_price), "ask": float(quote.ask_price)}
+                    return {
+                        "symbol": symbol,
+                        "price": float(quote.ask_price),
+                        "bid": float(quote.bid_price),
+                        "ask": float(quote.ask_price),
+                    }
         except Exception as e:
             print(f"[Alpaca] Ticker error for {symbol}: {e}")
         return {"symbol": symbol, "price": 0, "bid": 0, "ask": 0}
@@ -161,6 +164,7 @@ class AlpacaExchangeClient(ExchangeClient):
 
     def classify_asset(self, symbol: str) -> AssetClass:
         from Fast_Swarm.exchanges.assets import BITCOIN_ECOSYSTEM
+
         if symbol in BITCOIN_ECOSYSTEM.get("crypto", []):
             return AssetClass.CRYPTO
         if symbol in BITCOIN_ECOSYSTEM.get("btc_etf", []) + BITCOIN_ECOSYSTEM.get("crypto_etf", []):
@@ -172,6 +176,7 @@ class AlpacaExchangeClient(ExchangeClient):
     def _normalize_symbol(self, symbol: str) -> str:
         """Normalize symbol for Alpaca. BTC -> BTC/USD for crypto."""
         from Fast_Swarm.exchanges.assets import BITCOIN_ECOSYSTEM
+
         if "/" in symbol or "-" in symbol:
             base = symbol.replace("-", "/").split("/")[0]
             return f"{base}/USD"

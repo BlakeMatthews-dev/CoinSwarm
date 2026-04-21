@@ -153,9 +153,9 @@ def backtest_crypto(symbol: str, rows: list, config: dict) -> dict:
 
 
 def run_comparison():
-    print("="*100)
+    print("=" * 100)
     print("JERK SIGNAL COMPARISON ON CRYPTO: Price Jerk vs ADX Jerk")
-    print("="*100)
+    print("=" * 100)
     print()
 
     symbols = ["BTC", "ETH", "SOL"]
@@ -187,14 +187,16 @@ def run_comparison():
                 r["symbol"] = sym
                 r["config"] = config_name
                 results.append(r)
-                print(f"  {config_name:<25}: ROI diff {r['roi_diff']:>+8.1f}%, Def signals: {r['def_count']:>4} ({r['def_pct']:.1f}%)")
+                print(
+                    f"  {config_name:<25}: ROI diff {r['roi_diff']:>+8.1f}%, Def signals: {r['def_count']:>4} ({r['def_pct']:.1f}%)"
+                )
 
         print()
 
     # Summary
-    print("="*100)
+    print("=" * 100)
     print("SUMMARY BY CONFIG")
-    print("="*100)
+    print("=" * 100)
     print()
 
     configs_summary = {}
@@ -205,31 +207,33 @@ def run_comparison():
         configs_summary[cfg].append(r["roi_diff"])
 
     print(f"{'Config':<25} {'Avg ROI Diff':>14} {'BTC':>10} {'ETH':>10} {'SOL':>10}")
-    print("-"*75)
+    print("-" * 75)
 
     for cfg in CONFIGS:
         if cfg in configs_summary:
             avg = statistics.mean(configs_summary[cfg])
-            btc = next((r["roi_diff"] for r in results if r["symbol"]=="BTC" and r["config"]==cfg), 0)
-            eth = next((r["roi_diff"] for r in results if r["symbol"]=="ETH" and r["config"]==cfg), 0)
-            sol = next((r["roi_diff"] for r in results if r["symbol"]=="SOL" and r["config"]==cfg), 0)
+            btc = next((r["roi_diff"] for r in results if r["symbol"] == "BTC" and r["config"] == cfg), 0)
+            eth = next((r["roi_diff"] for r in results if r["symbol"] == "ETH" and r["config"] == cfg), 0)
+            sol = next((r["roi_diff"] for r in results if r["symbol"] == "SOL" and r["config"] == cfg), 0)
             print(f"{cfg:<25} {avg:>+13.1f}% {btc:>+9.1f}% {eth:>+9.1f}% {sol:>+9.1f}%")
 
     # Head to head
     print()
-    print("="*100)
+    print("=" * 100)
     print("HEAD TO HEAD: Price Jerk vs ADX Jerk")
-    print("="*100)
+    print("=" * 100)
     print()
 
     for sym in symbols:
-        adx = next((r for r in results if r["symbol"]==sym and r["config"]=="vel+acc+ADX_jerk"), None)
-        price = next((r for r in results if r["symbol"]==sym and r["config"]=="vel+acc+price_jerk"), None)
+        adx = next((r for r in results if r["symbol"] == sym and r["config"] == "vel+acc+ADX_jerk"), None)
+        price = next((r for r in results if r["symbol"] == sym and r["config"] == "vel+acc+price_jerk"), None)
 
         if adx and price:
             winner = "PRICE" if price["roi_diff"] > adx["roi_diff"] else "ADX"
             diff = abs(price["roi_diff"] - adx["roi_diff"])
-            print(f"  {sym}: ADX {adx['roi_diff']:>+6.1f}% vs Price {price['roi_diff']:>+6.1f}%  ->  {winner} wins by {diff:.1f}%")
+            print(
+                f"  {sym}: ADX {adx['roi_diff']:>+6.1f}% vs Price {price['roi_diff']:>+6.1f}%  ->  {winner} wins by {diff:.1f}%"
+            )
 
 
 if __name__ == "__main__":

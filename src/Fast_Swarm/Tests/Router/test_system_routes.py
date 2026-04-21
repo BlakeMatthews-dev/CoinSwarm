@@ -20,11 +20,10 @@ class TestGetHealth:
 
     async def test_health_200(self, async_client):
         """CONTRACT: Health check returns 200 OK."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager"
-        ) as mock_sm, patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
+            patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs,
+        ):
             mock_sm.clients = {}
             mock_rs._running = False
             mock_rs._nightly_hours = range(0, 0)
@@ -34,11 +33,10 @@ class TestGetHealth:
 
     async def test_health_status_healthy(self, async_client):
         """CONTRACT: Response includes streams and robustness keys."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager"
-        ) as mock_sm, patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
+            patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs,
+        ):
             mock_sm.clients = {}
             mock_rs._running = True
             mock_rs._nightly_hours = range(2, 5)
@@ -50,11 +48,10 @@ class TestGetHealth:
 
     async def test_health_database_connected(self, async_client):
         """CONTRACT: Robustness section includes is_running."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager"
-        ) as mock_sm, patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
+            patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs,
+        ):
             mock_sm.clients = {}
             mock_rs._running = True
             mock_rs._nightly_hours = range(2, 5)
@@ -65,11 +62,10 @@ class TestGetHealth:
 
     async def test_health_uptime(self, async_client):
         """CONTRACT: Robustness section includes nightly_hours list."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager"
-        ) as mock_sm, patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
+            patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs,
+        ):
             mock_sm.clients = {}
             mock_rs._running = False
             mock_rs._nightly_hours = range(1, 4)
@@ -80,16 +76,15 @@ class TestGetHealth:
 
     async def test_health_unhealthy_on_db_failure(self, async_client):
         """CONTRACT: Returns 200 with error info when stream_manager raises."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            new_callable=MagicMock,
-        ) as mock_sm, patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with (
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                new_callable=MagicMock,
+            ) as mock_sm,
+            patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs,
+        ):
             # Make clients property raise
-            type(mock_sm).clients = property(
-                lambda self: (_ for _ in ()).throw(RuntimeError("db down"))
-            )
+            type(mock_sm).clients = property(lambda self: (_ for _ in ()).throw(RuntimeError("db down")))
             mock_rs._running = False
             mock_rs._nightly_hours = range(0, 0)
 
@@ -111,6 +106,7 @@ class TestGetCrucible:
         mock_session.execute = AsyncMock(return_value=mock_result)
 
         from Fast_Swarm.Database import get_session
+
         async_client._transport.app.dependency_overrides[get_session] = lambda: mock_session
 
         resp = await async_client.get("/system/crucible/leaderboard")
@@ -124,6 +120,7 @@ class TestGetCrucible:
         mock_session.execute = AsyncMock(return_value=mock_result)
 
         from Fast_Swarm.Database import get_session
+
         async_client._transport.app.dependency_overrides[get_session] = lambda: mock_session
 
         resp = await async_client.get("/system/crucible/leaderboard")
@@ -138,6 +135,7 @@ class TestGetCrucible:
         mock_session.execute = AsyncMock(return_value=mock_result)
 
         from Fast_Swarm.Database import get_session
+
         async_client._transport.app.dependency_overrides[get_session] = lambda: mock_session
 
         resp = await async_client.get("/system/crucible/leaderboard?limit=5")
@@ -165,6 +163,7 @@ class TestGetCrucible:
         mock_session.execute = AsyncMock(return_value=mock_result)
 
         from Fast_Swarm.Database import get_session
+
         async_client._transport.app.dependency_overrides[get_session] = lambda: mock_session
 
         resp = await async_client.get("/system/crucible/leaderboard")
@@ -183,9 +182,7 @@ class TestGetWisdom:
 
     async def test_wisdom_200(self, async_client):
         """CONTRACT: Returns 200 OK."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.wisdom_service"
-        ) as mock_ws:
+        with patch("Fast_Swarm.System.Routers.system_router.wisdom_service") as mock_ws:
             mock_ws.get_latest_wisdom = AsyncMock(return_value=[])
 
             resp = await async_client.get("/system/wisdom/latest")
@@ -193,9 +190,7 @@ class TestGetWisdom:
 
     async def test_wisdom_entries(self, async_client):
         """CONTRACT: Response is a list of wisdom entries."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.wisdom_service"
-        ) as mock_ws:
+        with patch("Fast_Swarm.System.Routers.system_router.wisdom_service") as mock_ws:
             mock_ws.get_latest_wisdom = AsyncMock(return_value=[])
 
             resp = await async_client.get("/system/wisdom/latest")
@@ -204,9 +199,7 @@ class TestGetWisdom:
 
     async def test_wisdom_by_agent(self, async_client):
         """CONTRACT: limit parameter is forwarded."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.wisdom_service"
-        ) as mock_ws:
+        with patch("Fast_Swarm.System.Routers.system_router.wisdom_service") as mock_ws:
             mock_ws.get_latest_wisdom = AsyncMock(return_value=[])
 
             resp = await async_client.get("/system/wisdom/latest?limit=3")
@@ -223,9 +216,7 @@ class TestGetSchedulerStatus:
 
     async def test_scheduler_status_200(self, async_client):
         """CONTRACT: Returns 200 OK."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {
                 "running": False,
@@ -242,9 +233,7 @@ class TestGetSchedulerStatus:
 
     async def test_scheduler_is_running(self, async_client):
         """CONTRACT: Response includes running boolean."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {
                 "running": True,
@@ -263,9 +252,7 @@ class TestGetSchedulerStatus:
 
     async def test_scheduler_next_run(self, async_client):
         """CONTRACT: Response includes phase."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {
                 "running": False,
@@ -283,9 +270,7 @@ class TestGetSchedulerStatus:
 
     async def test_scheduler_last_run(self, async_client):
         """CONTRACT: Response includes cycles_completed."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {
                 "running": False,
@@ -308,9 +293,7 @@ class TestPostBacktest:
 
     async def test_backtest_202(self, async_client):
         """CONTRACT: Returns 200 when started."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.is_running = False
             mock_orch.start = AsyncMock()
@@ -324,9 +307,7 @@ class TestPostBacktest:
 
     async def test_backtest_requires_pattern_id(self, async_client):
         """CONTRACT: Already running returns appropriate message."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.is_running = True
             mock_orch.get_status.return_value = {"running": True, "phase": "testing"}
@@ -339,9 +320,7 @@ class TestPostBacktest:
 
     async def test_backtest_returns_task_id(self, async_client):
         """CONTRACT: Response includes status after starting."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.is_running = False
             mock_orch.start = AsyncMock()
@@ -363,9 +342,7 @@ class TestGetBacktestResults:
 
     async def test_backtest_results_200(self, async_client):
         """CONTRACT: Returns 200 OK when stopped."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.is_running = True
             mock_orch.stop = AsyncMock()
@@ -377,9 +354,7 @@ class TestGetBacktestResults:
 
     async def test_backtest_results_202(self, async_client):
         """CONTRACT: Returns message when already stopped."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.is_running = False
             mock_orch.get_status.return_value = {"running": False, "phase": "idle"}
@@ -392,9 +367,7 @@ class TestGetBacktestResults:
 
     async def test_backtest_results_404(self, async_client):
         """CONTRACT: Stop includes status in response."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.is_running = True
             mock_orch.stop = AsyncMock()
@@ -427,12 +400,13 @@ class TestWebSocket:
     # inherit the zombie loop.
     async def test_ws_connect(self, async_client):
         """CONTRACT: SSE endpoint returns 200 streaming response."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get, patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            create=True,
-        ) as mock_sm:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get,
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                create=True,
+            ) as mock_sm,
+        ):
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {"running": False, "phase": "idle"}
             mock_get.return_value = mock_orch
@@ -443,12 +417,13 @@ class TestWebSocket:
 
     async def test_ws_stream_prices(self, async_client):
         """CONTRACT: SSE response has text/event-stream content type."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get, patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            create=True,
-        ) as mock_sm:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get,
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                create=True,
+            ) as mock_sm,
+        ):
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {"running": False, "phase": "idle"}
             mock_get.return_value = mock_orch
@@ -459,12 +434,13 @@ class TestWebSocket:
 
     async def test_ws_stream_trades(self, async_client):
         """CONTRACT: SSE response includes cache-control no-cache."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get, patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            create=True,
-        ) as mock_sm:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get,
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                create=True,
+            ) as mock_sm,
+        ):
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {"running": False, "phase": "idle"}
             mock_get.return_value = mock_orch
@@ -480,9 +456,7 @@ class TestAPIErrorResponses:
 
     async def test_400_bad_request_format(self, async_client):
         """CONTRACT: 400 for invalid chaos trigger (no tests registered)."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs:
             mock_rs._test_registry = []
 
             resp = await async_client.post("/system/robustness/trigger_chaos")
@@ -497,9 +471,7 @@ class TestAPIErrorResponses:
 
     async def test_500_internal_error_format(self, async_client):
         """CONTRACT: Server error has detail field."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs:
             mock_rs._test_registry = [AsyncMock(side_effect=RuntimeError("boom"))]
 
             resp = await async_client.post("/system/robustness/trigger_chaos")
@@ -507,9 +479,7 @@ class TestAPIErrorResponses:
 
     async def test_error_includes_request_id(self, async_client):
         """CONTRACT: Error responses include detail key for tracing."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs:
             mock_rs._test_registry = []
 
             resp = await async_client.post("/system/robustness/trigger_chaos")
@@ -524,11 +494,10 @@ class TestAPIAuthentication:
 
     async def test_unauthorized_without_token(self, async_client):
         """CONTRACT: System health is accessible without auth (no auth middleware)."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager"
-        ) as mock_sm, patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
+            patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs,
+        ):
             mock_sm.clients = {}
             mock_rs._running = False
             mock_rs._nightly_hours = range(0, 0)
@@ -539,9 +508,7 @@ class TestAPIAuthentication:
 
     async def test_authorized_with_valid_token(self, async_client):
         """CONTRACT: Orchestrator status accessible (no auth required currently)."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.get_orchestrator"
-        ) as mock_get:
+        with patch("Fast_Swarm.System.Routers.system_router.get_orchestrator") as mock_get:
             mock_orch = MagicMock()
             mock_orch.get_status.return_value = {"running": False, "phase": "idle"}
             mock_get.return_value = mock_orch
@@ -554,9 +521,7 @@ class TestAPIAuthentication:
 
     async def test_forbidden_insufficient_permissions(self, async_client):
         """CONTRACT: Chaos trigger accessible (no auth required currently)."""
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs:
             mock_test = AsyncMock()
             mock_test.__name__ = "test_func"
             mock_rs._test_registry = [mock_test]
@@ -575,17 +540,14 @@ class TestAPICORS:
         # The test app does not include CORSMiddleware by default;
         # verify the production app has it configured.
         from Fast_Swarm.Main import app as production_app
-        [
-            type(m).__name__
-            for m in getattr(production_app, "user_middleware", [])
-        ]
+
+        [type(m).__name__ for m in getattr(production_app, "user_middleware", [])]
         # CORSMiddleware is added via add_middleware, stored differently
         # Just verify that the health endpoint is reachable (CORS doesn't block same-origin)
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager"
-        ) as mock_sm, patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service"
-        ) as mock_rs:
+        with (
+            patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
+            patch("Fast_Swarm.System.Routers.system_router.robustness_service") as mock_rs,
+        ):
             mock_sm.clients = {}
             mock_rs._running = False
             mock_rs._nightly_hours = range(0, 0)

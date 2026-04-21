@@ -10,7 +10,6 @@ These tests verify the acceptance criteria for:
 All tests use real data, no mocks for core logic.
 """
 
-
 from Fast_Swarm.Agents.Services.fitness_service import (
     TradeData,
     calculate_fitness,

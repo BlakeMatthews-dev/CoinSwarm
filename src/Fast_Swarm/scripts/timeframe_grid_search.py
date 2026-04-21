@@ -30,12 +30,12 @@ TIMEFRAMES = ["15m", "1h", "4h", "6h", "1d"]
 # Timeframe pairs to test (short_tf, long_tf)
 # Note: 15m excluded - too many rows (317K) slows everything down
 TF_PAIRS = [
-    ("1h", "4h"),    # Current baseline
-    ("1h", "6h"),    # Medium spread
-    ("4h", "6h"),    # Close together
-    ("4h", "1d"),    # Medium + slow
-    ("6h", "1d"),    # Slow pair
-    ("1h", "1d"),    # Wide spread
+    ("1h", "4h"),  # Current baseline
+    ("1h", "6h"),  # Medium spread
+    ("4h", "6h"),  # Close together
+    ("4h", "1d"),  # Medium + slow
+    ("6h", "1d"),  # Slow pair
+    ("1h", "1d"),  # Wide spread
 ]
 
 # Crypto symbols to test
@@ -194,9 +194,9 @@ def backtest_tf_pair(symbol: str, tf1: str, tf2: str) -> dict:
 
 
 def run_timeframe_grid():
-    print("="*100)
+    print("=" * 100)
     print("TIMEFRAME GRID SEARCH: Finding Optimal TF Combinations")
-    print("="*100)
+    print("=" * 100)
     print()
     print("Testing AJ config (acc < -1.5, jerk < -0.5) across timeframe pairs")
     print("Requires BOTH timeframes to show DEFENSIVE for signal to fire")
@@ -228,12 +228,12 @@ def run_timeframe_grid():
     print()
 
     # Aggregate by TF pair
-    print("="*100)
+    print("=" * 100)
     print("RESULTS BY TIMEFRAME PAIR")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'TF Pair':<12} {'Avg ROI':>12} {'Win':>6} {'Avg DD':>12} {'Def%':>8} {'BTC':>10} {'ETH':>10} {'SOL':>10}")
-    print("-"*95)
+    print("-" * 95)
 
     tf_summaries = {}
     for tf1, tf2 in TF_PAIRS:
@@ -266,26 +266,30 @@ def run_timeframe_grid():
             eth_str = f"{eth_roi:+.1f}%" if eth_roi is not None else "N/A"
             sol_str = f"{sol_roi:+.1f}%" if sol_roi is not None else "N/A"
 
-            print(f"{pair_name:<12} {avg_roi:>+11.1f}% {win_count:>3}/{len(pair_results):>2} {avg_dd:>+11.1f}% {avg_def:>7.1f}% {btc_str:>10} {eth_str:>10} {sol_str:>10}")
+            print(
+                f"{pair_name:<12} {avg_roi:>+11.1f}% {win_count:>3}/{len(pair_results):>2} {avg_dd:>+11.1f}% {avg_def:>7.1f}% {btc_str:>10} {eth_str:>10} {sol_str:>10}"
+            )
 
     # Sort by average ROI diff
     print()
-    print("="*100)
+    print("=" * 100)
     print("RANKING: Best to Worst TF Pairs")
-    print("="*100)
+    print("=" * 100)
     print()
 
     sorted_pairs = sorted(tf_summaries.items(), key=lambda x: x[1]["avg_roi"], reverse=True)
 
     for rank, (pair_name, summary) in enumerate(sorted_pairs, 1):
         status = "BEST" if rank == 1 else ("BASELINE" if pair_name == "1h/4h" else "")
-        print(f"  {rank}. {pair_name:<10}: {summary['avg_roi']:>+6.1f}% avg ROI diff, {summary['avg_dd']:>+6.1f}% DD diff  {status}")
+        print(
+            f"  {rank}. {pair_name:<10}: {summary['avg_roi']:>+6.1f}% avg ROI diff, {summary['avg_dd']:>+6.1f}% DD diff  {status}"
+        )
 
     # Compare to baseline
     print()
-    print("="*100)
+    print("=" * 100)
     print("COMPARISON TO BASELINE (1h/4h)")
-    print("="*100)
+    print("=" * 100)
     print()
 
     baseline = tf_summaries.get("1h/4h", {})
@@ -299,9 +303,9 @@ def run_timeframe_grid():
 
     # Signal frequency analysis
     print()
-    print("="*100)
+    print("=" * 100)
     print("SIGNAL FREQUENCY ANALYSIS")
-    print("="*100)
+    print("=" * 100)
     print()
     print("Lower = fewer signals = more conservative")
     print()
@@ -311,9 +315,9 @@ def run_timeframe_grid():
 
     # Best for each symbol
     print()
-    print("="*100)
+    print("=" * 100)
     print("BEST TF PAIR PER SYMBOL")
-    print("="*100)
+    print("=" * 100)
     print()
 
     for sym in SYMBOLS:
@@ -324,9 +328,9 @@ def run_timeframe_grid():
 
     # Final recommendation
     print()
-    print("="*100)
+    print("=" * 100)
     print("RECOMMENDATION")
-    print("="*100)
+    print("=" * 100)
     print()
 
     if sorted_pairs:
@@ -339,7 +343,9 @@ def run_timeframe_grid():
             print(f"  Avg ROI diff: {best_summary['avg_roi']:+.1f}%")
         elif best_summary["avg_roi"] > baseline_summary.get("avg_roi", 0) + 5:
             print(f"CONSIDER SWITCHING TO: {best_pair}")
-            print(f"  Avg ROI diff: {best_summary['avg_roi']:+.1f}% (vs {baseline_summary.get('avg_roi', 0):+.1f}% baseline)")
+            print(
+                f"  Avg ROI diff: {best_summary['avg_roi']:+.1f}% (vs {baseline_summary.get('avg_roi', 0):+.1f}% baseline)"
+            )
             print(f"  Improvement: {best_summary['avg_roi'] - baseline_summary.get('avg_roi', 0):+.1f}%")
         else:
             print(f"MARGINAL IMPROVEMENT: {best_pair} slightly better but within noise")

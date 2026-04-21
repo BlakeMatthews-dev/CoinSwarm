@@ -50,10 +50,7 @@ def compute_zscore(values, lookback=20):
 def derivative(vals):
     """First derivative."""
     return [None] + [
-        vals[i] - vals[i - 1]
-        if vals[i] is not None and vals[i - 1] is not None
-        else None
-        for i in range(1, len(vals))
+        vals[i] - vals[i - 1] if vals[i] is not None and vals[i - 1] is not None else None for i in range(1, len(vals))
     ]
 
 
@@ -84,12 +81,8 @@ def compute_adx(highs, lows, closes, period=14):
 
     if n > period:
         atr[period] = sum(t for t in tr[1 : period + 1] if t) / period
-        smooth_plus[period] = (
-            sum(d for d in plus_dm[1 : period + 1] if d is not None) / period
-        )
-        smooth_minus[period] = (
-            sum(d for d in minus_dm[1 : period + 1] if d is not None) / period
-        )
+        smooth_plus[period] = sum(d for d in plus_dm[1 : period + 1] if d is not None) / period
+        smooth_minus[period] = sum(d for d in minus_dm[1 : period + 1] if d is not None) / period
 
         for i in range(period + 1, n):
             if atr[i - 1] and tr[i]:
@@ -97,9 +90,7 @@ def compute_adx(highs, lows, closes, period=14):
             if smooth_plus[i - 1] is not None and plus_dm[i] is not None:
                 smooth_plus[i] = (smooth_plus[i - 1] * (period - 1) + plus_dm[i]) / period
             if smooth_minus[i - 1] is not None and minus_dm[i] is not None:
-                smooth_minus[i] = (
-                    smooth_minus[i - 1] * (period - 1) + minus_dm[i]
-                ) / period
+                smooth_minus[i] = (smooth_minus[i - 1] * (period - 1) + minus_dm[i]) / period
 
     plus_di = [None] * n
     minus_di = [None] * n
@@ -241,7 +232,7 @@ def run_ftt_test():
     if pre_crash and crash_rows:
         pre_price = pre_crash[-1]["close"]
         crash_low = min(r["close"] for r in crash_rows)
-        print(f"\nFTT CRASH: ${pre_price:.2f} -> ${crash_low:.2f} ({(crash_low/pre_price-1)*100:.1f}%)")
+        print(f"\nFTT CRASH: ${pre_price:.2f} -> ${crash_low:.2f} ({(crash_low / pre_price - 1) * 100:.1f}%)")
 
     # Align timeframes
     tf1_data = {r["time"]: r for r in rows_1h}
@@ -288,7 +279,9 @@ def run_ftt_test():
                 ctc_cash = ctc_shares * price
                 ctc_shares = 0
                 in_def = True
-                signals.append((row["time"], price, "EXIT", row["close_acceleration_zscore"], row["adx_14_jerk_zscore"]))
+                signals.append(
+                    (row["time"], price, "EXIT", row["close_acceleration_zscore"], row["adx_14_jerk_zscore"])
+                )
             elif not is_def and in_def and ctc_cash > 0:
                 ctc_shares = ctc_cash / price
                 ctc_cash = 0
@@ -321,18 +314,26 @@ def run_ftt_test():
         print(f"Signals: {len(result_1h['signals'])}")
 
         # Show crash signals
-        crash_sigs = [s for s in result_1h['signals'] if crash_start <= s[0] <= crash_end]
-        pre_sigs = [s for s in result_1h['signals'] if datetime(2022, 11, 1, tzinfo=UTC) < s[0] < crash_start]
+        crash_sigs = [s for s in result_1h["signals"] if crash_start <= s[0] <= crash_end]
+        pre_sigs = [s for s in result_1h["signals"] if datetime(2022, 11, 1, tzinfo=UTC) < s[0] < crash_start]
 
         if pre_sigs:
             print(f"\nPre-crash signals (Nov 1-5): {len(pre_sigs)}")
             for t, p, action, acc, jerk in pre_sigs[-3:]:
-                print(f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f} (acc={acc:.2f})" if acc else f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f}")
+                print(
+                    f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f} (acc={acc:.2f})"
+                    if acc
+                    else f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f}"
+                )
 
         if crash_sigs:
             print(f"\nCrash signals (Nov 6-14): {len(crash_sigs)}")
             for t, p, action, acc, jerk in crash_sigs[:3]:
-                print(f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f} (acc={acc:.2f})" if acc else f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f}")
+                print(
+                    f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f} (acc={acc:.2f})"
+                    if acc
+                    else f"  {t.strftime('%m-%d %H:%M')}: {action} ${p:.2f}"
+                )
 
     # Test 2: Single TF (4h only)
     print("\n" + "=" * 80)
@@ -411,11 +412,7 @@ def run_ftt_test():
 
     # Signal analysis
     crash_signals = [s for s in signals if crash_start <= s[0] <= crash_end]
-    pre_signals = [
-        s
-        for s in signals
-        if datetime(2022, 11, 1, tzinfo=UTC) < s[0] < crash_start
-    ]
+    pre_signals = [s for s in signals if datetime(2022, 11, 1, tzinfo=UTC) < s[0] < crash_start]
 
     print(f"\nTotal signals: {len(signals)}")
 

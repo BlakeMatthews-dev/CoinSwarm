@@ -348,6 +348,7 @@ class TestCalculateSkew:
     def test_positive_skew_for_right_tail(self):
         """Returns with fat right tail -> positive skew."""
         import numpy as np
+
         rng = np.random.default_rng(70)
         # Lognormal has positive skew
         returns = (rng.lognormal(0, 0.5, 200) - 1).tolist()
@@ -373,6 +374,7 @@ class TestCalculateKurtosis:
     def test_normal_near_three(self):
         """Normal distribution has kurtosis ~3 (or 0 excess)."""
         import numpy as np
+
         rng = np.random.default_rng(71)
         returns = rng.normal(0, 0.01, 10000).tolist()
         result = calculate_kurtosis(returns)

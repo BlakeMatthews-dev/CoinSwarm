@@ -566,10 +566,7 @@ class AgentEvolutionService:
 
         # Build assigned_patterns from merged pool, filtered to selected IDs
         selected_ids = set(agent_record.pattern_ids or [])
-        merged_patterns = [
-            p for p in available_patterns
-            if p.get("pattern_id") in selected_ids
-        ]
+        merged_patterns = [p for p in available_patterns if p.get("pattern_id") in selected_ids]
         # Fallback: if no IDs matched, use all available patterns from parents
         if not merged_patterns:
             merged_patterns = available_patterns

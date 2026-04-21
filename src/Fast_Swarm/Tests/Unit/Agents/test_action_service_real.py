@@ -31,13 +31,27 @@ from Fast_Swarm.Agents.Services.action_service import (
 
 def _default_traits() -> dict[str, float]:
     return {
-        "risk_tolerance": 0.5, "hold_duration_bias": 0.5, "volatility_seeking": 0.5,
-        "profit_target_greed": 0.5, "win_rate_preference": 0.5, "drawdown_sensitivity": 0.5,
-        "momentum_vs_reversion": 0.5, "stop_loss_tightness": 0.5, "entry_aggression": 0.5,
-        "exit_aggression": 0.5, "lookback_preference": 0.5, "sentiment_weight": 0.5,
-        "news_reactivity": 0.5, "sentiment_contrarian": 0.5, "funding_rate_sensitivity": 0.5,
-        "correlation_awareness": 0.5, "patience": 0.5, "adaptability": 0.5,
-        "trend_following": 0.5, "mean_reversion": 0.5, "breakout_preference": 0.5,
+        "risk_tolerance": 0.5,
+        "hold_duration_bias": 0.5,
+        "volatility_seeking": 0.5,
+        "profit_target_greed": 0.5,
+        "win_rate_preference": 0.5,
+        "drawdown_sensitivity": 0.5,
+        "momentum_vs_reversion": 0.5,
+        "stop_loss_tightness": 0.5,
+        "entry_aggression": 0.5,
+        "exit_aggression": 0.5,
+        "lookback_preference": 0.5,
+        "sentiment_weight": 0.5,
+        "news_reactivity": 0.5,
+        "sentiment_contrarian": 0.5,
+        "funding_rate_sensitivity": 0.5,
+        "correlation_awareness": 0.5,
+        "patience": 0.5,
+        "adaptability": 0.5,
+        "trend_following": 0.5,
+        "mean_reversion": 0.5,
+        "breakout_preference": 0.5,
         "volume_sensitivity": 0.5,
     }
 
@@ -290,7 +304,9 @@ async def test_spawn_agents_requires_ollama(db_session: AsyncSession):
     """spawn_agents should raise ValueError if Ollama is not available."""
     from Fast_Swarm.Agents.Services.action_service import spawn_agents
 
-    with patch("Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock) as mock_ollama:
+    with patch(
+        "Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock
+    ) as mock_ollama:
         mock_ollama.return_value = False
 
         # Message was "Ollama LLM is REQUIRED"; service now tries Conductor
@@ -307,7 +323,9 @@ async def test_spawn_agents_requires_patterns(db_session: AsyncSession):
     from Fast_Swarm.Agents.Services.action_service import spawn_agents
 
     with (
-        patch("Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock) as mock_ollama,
+        patch(
+            "Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock
+        ) as mock_ollama,
         patch("Fast_Swarm.Agents.Services.action_service.db") as mock_db,
     ):
         mock_ollama.return_value = True
@@ -323,7 +341,9 @@ async def test_spawn_exit_strategy_comparison_requires_ollama(db_session: AsyncS
     """spawn_exit_strategy_comparison should raise ValueError without Ollama."""
     from Fast_Swarm.Agents.Services.action_service import spawn_exit_strategy_comparison
 
-    with patch("Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock) as mock_ollama:
+    with patch(
+        "Fast_Swarm.Agents.Services.action_service.check_ollama_available", new_callable=AsyncMock
+    ) as mock_ollama:
         mock_ollama.return_value = False
 
         # Message was "Ollama LLM is REQUIRED"; service now tries Conductor
@@ -358,16 +378,12 @@ async def test_agent_lifecycle_create_cull_verify(db_session: AsyncSession):
     assert len(result["culled_ids"]) == 4
 
     # The top-4 fitness agents should still be active
-    active_agents = (
-        await db_session.scalars(select(Agent).where(Agent.status == "active"))
-    ).all()
+    active_agents = (await db_session.scalars(select(Agent).where(Agent.status == "active"))).all()
     active_fitnesses = sorted([float(a.fitness_score) for a in active_agents], reverse=True)
     assert active_fitnesses == [95.0, 82.0, 71.0, 55.0]
 
     # The bottom-4 should be retired
-    retired_agents = (
-        await db_session.scalars(select(Agent).where(Agent.status == "retired"))
-    ).all()
+    retired_agents = (await db_session.scalars(select(Agent).where(Agent.status == "retired"))).all()
     retired_fitnesses = sorted([float(a.fitness_score) for a in retired_agents], reverse=True)
     assert retired_fitnesses == [40.0, 30.0, 20.0, 10.0]
 

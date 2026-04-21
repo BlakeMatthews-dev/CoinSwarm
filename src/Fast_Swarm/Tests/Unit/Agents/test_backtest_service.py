@@ -40,13 +40,28 @@ def _make_agent(
     agent.generation = generation
     agent.traits = traits or dict.fromkeys(
         [
-            "risk_tolerance", "hold_duration_bias", "volatility_seeking",
-            "profit_target_greed", "win_rate_preference", "drawdown_sensitivity",
-            "momentum_vs_reversion", "stop_loss_tightness", "entry_aggression",
-            "exit_aggression", "lookback_preference", "sentiment_weight",
-            "news_reactivity", "sentiment_contrarian", "funding_rate_sensitivity",
-            "correlation_awareness", "patience", "adaptability", "trend_following",
-            "mean_reversion", "breakout_preference", "volume_sensitivity",
+            "risk_tolerance",
+            "hold_duration_bias",
+            "volatility_seeking",
+            "profit_target_greed",
+            "win_rate_preference",
+            "drawdown_sensitivity",
+            "momentum_vs_reversion",
+            "stop_loss_tightness",
+            "entry_aggression",
+            "exit_aggression",
+            "lookback_preference",
+            "sentiment_weight",
+            "news_reactivity",
+            "sentiment_contrarian",
+            "funding_rate_sensitivity",
+            "correlation_awareness",
+            "patience",
+            "adaptability",
+            "trend_following",
+            "mean_reversion",
+            "breakout_preference",
+            "volume_sensitivity",
         ],
         0.5,
     )
@@ -358,8 +373,15 @@ class TestCalculateWeightedFitness:
     def test_all_canonical_regime_weights_defined(self):
         """All canonical regime types have weights defined."""
         canonical_regimes = [
-            "bull", "bear", "crash", "sideways", "blowoff",
-            "recovery", "volatile", "winter", "transition",
+            "bull",
+            "bear",
+            "crash",
+            "sideways",
+            "blowoff",
+            "recovery",
+            "volatile",
+            "winter",
+            "transition",
         ]
         for regime in canonical_regimes:
             assert regime in self.service.REGIME_WEIGHTS, f"Missing weight for {regime}"
@@ -434,10 +456,7 @@ class TestBatchBacktest:
         session.exec = AsyncMock(return_value=mock_result)
         session.commit = AsyncMock()
 
-        windows = [
-            {"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}
-        ]
-
+        windows = [{"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}]
 
         async def mock_get_windows(*args, **kwargs):
             return windows
@@ -453,9 +472,7 @@ class TestBatchBacktest:
                     "Fast_Swarm.Agents.Services.backtest_service.BacktestConfig.from_traits",
                     side_effect=Exception("Bad traits"),
                 ):
-                    results = await self.service.backtest_agents(
-                        session, agent_ids=["bad-agent", "good-agent"]
-                    )
+                    results = await self.service.backtest_agents(session, agent_ids=["bad-agent", "good-agent"])
 
         # Both agents should have results (one error, one error due to from_traits mock)
         # The key point is the batch does not crash entirely
@@ -474,9 +491,7 @@ class TestBatchBacktest:
         session.add = MagicMock()
 
         trades = [_make_trade(pnl_pct=2.0) for _ in range(5)]
-        windows = [
-            {"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}
-        ]
+        windows = [{"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}]
 
         with patch.object(self.service, "_get_all_test_windows", new_callable=AsyncMock, return_value=windows):
             with patch(
@@ -542,22 +557,28 @@ class TestBatchBacktest:
         session.add = MagicMock()
 
         trades = [_make_trade(pnl_pct=2.0)]
-        windows = [
-            {"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}
-        ]
+        windows = [{"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}]
 
         # Don't patch AgentTraits — backtest_service calls dataclass_fields(AgentTraits)
         # which requires the real dataclass. The agent's traits dict already has all
         # 22 fields populated by _make_agent, so the real AgentTraits ctor succeeds.
         with patch.object(self.service, "_get_all_test_windows", new_callable=AsyncMock, return_value=windows):
             with patch("Fast_Swarm.Agents.Services.backtest_service.preload_candles_for_windows", return_value={}):
-                with patch("Fast_Swarm.Agents.Services.backtest_service.BacktestConfig.from_traits", return_value=MagicMock()):
+                with patch(
+                    "Fast_Swarm.Agents.Services.backtest_service.BacktestConfig.from_traits", return_value=MagicMock()
+                ):
                     with patch("Fast_Swarm.Agents.Services.backtest_service.LocalBacktestEngine") as mock_engine_cls:
                         mock_engine = MagicMock()
                         mock_engine.run.return_value = trades
                         mock_engine_cls.return_value = mock_engine
-                        with patch("Fast_Swarm.Agents.Services.backtest_service.persist_trades", new_callable=AsyncMock, return_value=1):
-                            with patch("Fast_Swarm.Agents.Services.backtest_service.AgentRecord", return_value=MagicMock()):
+                        with patch(
+                            "Fast_Swarm.Agents.Services.backtest_service.persist_trades",
+                            new_callable=AsyncMock,
+                            return_value=1,
+                        ):
+                            with patch(
+                                "Fast_Swarm.Agents.Services.backtest_service.AgentRecord", return_value=MagicMock()
+                            ):
                                 await self.service.backtest_agents(session, agent_ids=[agent.agent_id])
 
         assert agent.backtest_count == 6
@@ -666,9 +687,19 @@ class TestRegimeSplit:
         """Per-regime fitness requires >= 5 trades for statistical significance."""
         # Simulate window_metrics with <5 trades in a regime
         window_metrics = [
-            {"regime": "crash", "timeframe": "1h", "trades": 3, "fitness": 80.0,
-             "sharpe": 1.5, "sortino": 2.0, "calmar": 1.0, "max_drawdown": 5.0,
-             "win_rate": 0.7, "roi": 10.0, "pnl": 5.0},
+            {
+                "regime": "crash",
+                "timeframe": "1h",
+                "trades": 3,
+                "fitness": 80.0,
+                "sharpe": 1.5,
+                "sortino": 2.0,
+                "calmar": 1.0,
+                "max_drawdown": 5.0,
+                "win_rate": 0.7,
+                "roi": 10.0,
+                "pnl": 5.0,
+            },
         ]
         # Aggregate logic from backtest_agents - regime needs >= 5 trades
         fitness_by_regime = {}
@@ -682,9 +713,19 @@ class TestRegimeSplit:
     def test_regime_fitness_accepted_with_enough_trades(self):
         """Per-regime fitness is computed when trades >= 5."""
         window_metrics = [
-            {"regime": "bull", "timeframe": "1h", "trades": 10, "fitness": 70.0,
-             "sharpe": 1.0, "sortino": 1.5, "calmar": 0.8, "max_drawdown": 3.0,
-             "win_rate": 0.6, "roi": 8.0, "pnl": 10.0},
+            {
+                "regime": "bull",
+                "timeframe": "1h",
+                "trades": 10,
+                "fitness": 70.0,
+                "sharpe": 1.0,
+                "sortino": 1.5,
+                "calmar": 0.8,
+                "max_drawdown": 3.0,
+                "win_rate": 0.6,
+                "roi": 8.0,
+                "pnl": 10.0,
+            },
         ]
         fitness_by_regime = {}
         for regime in {"bull"}:

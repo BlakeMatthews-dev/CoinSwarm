@@ -30,15 +30,30 @@ from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _default_traits() -> dict[str, float]:
     return {
-        "risk_tolerance": 0.5, "hold_duration_bias": 0.5, "volatility_seeking": 0.5,
-        "profit_target_greed": 0.5, "win_rate_preference": 0.5, "drawdown_sensitivity": 0.5,
-        "momentum_vs_reversion": 0.5, "stop_loss_tightness": 0.5, "entry_aggression": 0.5,
-        "exit_aggression": 0.5, "lookback_preference": 0.5, "sentiment_weight": 0.5,
-        "news_reactivity": 0.5, "sentiment_contrarian": 0.5, "funding_rate_sensitivity": 0.5,
-        "correlation_awareness": 0.5, "patience": 0.5, "adaptability": 0.5,
-        "trend_following": 0.5, "mean_reversion": 0.5, "breakout_preference": 0.5,
+        "risk_tolerance": 0.5,
+        "hold_duration_bias": 0.5,
+        "volatility_seeking": 0.5,
+        "profit_target_greed": 0.5,
+        "win_rate_preference": 0.5,
+        "drawdown_sensitivity": 0.5,
+        "momentum_vs_reversion": 0.5,
+        "stop_loss_tightness": 0.5,
+        "entry_aggression": 0.5,
+        "exit_aggression": 0.5,
+        "lookback_preference": 0.5,
+        "sentiment_weight": 0.5,
+        "news_reactivity": 0.5,
+        "sentiment_contrarian": 0.5,
+        "funding_rate_sensitivity": 0.5,
+        "correlation_awareness": 0.5,
+        "patience": 0.5,
+        "adaptability": 0.5,
+        "trend_following": 0.5,
+        "mean_reversion": 0.5,
+        "breakout_preference": 0.5,
         "volume_sensitivity": 0.5,
     }
 
@@ -120,6 +135,7 @@ async def _seed_agents(session: AsyncSession, count: int, fitness_start: float =
 # ---------------------------------------------------------------------------
 # Tests: _extract_patterns_from_agent
 # ---------------------------------------------------------------------------
+
 
 class TestExtractPatternsFromAgent:
     """Tests for pattern extraction from agent JSONB."""
@@ -219,6 +235,7 @@ class TestExtractPatternsFromAgent:
 # Tests: lineage detection
 # ---------------------------------------------------------------------------
 
+
 class TestLineageDetection:
     """Tests for AgentEvolutionService._are_same_lineage."""
 
@@ -255,6 +272,7 @@ class TestLineageDetection:
 # Tests: clone_agent
 # ---------------------------------------------------------------------------
 
+
 class TestCloneAgent:
     """Tests for AgentEvolutionService.clone_agent with real DB."""
 
@@ -274,12 +292,15 @@ class TestCloneAgent:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             child_id = await service.clone_agent(db_session, "parent-clone-1", mutation_rate=0.1)
 
@@ -299,12 +320,15 @@ class TestCloneAgent:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             await service.clone_agent(db_session, "parent-level")
 
@@ -322,12 +346,15 @@ class TestCloneAgent:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             child_id = await service.clone_agent(db_session, "parent-mut", mutation_rate=0.2)
 
@@ -349,6 +376,7 @@ class TestCloneAgent:
 # Tests: batch_clone_agents
 # ---------------------------------------------------------------------------
 
+
 class TestBatchCloneAgents:
     """Tests for AgentEvolutionService.batch_clone_agents."""
 
@@ -362,12 +390,15 @@ class TestBatchCloneAgents:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             cloned_ids, failures = await service.batch_clone_agents(db_session, parents, mutation_rate=0.1)
 
@@ -388,12 +419,15 @@ class TestBatchCloneAgents:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             cloned_ids, _failures = await service.batch_clone_agents(db_session, parents)
 
@@ -423,12 +457,15 @@ class TestBatchCloneAgents:
             return _fake_spawn_agent(**kwargs)
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_spawn_with_failure,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_spawn_with_failure,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             cloned_ids, failures = await service.batch_clone_agents(db_session, parents)
 
@@ -440,6 +477,7 @@ class TestBatchCloneAgents:
 # ---------------------------------------------------------------------------
 # Tests: crossover_agents
 # ---------------------------------------------------------------------------
+
 
 class TestCrossoverAgents:
     """Tests for AgentEvolutionService.crossover_agents."""
@@ -453,12 +491,15 @@ class TestCrossoverAgents:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             child_id = await service.crossover_agents(
                 db_session,
@@ -481,12 +522,15 @@ class TestCrossoverAgents:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             await service.crossover_agents(db_session, parent_a=parent_a, parent_b=parent_b)
 
@@ -523,15 +567,21 @@ class TestCrossoverAgents:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             child_id = await service.crossover_agents(
-                db_session, parent_a=parent_a, parent_b=parent_b, noise_rate=0.05,
+                db_session,
+                parent_a=parent_a,
+                parent_b=parent_b,
+                noise_rate=0.05,
             )
 
         result = await db_session.exec(select(Agent).where(Agent.agent_id == child_id))
@@ -550,12 +600,15 @@ class TestCrossoverAgents:
         await db_session.flush()
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             child_id = await service.crossover_agents(
                 db_session,
@@ -572,6 +625,7 @@ class TestCrossoverAgents:
 # Tests: evolve_generation (full 4-phase cycle)
 # ---------------------------------------------------------------------------
 
+
 class TestEvolveGeneration:
     """Tests for AgentEvolutionService.evolve_generation."""
 
@@ -582,12 +636,15 @@ class TestEvolveGeneration:
         await _seed_agents(db_session, count=10, fitness_start=10.0)
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             result = await service.evolve_generation(
                 db_session,
@@ -596,9 +653,16 @@ class TestEvolveGeneration:
             )
 
         expected_keys = {
-            "promoted_count", "cloned_count", "clone_failures",
-            "crossbred_count", "crossover_failures", "lineage_skips",
-            "culled_count", "cloned_ids", "crossbred_ids", "culled_ids",
+            "promoted_count",
+            "cloned_count",
+            "clone_failures",
+            "crossbred_count",
+            "crossover_failures",
+            "lineage_skips",
+            "culled_count",
+            "cloned_ids",
+            "crossbred_ids",
+            "culled_ids",
             "failure_details",
         }
         assert expected_keys.issubset(set(result.keys()))
@@ -609,12 +673,15 @@ class TestEvolveGeneration:
         await _seed_agents(db_session, count=10, fitness_start=10.0)
 
         service = AgentEvolutionService()
-        with patch(
-            "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-            side_effect=_fake_spawn_agent,
-        ), patch(
-            "Fast_Swarm.local_agents.core.state.AgentDatabase",
-            return_value=MagicMock(),
+        with (
+            patch(
+                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
+                side_effect=_fake_spawn_agent,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.core.state.AgentDatabase",
+                return_value=MagicMock(),
+            ),
         ):
             result = await service.evolve_generation(
                 db_session,
@@ -640,17 +707,20 @@ class TestEvolveGeneration:
 # Tests: module-level functions
 # ---------------------------------------------------------------------------
 
+
 class TestModuleLevelFunctions:
     """Tests for module-level evolution state functions."""
 
     def test_reset_evolution_flag(self):
         import Fast_Swarm.Agents.Services.evolution_service as mod
+
         mod._active_evolution_run = True
         reset_evolution_flag()
         assert mod._active_evolution_run is False
 
     def test_get_evolution_status_idle(self):
         import Fast_Swarm.Agents.Services.evolution_service as mod
+
         mod._active_evolution_run = False
         mod._last_evolution_result = None
         status = get_evolution_status()
@@ -659,6 +729,7 @@ class TestModuleLevelFunctions:
 
     def test_get_evolution_status_running(self):
         import Fast_Swarm.Agents.Services.evolution_service as mod
+
         mod._active_evolution_run = True
         mod._last_evolution_result = {"run_id": "test", "status": "completed"}
         status = get_evolution_status()

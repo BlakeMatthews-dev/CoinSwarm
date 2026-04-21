@@ -23,6 +23,7 @@ from typing import Any
 
 try:
     import httpx
+
     HAS_HTTPX = True
 except ImportError:
     HAS_HTTPX = False
@@ -54,8 +55,9 @@ class StrongholdClient:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=STRONGHOLD_TIMEOUT_SECONDS) as client:
-                async with client.stream(
+            async with (
+                httpx.AsyncClient(timeout=STRONGHOLD_TIMEOUT_SECONDS) as client,
+                client.stream(
                     "POST",
                     f"{STRONGHOLD_URL}/v1/stronghold/request/stream",
                     json=body,
@@ -63,33 +65,34 @@ class StrongholdClient:
                         "Authorization": f"Bearer {STRONGHOLD_TOKEN}",
                         "Content-Type": "application/json",
                     },
-                ) as resp:
-                    if resp.status_code == 403:
-                        print(f"[StrongholdClient] 403 — not authorized for ranger-elite")
-                        return "", 403
-                    if resp.status_code != 200:
-                        print(f"[StrongholdClient] HTTP {resp.status_code}")
-                        return "", resp.status_code
+                ) as resp,
+            ):
+                if resp.status_code == 403:
+                    print("[StrongholdClient] 403 — not authorized for ranger-elite")
+                    return "", 403
+                if resp.status_code != 200:
+                    print(f"[StrongholdClient] HTTP {resp.status_code}")
+                    return "", resp.status_code
 
-                    # Parse SSE stream for the "done" event.
-                    result_data: dict[str, Any] = {}
-                    async for line in resp.aiter_lines():
-                        if not line.startswith("data: "):
-                            continue
-                        try:
-                            event = json.loads(line[6:])
-                        except json.JSONDecodeError:
-                            continue
-                        if event.get("type") == "done":
-                            # The content field contains the agent's response.
-                            # For browser_fetch, the tool result is in the content
-                            # as a JSON string with {url, status, html, engine}.
-                            content = event.get("content", "")
-                            result_data = _extract_fetch_result(content)
-                            break
-                        elif event.get("type") == "error":
-                            print(f"[StrongholdClient] Error: {event.get('message')}")
-                            return "", 0
+                # Parse SSE stream for the "done" event.
+                result_data: dict[str, Any] = {}
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    try:
+                        event = json.loads(line[6:])
+                    except json.JSONDecodeError:
+                        continue
+                    if event.get("type") == "done":
+                        # The content field contains the agent's response.
+                        # For browser_fetch, the tool result is in the content
+                        # as a JSON string with {url, status, html, engine}.
+                        content = event.get("content", "")
+                        result_data = _extract_fetch_result(content)
+                        break
+                    elif event.get("type") == "error":
+                        print(f"[StrongholdClient] Error: {event.get('message')}")
+                        return "", 0
 
         except httpx.ConnectError as e:
             print(f"[StrongholdClient] Stronghold unreachable: {e}")
@@ -131,7 +134,7 @@ def _extract_fetch_result(content: str) -> dict[str, Any]:
                 depth -= 1
                 if depth == 0:
                     try:
-                        data = json.loads(content[start:i + 1])
+                        data = json.loads(content[start : i + 1])
                         if isinstance(data, dict) and "html" in data:
                             return data
                     except json.JSONDecodeError:

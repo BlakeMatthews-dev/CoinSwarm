@@ -123,15 +123,16 @@ async def get_missing_data(symbol: str, timeframe: str, limit: int = 50000) -> p
                 ORDER BY time ASC
                 LIMIT :limit
             """),
-            {"symbol": symbol, "timeframe": timeframe, "limit": limit}
+            {"symbol": symbol, "timeframe": timeframe, "limit": limit},
         )
         rows = result.fetchall()
 
     if not rows:
         return pd.DataFrame()
 
-    df = pd.DataFrame(rows, columns=["id", "time", "exchange", "symbol", "timeframe",
-                                      "open", "high", "low", "close", "volume"])
+    df = pd.DataFrame(
+        rows, columns=["id", "time", "exchange", "symbol", "timeframe", "open", "high", "low", "close", "volume"]
+    )
     return df
 
 
@@ -143,7 +144,7 @@ async def persist_indicators(df: pd.DataFrame, batch_size: int = 1000) -> int:
     updated = 0
     async with async_session_maker() as session:
         for i in range(0, len(df), batch_size):
-            batch = df.iloc[i:i+batch_size]
+            batch = df.iloc[i : i + batch_size]
 
             for _, row in batch.iterrows():
                 # Build SET clause with available indicator columns
@@ -168,12 +169,12 @@ async def persist_indicators(df: pd.DataFrame, batch_size: int = 1000) -> int:
                             SET {set_clause}
                             WHERE id = :row_id
                         """),
-                        params
+                        params,
                     )
                     updated += 1
 
             await session.commit()
-            print(f"  Persisted batch {i//batch_size + 1}: {updated} rows")
+            print(f"  Persisted batch {i // batch_size + 1}: {updated} rows")
 
     return updated
 
@@ -221,10 +222,18 @@ async def main():
     """Enrich all missing timeframes."""
     # Timeframes that need enrichment (from earlier check)
     missing_timeframes = [
-        ("BTC", "1m"), ("BTC", "5m"), ("BTC", "15m"),
-        ("ETH", "1m"), ("ETH", "5m"), ("ETH", "15m"),
-        ("ADA", "1m"), ("ADA", "5m"), ("ADA", "15m"),
-        ("SOL", "1m"), ("SOL", "5m"), ("SOL", "15m"),
+        ("BTC", "1m"),
+        ("BTC", "5m"),
+        ("BTC", "15m"),
+        ("ETH", "1m"),
+        ("ETH", "5m"),
+        ("ETH", "15m"),
+        ("ADA", "1m"),
+        ("ADA", "5m"),
+        ("ADA", "15m"),
+        ("SOL", "1m"),
+        ("SOL", "5m"),
+        ("SOL", "15m"),
     ]
 
     total = 0

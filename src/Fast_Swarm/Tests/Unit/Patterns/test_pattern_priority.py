@@ -149,13 +149,15 @@ class TestCalculatePriorityBuckets:
         # Create 10 non-HIGH patterns with varying runs and periods < threshold
         patterns = []
         for i in range(10):
-            patterns.append({
-                "pattern_id": f"p{i}",
-                "origin": "manual",
-                "total_runs": i * 10,  # 0, 10, 20, ..., 90
-                "periods_tested": 50,  # Below PERIODS_THRESHOLD
-                "fitness_score": 0.5,
-            })
+            patterns.append(
+                {
+                    "pattern_id": f"p{i}",
+                    "origin": "manual",
+                    "total_runs": i * 10,  # 0, 10, 20, ..., 90
+                    "periods_tested": 50,  # Below PERIODS_THRESHOLD
+                    "fitness_score": 0.5,
+                }
+            )
 
         result = calculate_priority_buckets(patterns)
 
@@ -262,11 +264,14 @@ class TestGetPrioritizedPatterns:
     @pytest.mark.asyncio
     async def test_returns_ordered_by_priority(self, db_session: AsyncSession):
         """Results should be ordered by priority ASC (HIGH=1 first, then NORMAL=2)."""
-        await self._insert_test_patterns(db_session, [
-            {"pattern_id": "p-normal", "priority": 2, "total_runs": 100},
-            {"pattern_id": "p-high", "priority": 1, "total_runs": 5},
-            {"pattern_id": "p-normal2", "priority": 2, "total_runs": 50},
-        ])
+        await self._insert_test_patterns(
+            db_session,
+            [
+                {"pattern_id": "p-normal", "priority": 2, "total_runs": 100},
+                {"pattern_id": "p-high", "priority": 1, "total_runs": 5},
+                {"pattern_id": "p-normal2", "priority": 2, "total_runs": 50},
+            ],
+        )
 
         results = await get_prioritized_patterns(db_session, include_low=True)
 
@@ -283,10 +288,7 @@ class TestGetPrioritizedPatterns:
     async def test_limit_respected(self, db_session: AsyncSession):
         """The limit parameter should cap the number of returned results."""
         # Insert more patterns than the limit
-        patterns = [
-            {"pattern_id": f"p-limit-{i}", "priority": 2, "total_runs": i}
-            for i in range(5)
-        ]
+        patterns = [{"pattern_id": f"p-limit-{i}", "priority": 2, "total_runs": i} for i in range(5)]
         await self._insert_test_patterns(db_session, patterns)
 
         results = await get_prioritized_patterns(db_session, limit=2, include_low=True)
@@ -295,10 +297,13 @@ class TestGetPrioritizedPatterns:
     @pytest.mark.asyncio
     async def test_include_low_flag(self, db_session: AsyncSession):
         """include_low=False should exclude LOW priority (priority=3) patterns."""
-        await self._insert_test_patterns(db_session, [
-            {"pattern_id": "p-keep", "priority": 1, "total_runs": 5},
-            {"pattern_id": "p-keep2", "priority": 2, "total_runs": 50},
-        ])
+        await self._insert_test_patterns(
+            db_session,
+            [
+                {"pattern_id": "p-keep", "priority": 1, "total_runs": 5},
+                {"pattern_id": "p-keep2", "priority": 2, "total_runs": 50},
+            ],
+        )
 
         results_without_low = await get_prioritized_patterns(db_session, include_low=False)
         result_ids = {r["pattern_id"] for r in results_without_low}
@@ -307,9 +312,12 @@ class TestGetPrioritizedPatterns:
         assert "p-keep2" in result_ids
 
         # Now insert a LOW priority pattern (priority=3 in DB terms)
-        await self._insert_test_patterns(db_session, [
-            {"pattern_id": "p-low", "priority": 3, "total_runs": 500},
-        ])
+        await self._insert_test_patterns(
+            db_session,
+            [
+                {"pattern_id": "p-low", "priority": 3, "total_runs": 500},
+            ],
+        )
 
         # With include_low=True, p-low should appear
         results_with_low = await get_prioritized_patterns(db_session, include_low=True)

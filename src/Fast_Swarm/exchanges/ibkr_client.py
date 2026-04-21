@@ -42,6 +42,7 @@ class IBKRExchangeClient(ExchangeClient):
         if self._ib is None:
             try:
                 from ib_insync import IB
+
                 self._ib = IB()
             except ImportError:
                 raise ImportError("ib_insync not installed. Run: pip install ib_insync")
@@ -116,7 +117,9 @@ class IBKRExchangeClient(ExchangeClient):
             "size": size,
             "price": float(fill_price),
             "status": trade.orderStatus.status,
-            "commission": sum(f.commissionReport.commission for f in trade.fills if f.commissionReport) if trade.fills else 0,
+            "commission": sum(f.commissionReport.commission for f in trade.fills if f.commissionReport)
+            if trade.fills
+            else 0,
             "filled_at": str(trade.fills[-1].time) if trade.fills else "",
         }
 
@@ -191,6 +194,7 @@ class IBKRExchangeClient(ExchangeClient):
         from datetime import datetime
 
         from Fast_Swarm.exchanges.assets import MARKET_HOURS
+
         try:
             import pytz
         except ImportError:
@@ -207,6 +211,7 @@ class IBKRExchangeClient(ExchangeClient):
     def classify_asset(self, symbol: str) -> AssetClass:
         """Classify a symbol into its asset class."""
         from Fast_Swarm.exchanges.assets import BITCOIN_ECOSYSTEM
+
         if symbol in BITCOIN_ECOSYSTEM.get("crypto", []):
             return AssetClass.CRYPTO
         if symbol in BITCOIN_ECOSYSTEM.get("futures", []):
@@ -220,6 +225,7 @@ class IBKRExchangeClient(ExchangeClient):
         from ib_insync import Crypto, Future, Stock
 
         from Fast_Swarm.exchanges.assets import BITCOIN_ECOSYSTEM
+
         if symbol in BITCOIN_ECOSYSTEM.get("crypto", []):
             return Crypto(symbol, "PAXOS", "USD")
         elif symbol in BITCOIN_ECOSYSTEM.get("futures", []):
@@ -236,6 +242,7 @@ class IBKRExchangeClient(ExchangeClient):
             return AssetClass.FUTURE
         elif sec_type == "STK":
             from Fast_Swarm.exchanges.assets import BITCOIN_ECOSYSTEM
+
             if contract.symbol in BITCOIN_ECOSYSTEM.get("btc_etf", []) + BITCOIN_ECOSYSTEM.get("crypto_etf", []):
                 return AssetClass.ETF
             return AssetClass.EQUITY

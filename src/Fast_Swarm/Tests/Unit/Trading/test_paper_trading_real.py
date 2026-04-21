@@ -219,9 +219,7 @@ class TestEvaluateAndTrade:
             assert result["size_usd"] > 0
 
             # Verify the trade was persisted in the database
-            stmt = select(LiveTradeUnified).where(
-                LiveTradeUnified.trade_id == result["trade_id"]
-            )
+            stmt = select(LiveTradeUnified).where(LiveTradeUnified.trade_id == result["trade_id"])
             db_result = await db_session.exec(stmt)
             trade = db_result.first()
             assert trade is not None
@@ -238,9 +236,7 @@ class TestEvaluateAndTrade:
         service = AgentPaperTradingService()
         candle = make_candle_data()
 
-        result = await service.evaluate_and_trade(
-            db_session, "not-started-agent", "BTC-USDT", 50000.0, candle
-        )
+        result = await service.evaluate_and_trade(db_session, "not-started-agent", "BTC-USDT", 50000.0, candle)
 
         assert result is None
 
@@ -252,9 +248,7 @@ class TestEvaluateAndTrade:
         await service.start_paper_trading(db_session, agent.agent_id)
 
         candle = make_candle_data(rsi=20.0)
-        result = await service.evaluate_and_trade(
-            db_session, agent.agent_id, "BTC-USDT", 50000.0, candle
-        )
+        result = await service.evaluate_and_trade(db_session, agent.agent_id, "BTC-USDT", 50000.0, candle)
 
         assert result is None
 
@@ -278,9 +272,7 @@ class TestEvaluateAndTrade:
         await service.start_paper_trading(db_session, agent.agent_id, initial_balance=20000.0)
 
         candle = make_candle_data(rsi=20.0, close=40000.0)
-        result = await service.evaluate_and_trade(
-            db_session, agent.agent_id, "BTC-USDT", 40000.0, candle
-        )
+        result = await service.evaluate_and_trade(db_session, agent.agent_id, "BTC-USDT", 40000.0, candle)
 
         if result is not None:
             # 20000 * 0.2 = 4000 USD position
@@ -353,9 +345,7 @@ class TestClosePositions:
         pos = await self._open_position_for_agent(db_session, service, agent)
         exit_price = 52000.0
 
-        result = await service.force_close_position(
-            db_session, agent.agent_id, "BTC-USDT", exit_price
-        )
+        result = await service.force_close_position(db_session, agent.agent_id, "BTC-USDT", exit_price)
 
         assert result["action"] == "close"
         assert result["entry_price"] == 50000.0
@@ -386,9 +376,7 @@ class TestClosePositions:
         pos = await self._open_position_for_agent(db_session, service, agent)
         exit_price = 48000.0
 
-        result = await service.force_close_position(
-            db_session, agent.agent_id, "BTC-USDT", exit_price
-        )
+        result = await service.force_close_position(db_session, agent.agent_id, "BTC-USDT", exit_price)
 
         assert result["pnl_pct"] < 0
         assert result["pnl_usd"] < 0
@@ -409,9 +397,7 @@ class TestClosePositions:
         await self._open_position_for_agent(db_session, service, agent)
         exit_price = 52000.0  # 4% profit on 1000 USD => 40 USD profit
 
-        await service.force_close_position(
-            db_session, agent.agent_id, "BTC-USDT", exit_price
-        )
+        await service.force_close_position(db_session, agent.agent_id, "BTC-USDT", exit_price)
 
         positions = await service.get_agent_positions(agent.agent_id)
         assert positions["total_pnl"] > 0
@@ -425,9 +411,7 @@ class TestClosePositions:
         service = AgentPaperTradingService()
         await service.start_paper_trading(db_session, agent.agent_id)
 
-        result = await service.force_close_position(
-            db_session, agent.agent_id, "ETH-USDT", 3000.0
-        )
+        result = await service.force_close_position(db_session, agent.agent_id, "ETH-USDT", 3000.0)
 
         assert "error" in result
 
@@ -440,9 +424,7 @@ class TestClosePositions:
 class TestBearProtection:
     """Bear protection should force-close positions and block new entries."""
 
-    async def _setup_agent_with_position(
-        self, db_session: AsyncSession
-    ) -> tuple[Agent, AgentPaperTradingService]:
+    async def _setup_agent_with_position(self, db_session: AsyncSession) -> tuple[Agent, AgentPaperTradingService]:
         """Create an agent with an open position."""
         patterns = {
             "pat-1": {
@@ -451,9 +433,7 @@ class TestBearProtection:
                 "direction": "long",
             }
         }
-        agent = await create_test_agent(
-            db_session, assigned_patterns=patterns, pattern_weights={"pat-1": 1.0}
-        )
+        agent = await create_test_agent(db_session, assigned_patterns=patterns, pattern_weights={"pat-1": 1.0})
         service = AgentPaperTradingService()
         await service.start_paper_trading(db_session, agent.agent_id)
 
@@ -500,9 +480,7 @@ class TestBearProtection:
         agent, service = await self._setup_agent_with_position(db_session)
 
         candle = make_candle_data(defensive_trigger=1, close=48000.0)
-        result = await service.evaluate_and_trade(
-            db_session, agent.agent_id, "BTC-USDT", 48000.0, candle
-        )
+        result = await service.evaluate_and_trade(db_session, agent.agent_id, "BTC-USDT", 48000.0, candle)
 
         assert result is not None
         assert result["action"] == "close"
@@ -522,16 +500,12 @@ class TestBearProtection:
                 "direction": "long",
             }
         }
-        agent = await create_test_agent(
-            db_session, assigned_patterns=patterns, pattern_weights={"pat-1": 1.0}
-        )
+        agent = await create_test_agent(db_session, assigned_patterns=patterns, pattern_weights={"pat-1": 1.0})
         service = AgentPaperTradingService()
         await service.start_paper_trading(db_session, agent.agent_id)
 
         candle = make_candle_data(rsi=20.0, defensive_trigger=1, close=50000.0)
-        result = await service.evaluate_and_trade(
-            db_session, agent.agent_id, "BTC-USDT", 50000.0, candle
-        )
+        result = await service.evaluate_and_trade(db_session, agent.agent_id, "BTC-USDT", 50000.0, candle)
 
         assert result is None  # Blocked
 
@@ -726,7 +700,9 @@ class TestCloseAllPositions:
         }
 
         result = await service.close_all_positions(
-            db_session, agent.agent_id, {}  # No prices provided
+            db_session,
+            agent.agent_id,
+            {},  # No prices provided
         )
 
         assert result["positions_closed"] == 0

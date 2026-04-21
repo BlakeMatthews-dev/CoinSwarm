@@ -416,7 +416,9 @@ def get_training_windows(count: int = 10, oos_days: int = 180, seed: int | None 
     return random.sample(candidates, min(count, len(candidates)))
 
 
-def get_oos_windows(count: int = 10, oos_days: int = 180, seed: int | None = None, timeframes: list[str] | None = None) -> list[Window]:
+def get_oos_windows(
+    count: int = 10, oos_days: int = 180, seed: int | None = None, timeframes: list[str] | None = None
+) -> list[Window]:
     """
     Get windows from the OUT-OF-SAMPLE set (within last oos_days).
 

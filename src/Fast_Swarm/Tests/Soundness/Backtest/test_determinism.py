@@ -108,6 +108,7 @@ class TestReplayParity:
     def test_replay_produces_identical_equity_curve(self):
         """CONTRACT: Re-running same backtest -> same equity curve."""
         trades = TradeFactory.create_batch(30, seed=42)
+
         # Build equity curve from trades
         def build_equity(t_list):
             equity = [10000.0]
@@ -190,10 +191,7 @@ class TestIndicatorDeterminism:
 
     def test_atr_deterministic(self):
         """CONTRACT: Same candles -> same ATR value."""
-        candles = [
-            {"high": 42000 + i * 10, "low": 41900 + i * 10, "close": 41950 + i * 10}
-            for i in range(30)
-        ]
+        candles = [{"high": 42000 + i * 10, "low": 41900 + i * 10, "close": 41950 + i * 10} for i in range(30)]
 
         def atr(c, period=14):
             trs = []
@@ -239,8 +237,7 @@ class TestPatternMatchingDeterminism:
 
         def evaluate(conds, d):
             return all(
-                d[c["indicator"]] < c["value"] if c["operator"] == "<"
-                else d[c["indicator"]] > c["value"]
+                d[c["indicator"]] < c["value"] if c["operator"] == "<" else d[c["indicator"]] > c["value"]
                 for c in conds
             )
 

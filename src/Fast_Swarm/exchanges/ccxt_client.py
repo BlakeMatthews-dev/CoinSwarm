@@ -142,14 +142,16 @@ class CCXTClient:
             contracts = float(pos.get("contracts", 0) or 0)
             if contracts == 0:
                 continue
-            result.append({
-                "symbol": _from_ccxt_symbol(pos.get("symbol", "")),
-                "side": pos.get("side", "long"),
-                "size": abs(contracts),
-                "entry_price": float(pos.get("entryPrice", 0) or 0),
-                "unrealized_pnl": float(pos.get("unrealizedPnl", 0) or 0),
-                "cost": float(pos.get("initialMargin", 0) or 0),
-            })
+            result.append(
+                {
+                    "symbol": _from_ccxt_symbol(pos.get("symbol", "")),
+                    "side": pos.get("side", "long"),
+                    "size": abs(contracts),
+                    "entry_price": float(pos.get("entryPrice", 0) or 0),
+                    "unrealized_pnl": float(pos.get("unrealizedPnl", 0) or 0),
+                    "cost": float(pos.get("initialMargin", 0) or 0),
+                }
+            )
         return result
 
     async def place_market_order(

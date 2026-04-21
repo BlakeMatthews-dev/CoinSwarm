@@ -104,9 +104,7 @@ class TestPaperTradingEndpoints:
 
     def test_paper_trading_status_endpoint(self, client):
         """Test status endpoint returns list."""
-        with patch(
-            "Fast_Swarm.Trading.Routers.trading_router.get_paper_trading_service"
-        ) as mock_get_service:
+        with patch("Fast_Swarm.Trading.Routers.trading_router.get_paper_trading_service") as mock_get_service:
             mock_service = MagicMock()
             mock_service.get_active_agents = AsyncMock(return_value=[])
             mock_get_service.return_value = mock_service
@@ -208,12 +206,7 @@ class TestMonitoringEndpoints:
     def test_get_recent_trades_with_filters(self, client):
         """Test recent trades accepts filter parameters."""
         response = client.get(
-            "/trading/trades/recent"
-            "?limit=50"
-            "&agent_id=test-agent"
-            "&symbol=BTC-USDT"
-            "&source=paper"
-            "&status=closed"
+            "/trading/trades/recent?limit=50&agent_id=test-agent&symbol=BTC-USDT&source=paper&status=closed"
         )
         assert response.status_code in [200, 500, 502, 503]
 
@@ -269,9 +262,7 @@ class TestResponseFormat:
 
     def test_paper_status_returns_list(self, client):
         """Test paper status returns array format."""
-        with patch(
-            "Fast_Swarm.Trading.Routers.trading_router.get_paper_trading_service"
-        ) as mock_get:
+        with patch("Fast_Swarm.Trading.Routers.trading_router.get_paper_trading_service") as mock_get:
             mock_service = MagicMock()
             mock_service.get_active_agents = AsyncMock(return_value=[])
             mock_get.return_value = mock_service

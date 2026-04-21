@@ -241,7 +241,7 @@ class TestVoteAggregation:
     def test_tie_handling(self):
         """CONTRACT: Ties broken by highest ELO voter."""
         votes = [
-            _make_vote_dict("a1", 0.5, 0.8, elo_rating=2000),   # BUY, high ELO
+            _make_vote_dict("a1", 0.5, 0.8, elo_rating=2000),  # BUY, high ELO
             _make_vote_dict("a2", -0.5, 0.8, elo_rating=1000),  # SELL, low ELO
         ]
         result = _aggregate_votes(votes)
@@ -445,7 +445,7 @@ class TestDecisionTypes:
         decisions = [
             _make_hivemind_decision("c1", -1, 0.8, 1800),  # Sell
             _make_hivemind_decision("c2", -2, 0.9, 1500),  # Strong sell
-            _make_hivemind_decision("c3", 0, 0.5, 1200),   # Hold
+            _make_hivemind_decision("c3", 0, 0.5, 1200),  # Hold
         ]
         trio = calculate_trio_decision(decisions, "trio-exit")
         assert trio.direction == -1  # Short/exit
@@ -519,6 +519,7 @@ class TestVotingHistory:
         ]
         # Calculate accuracy per agent
         from collections import defaultdict
+
         stats = defaultdict(lambda: {"total": 0, "correct": 0})
         for v in vote_history:
             stats[v["agent_id"]]["total"] += 1
@@ -572,9 +573,9 @@ class TestTrioDecisionEdgeCases:
     def test_high_elo_overrides_majority(self):
         """High ELO coach can override two low-ELO coaches via weighted voting."""
         decisions = [
-            _make_hivemind_decision("c1", 2, 0.95, 3000),   # Very high ELO, strong buy
-            _make_hivemind_decision("c2", -1, 0.5, 500),    # Low ELO, weak sell
-            _make_hivemind_decision("c3", -1, 0.5, 500),    # Low ELO, weak sell
+            _make_hivemind_decision("c1", 2, 0.95, 3000),  # Very high ELO, strong buy
+            _make_hivemind_decision("c2", -1, 0.5, 500),  # Low ELO, weak sell
+            _make_hivemind_decision("c3", -1, 0.5, 500),  # Low ELO, weak sell
         ]
         trio = calculate_trio_decision(decisions, "trio-1")
         # High ELO: 2 * 0.95 * 3000 = 5700
@@ -631,7 +632,7 @@ class TestConfidenceCapping:
     def test_outlier_vote_dampened(self):
         """Single outlier vote with very high confidence is dampened."""
         votes = [
-            _make_vote_dict("a1", 1.0, 1.0, elo_rating=1500),   # Outlier with max confidence
+            _make_vote_dict("a1", 1.0, 1.0, elo_rating=1500),  # Outlier with max confidence
             _make_vote_dict("a2", -1.0, 0.8, elo_rating=1500),
             _make_vote_dict("a3", -1.0, 0.8, elo_rating=1500),
             _make_vote_dict("a4", -1.0, 0.8, elo_rating=1500),

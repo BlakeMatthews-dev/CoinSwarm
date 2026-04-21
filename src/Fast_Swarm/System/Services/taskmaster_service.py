@@ -18,6 +18,7 @@ from typing import Any
 
 class ComponentStatus(Enum):
     """Component health status."""
+
     HEALTHY = "healthy"
     DEGRADED = "degraded"
     STALLED = "stalled"
@@ -27,6 +28,7 @@ class ComponentStatus(Enum):
 
 class SystemHealthStatus(Enum):
     """Overall system health."""
+
     HEALTHY = "healthy"
     DEGRADED = "degraded"
     CRITICAL = "critical"
@@ -35,6 +37,7 @@ class SystemHealthStatus(Enum):
 @dataclass
 class ComponentHealth:
     """Health status of a monitored component."""
+
     component_id: str
     name: str
     status: ComponentStatus = ComponentStatus.UNKNOWN
@@ -55,6 +58,7 @@ class ComponentHealth:
 @dataclass
 class ActivityEntry:
     """Single activity log entry."""
+
     timestamp: datetime
     component_id: str
     action: str
@@ -65,6 +69,7 @@ class ActivityEntry:
 @dataclass
 class TaskmasterConfig:
     """Configuration for Taskmaster monitoring."""
+
     heartbeat_interval_sec: int = 30
     stall_threshold_sec: int = 300  # 5 minutes
     max_poke_attempts: int = 3
@@ -121,11 +126,7 @@ class TaskmasterService:
         self._started_at = datetime.utcnow()
         self._task = asyncio.create_task(self._monitoring_loop())
 
-        self._log_activity(
-            component_id="taskmaster",
-            action="started",
-            details="Taskmaster monitoring started"
-        )
+        self._log_activity(component_id="taskmaster", action="started", details="Taskmaster monitoring started")
 
     async def stop_monitoring(self) -> None:
         """Stop the monitoring loop gracefully."""
@@ -143,7 +144,7 @@ class TaskmasterService:
         self._log_activity(
             component_id="taskmaster",
             action="stopped",
-            details=f"Taskmaster stopped after {self._check_count} checks, {self._poke_count} pokes"
+            details=f"Taskmaster stopped after {self._check_count} checks, {self._poke_count} pokes",
         )
 
         print("[Taskmaster] Stopped")
@@ -152,12 +153,7 @@ class TaskmasterService:
     # COMPONENT REGISTRATION
     # ==========================================================================
 
-    def register_component(
-        self,
-        component_id: str,
-        name: str,
-        health_check: Callable[[], dict[str, Any]]
-    ) -> None:
+    def register_component(self, component_id: str, name: str, health_check: Callable[[], dict[str, Any]]) -> None:
         """
         Register a component for monitoring.
 
@@ -170,17 +166,12 @@ class TaskmasterService:
                 - metadata: Dict (optional)
         """
         self._components[component_id] = (name, health_check)
-        self._component_health[component_id] = ComponentHealth(
-            component_id=component_id,
-            name=name
-        )
+        self._component_health[component_id] = ComponentHealth(component_id=component_id, name=name)
 
         print(f"[Taskmaster] Registered component: {name} ({component_id})")
 
         self._log_activity(
-            component_id=component_id,
-            action="registered",
-            details=f"Component '{name}' registered for monitoring"
+            component_id=component_id, action="registered", details=f"Component '{name}' registered for monitoring"
         )
 
     def unregister_component(self, component_id: str) -> None:
@@ -191,9 +182,7 @@ class TaskmasterService:
             del self._component_health[component_id]
 
             self._log_activity(
-                component_id=component_id,
-                action="unregistered",
-                details=f"Component '{name}' unregistered"
+                component_id=component_id, action="unregistered", details=f"Component '{name}' unregistered"
             )
 
     # ==========================================================================
@@ -218,10 +207,7 @@ class TaskmasterService:
             except Exception as e:
                 print(f"[Taskmaster] Monitoring loop error: {e}")
                 self._log_activity(
-                    component_id="taskmaster",
-                    action="error",
-                    details=f"Monitoring loop error: {e}",
-                    level="error"
+                    component_id="taskmaster", action="error", details=f"Monitoring loop error: {e}", level="error"
                 )
                 await asyncio.sleep(10)
 
@@ -261,7 +247,7 @@ class TaskmasterService:
                     component_id=component_id,
                     action="health_check_failed",
                     details=f"Health check error: {e}",
-                    level="error"
+                    level="error",
                 )
 
     async def _handle_stalled_component(self, component_id: str) -> None:
@@ -280,7 +266,7 @@ class TaskmasterService:
                 component_id=component_id,
                 action="escalated",
                 details=f"Component stalled after {health.poke_count} pokes",
-                level="critical"
+                level="critical",
             )
 
     # ==========================================================================
@@ -315,7 +301,7 @@ class TaskmasterService:
                 "time_since_active": health.time_since_active,
                 "poke_count": health.poke_count,
                 "last_error": health.last_error,
-                "metadata": health.metadata
+                "metadata": health.metadata,
             }
 
             if health.status == ComponentStatus.HEALTHY:
@@ -347,8 +333,8 @@ class TaskmasterService:
                 "checks_performed": self._check_count,
                 "pokes_sent": self._poke_count,
                 "started_at": self._started_at.isoformat() if self._started_at else None,
-                "uptime_seconds": (datetime.utcnow() - self._started_at).total_seconds() if self._started_at else 0
-            }
+                "uptime_seconds": (datetime.utcnow() - self._started_at).total_seconds() if self._started_at else 0,
+            },
         }
 
     # ==========================================================================
@@ -371,7 +357,7 @@ class TaskmasterService:
             component_id=component_id,
             action="poked",
             details=f"Manual poke sent (poke #{health.poke_count + 1})",
-            level="warning"
+            level="warning",
         )
 
         # For orchestrator components, we don't actually "poke" - just log
@@ -393,7 +379,7 @@ class TaskmasterService:
                 component_id="evolution",
                 action="manual_trigger",
                 details="Evolution cycle manually triggered",
-                level="info"
+                level="info",
             )
 
             return {"status": "success", "result": result}
@@ -403,7 +389,7 @@ class TaskmasterService:
                 component_id="evolution",
                 action="manual_trigger_failed",
                 details=f"Manual evolution trigger failed: {e}",
-                level="error"
+                level="error",
             )
             return {"status": "error", "error": str(e)}
 
@@ -421,7 +407,7 @@ class TaskmasterService:
                 component_id="crucible",
                 action="manual_check",
                 details=f"Crucible check manually triggered: {result.get('agents_retired', 0)} retired",
-                level="info"
+                level="info",
             )
 
             return {"status": "success", "result": result}
@@ -431,7 +417,7 @@ class TaskmasterService:
                 component_id="crucible",
                 action="manual_check_failed",
                 details=f"Manual Crucible check failed: {e}",
-                level="error"
+                level="error",
             )
             return {"status": "error", "error": str(e)}
 
@@ -439,27 +425,17 @@ class TaskmasterService:
     # ACTIVITY LOG
     # ==========================================================================
 
-    def _log_activity(
-        self,
-        component_id: str,
-        action: str,
-        details: str,
-        level: str = "info"
-    ) -> None:
+    def _log_activity(self, component_id: str, action: str, details: str, level: str = "info") -> None:
         """Add entry to activity log (circular buffer)."""
         entry = ActivityEntry(
-            timestamp=datetime.utcnow(),
-            component_id=component_id,
-            action=action,
-            details=details,
-            level=level
+            timestamp=datetime.utcnow(), component_id=component_id, action=action, details=details, level=level
         )
 
         self._activity_log.append(entry)
 
         # Keep only last N entries
         if len(self._activity_log) > self.config.activity_log_size:
-            self._activity_log = self._activity_log[-self.config.activity_log_size:]
+            self._activity_log = self._activity_log[-self.config.activity_log_size :]
 
     def get_activity_summary(self, limit: int = 20) -> list[dict[str, Any]]:
         """Get recent activity log entries."""
@@ -471,7 +447,7 @@ class TaskmasterService:
                 "component_id": entry.component_id,
                 "action": entry.action,
                 "details": entry.details,
-                "level": entry.level
+                "level": entry.level,
             }
             for entry in reversed(recent)  # Newest first
         ]
@@ -485,7 +461,7 @@ class TaskmasterService:
                 "component_id": entry.component_id,
                 "action": entry.action,
                 "details": entry.details,
-                "level": entry.level
+                "level": entry.level,
             }
             for entry in reversed(self._activity_log)
             if entry.level in ("warning", "error", "critical")

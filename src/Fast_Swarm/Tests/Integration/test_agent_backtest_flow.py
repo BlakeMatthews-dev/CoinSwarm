@@ -28,9 +28,7 @@ async def real_patterns(db_session: AsyncSession) -> list[dict[str, Any]]:
     # DR 2026-04-09: was `db_session.exec(...)` which is SQLModel API.
     # The conftest db_session fixture builds a plain SQLAlchemy AsyncSession
     # that only exposes `.execute()`, not `.exec()`. Use .execute().scalars().all().
-    result = await db_session.execute(
-        select(Pattern).where(Pattern.is_active.is_(True)).limit(10)
-    )
+    result = await db_session.execute(select(Pattern).where(Pattern.is_active.is_(True)).limit(10))
     patterns = result.scalars().all()
 
     # If no patterns exist, create test patterns
@@ -407,7 +405,7 @@ class TestPatternBacktestFlow:
                 "asset": "BTC",
                 "timeframe": "1h",
                 "start_ts": 1700000000000,  # 2023-11-14
-                "end_ts": 1700172800000,    # ~48h later
+                "end_ts": 1700172800000,  # ~48h later
                 "regime": "random_1h",
                 "name": "test_window_1",
                 "days": 2,
