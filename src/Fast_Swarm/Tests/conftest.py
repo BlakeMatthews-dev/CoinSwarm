@@ -6,27 +6,51 @@ Uses PostgreSQL with transaction rollback for test isolation.
 
 Note: Fast_Swarm is installed in editable mode (pip install -e .)
 so imports like `from Fast_Swarm.Agents...` work automatically.
+
+CRITICAL: This file FORCE-OVERRIDES POSTGRES_DB to coinswarm_test BEFORE
+any Fast_Swarm import, because Fast_Swarm.Database reads POSTGRES_DB at
+module-import time and bakes the live DB name into its connection URL.
+Previously POSTGRES_DB defaulted to coinswarm here, so every pytest run
+inserted fixture rows directly into the production database (12 copies of
+each fixture name accumulated by 2026-04-08). Do not weaken this without
+also fixing the Fast_Swarm.Database lazy-load timing.
 """
 
 import os
-import uuid
-from collections.abc import AsyncGenerator
-from datetime import datetime
-from typing import Any
 
-import pytest
-import pytest_asyncio
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
-from sqlmodel import SQLModel
-
-# Set test database URL - uses same PostgreSQL, different schema or rollback
+# ============================================================================
+# DATABASE ENV — MUST BE SET BEFORE ANY Fast_Swarm IMPORT
+# ============================================================================
+#
+# Tests run against coinswarm_test, never coinswarm. The env override is
+# unconditional (not setdefault) so an inherited shell env cannot leak the
+# wrong DB into the test process. To target a different DB (e.g. CI), set
+# FAST_SWARM_TEST_DB explicitly before invoking pytest.
 os.environ.setdefault("POSTGRES_HOST", "localhost")
 os.environ.setdefault("POSTGRES_PORT", "5432")
 os.environ.setdefault("POSTGRES_USER", "coinswarm")
 os.environ.setdefault("POSTGRES_PASSWORD", "coinswarm_dev_2024")
-os.environ.setdefault("POSTGRES_DB", "coinswarm")
+os.environ["POSTGRES_DB"] = os.environ.get("FAST_SWARM_TEST_DB", "coinswarm_test")
 
+# Hard guard: refuse to run if anything in the chain landed us back on
+# the production database. Better to fail loudly than to pollute it again.
+if os.environ["POSTGRES_DB"] == "coinswarm":
+    raise RuntimeError(
+        "Refusing to run pytest against POSTGRES_DB=coinswarm (live DB). "
+        "Set FAST_SWARM_TEST_DB to override; default is coinswarm_test."
+    )
+
+import uuid  # noqa: E402
+from collections.abc import AsyncGenerator  # noqa: E402
+from datetime import datetime  # noqa: E402
+from typing import Any  # noqa: E402
+
+import pytest  # noqa: E402
+import pytest_asyncio  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlmodel import SQLModel  # noqa: E402
+from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402  — has .exec()
 
 # ============================================================================
 # DATABASE FIXTURES - PostgreSQL with Transaction Rollback
@@ -36,13 +60,37 @@ os.environ.setdefault("POSTGRES_DB", "coinswarm")
 @pytest_asyncio.fixture(scope="function")
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
     """
-    Create a database session with transaction rollback.
+    Create a database session with transaction rollback — SAVEPOINT pattern.
 
-    Each test runs in a transaction that gets rolled back,
-    ensuring test isolation without polluting the database.
+    DR 2026-04-19: rewritten from the old "open tx, yield, rollback, swallow
+    ResourceClosedError" approach because the *_real.py integration tests
+    call ``await session.commit()`` mid-test. Under the old fixture those
+    commits closed the outer transaction, teardown rollback no-op'd, and
+    every committed row leaked into coinswarm_test. At the time this
+    fixture was rewritten the DB had accumulated 2823 agent rows, 4345
+    coach rows, 1525 trios — enough leakage to make count assertions like
+    `assert len(agents) == 1` silently see the pollution and return wrong
+    numbers.
+
+    Canonical SQLAlchemy 2.x SAVEPOINT pattern:
+      1. Open a connection and begin the OUTER transaction.
+      2. Build the sessionmaker with
+         `join_transaction_mode="create_savepoint"`. With this mode each
+         session.commit() releases a savepoint within the outer txn
+         instead of committing the outer txn itself.
+      3. At teardown, rollback the outer txn. Everything — including every
+         "committed" mid-test row — is rolled back atomically.
+
+    Tests that depend on the actual commit semantics (e.g. testing two
+    concurrent sessions' visibility) need a different fixture. Everything
+    else can treat session.commit() as logically committing while staying
+    isolated.
     """
+    # DR 2026-04-08: production uses psycopg (psycopg3) per Dockerfile, not
+    # asyncpg. Using the asyncpg dialect here makes the fixture fail at import
+    # time because asyncpg isn't installed in the runtime image.
     db_url = (
-        f"postgresql+asyncpg://"
+        f"postgresql+psycopg://"
         f"{os.environ['POSTGRES_USER']}:{os.environ['POSTGRES_PASSWORD']}"
         f"@{os.environ['POSTGRES_HOST']}:{os.environ['POSTGRES_PORT']}"
         f"/{os.environ['POSTGRES_DB']}"
@@ -53,11 +101,34 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
 
-    async_session_maker = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    connection = await engine.connect()
+    outer_tx = await connection.begin()
 
-    async with async_session_maker() as session, session.begin():
-        yield session
-            # Rollback happens automatically when context exits
+    # Bind session to THIS connection (not the engine) so it shares the
+    # outer_tx, and enable SAVEPOINT-mode nesting on commit.
+    async_session_maker = sessionmaker(
+        bind=connection,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
+    async with async_session_maker() as session:
+        try:
+            yield session
+        finally:
+            await session.close()
+            # Outer transaction might already be rolled back if a test
+            # called connection.close() or raised during teardown. Guard.
+            try:
+                if outer_tx.is_active:
+                    await outer_tx.rollback()
+            except Exception:
+                pass
+            try:
+                await connection.close()
+            except Exception:
+                pass
 
     await engine.dispose()
 
@@ -238,7 +309,7 @@ def sample_trade_data() -> dict[str, Any]:
 @pytest.fixture
 def sample_trades_data() -> list[dict[str, Any]]:
     """Multiple sample trades for batch tests."""
-    base_time = datetime.utcnow()
+    datetime.utcnow()
     trades = []
     for i in range(10):
         trades.append(
@@ -396,7 +467,7 @@ settings.load_profile("dev")
 # FACTORY FIXTURES - MASTER TEST ADMIN APPROVED
 # ============================================================================
 
-from Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
 
 
 @pytest.fixture
@@ -427,9 +498,9 @@ def edge_case_trades():
 # CANONICAL FIXTURES - FROZEN TEST DATA
 # ============================================================================
 
-from Tests.Fixtures.canonical_agents import CANONICAL_AGENTS
-from Tests.Fixtures.canonical_patterns import CANONICAL_PATTERNS
-from Tests.Fixtures.canonical_windows import CANONICAL_WINDOWS
+from Fast_Swarm.Tests.Fixtures.canonical_agents import CANONICAL_AGENTS
+from Fast_Swarm.Tests.Fixtures.canonical_patterns import CANONICAL_PATTERNS
+from Fast_Swarm.Tests.Fixtures.canonical_windows import CANONICAL_WINDOWS
 
 
 @pytest.fixture
@@ -466,7 +537,7 @@ def aggressive_momentum():
 # FEATURE FLAG FIXTURES
 # ============================================================================
 
-from Config.feature_flags import FLAGS, ServiceVersion, reset_flags, with_version
+from Fast_Swarm.Config.feature_flags import FLAGS, ServiceVersion, reset_flags, with_version
 
 
 @pytest.fixture

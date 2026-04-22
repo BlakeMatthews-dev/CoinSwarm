@@ -15,7 +15,6 @@ Output: data/test_data/EQUITY_BASKET/
 
 import sys
 from pathlib import Path
-from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -36,7 +35,6 @@ from Fast_Swarm.Infrastructure.Services.indicator_calculation_service import (
     compute_motion_derivatives,
     has_pandas_ta,
 )
-
 
 # =============================================================================
 # CONFIGURATION
@@ -162,17 +160,17 @@ def process_dataframe(df: pd.DataFrame, symbol: str, timeframe: str, verbose: bo
 
     # Step 1: Base indicators
     if verbose:
-        print(f"      [1/3] Computing base indicators...")
+        print("      [1/3] Computing base indicators...")
     df = calculate_indicators(df, verbose=False)
 
     # Step 2: Motion derivatives
     if verbose:
-        print(f"      [2/3] Computing motion derivatives...")
+        print("      [2/3] Computing motion derivatives...")
     df = compute_motion_derivatives(df, verbose=False)
 
     # Step 3: Cleanup
     if verbose:
-        print(f"      [3/3] Cleanup...")
+        print("      [3/3] Cleanup...")
     df = df.replace([np.inf, -np.inf], np.nan)
 
     # Convert to Polars
@@ -279,7 +277,7 @@ def main():
     print("DOWNLOAD COMPLETE")
     print("="*70)
     print(f"\nOutput directory: {OUTPUT_DIR}")
-    print(f"\nFiles created:")
+    print("\nFiles created:")
 
     total_files = 0
     for symbol, tfs in all_results.items():

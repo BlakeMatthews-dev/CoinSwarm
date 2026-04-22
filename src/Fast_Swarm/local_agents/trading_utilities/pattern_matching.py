@@ -44,12 +44,24 @@ try:
     )
 except (ImportError, ModuleNotFoundError):
     # Stubs — these are only used by legacy paper trading paths
-    calculate_entry_confirmation_bars = lambda *a, **kw: 1
-    calculate_exit_delay_bars = lambda *a, **kw: 0
-    calculate_hold_limit_periods = lambda *a, **kw: 168
-    calculate_position_size_usd = lambda *a, **kw: 1000.0
-    calculate_stop_loss = lambda *a, **kw: -5.0
-    calculate_take_profit = lambda *a, **kw: 10.0
+    def calculate_entry_confirmation_bars(*a, **kw):
+        return 1
+
+    def calculate_exit_delay_bars(*a, **kw):
+        return 0
+
+    def calculate_hold_limit_periods(*a, **kw):
+        return 168
+
+    def calculate_position_size_usd(*a, **kw):
+        return 1000.0
+
+    def calculate_stop_loss(*a, **kw):
+        return -5.0
+
+    def calculate_take_profit(*a, **kw):
+        return 10.0
+
 
 try:
     from metrics import (
@@ -67,13 +79,27 @@ except (ImportError, ModuleNotFoundError):
 
     class TradingCosts:
         """Stub for missing metrics module."""
+
         pass
-    apply_entry_costs = lambda *a, **kw: 0
-    apply_exit_costs = lambda *a, **kw: 0
-    calculate_trade_costs = lambda *a, **kw: 0
-    get_trading_costs = lambda *a, **kw: None
-    matches_all_conditions = lambda *a, **kw: False
-    matches_condition = lambda *a, **kw: False
+
+    def apply_entry_costs(*a, **kw):
+        return 0
+
+    def apply_exit_costs(*a, **kw):
+        return 0
+
+    def calculate_trade_costs(*a, **kw):
+        return 0
+
+    def get_trading_costs(*a, **kw):
+        return None
+
+    def matches_all_conditions(*a, **kw):
+        return False
+
+    def matches_condition(*a, **kw):
+        return False
+
 
 # Import core trade for compatibility
 try:
@@ -96,7 +122,9 @@ except ImportError:
 
     logger = logging.getLogger(__name__)
     LogContext = None
-    ctx = lambda *args, **kwargs: {}
+
+    def ctx(*args, **kwargs):
+        return {}
 
 
 # =============================================================================
@@ -286,9 +314,8 @@ def extract_indicators(row: dict) -> dict[str, float]:
         if col in BASE_COLS:
             continue
         val = row.get(col)
-        if val is not None and isinstance(val, (int, float)):
-            if not (math.isnan(val) or math.isinf(val)):
-                indicators[col] = float(val)
+        if val is not None and isinstance(val, (int, float)) and not (math.isnan(val) or math.isinf(val)):
+            indicators[col] = float(val)
     return indicators
 
 
@@ -711,7 +738,6 @@ def run_simulation(
     # Entry confirmation tracking
     pending_entry = False
     confirmation_count = 0
-    pending_entry_indicators = {}
 
     # Exit delay tracking
     pending_exit = False
@@ -781,7 +807,7 @@ def run_simulation(
                     pending_entry = True
                     confirmation_count = 1
                     if capture_indicators:
-                        pending_entry_indicators = extract_indicators(row_dict)
+                        extract_indicators(row_dict)
 
         elif pending_entry and not in_position:
             if matches_all_conditions(row_dict, conditions, available_cols):
@@ -807,7 +833,6 @@ def run_simulation(
             else:
                 pending_entry = False
                 confirmation_count = 0
-                pending_entry_indicators = {}
 
         elif in_position:
             hold_duration = i - entry_index
@@ -919,16 +944,22 @@ def run_simulation(
                     exit_reason = "breakeven_stop"
 
             # 4. FIXED TAKE PROFIT (only if trailing NOT enabled)
-            if not should_exit and not (use_trailing or use_dynamic_trail or use_atr_trail):
-                if net_pnl_pct >= effective_take_profit:
-                    should_exit = True
-                    exit_reason = "take_profit"
+            if (
+                not should_exit
+                and not (use_trailing or use_dynamic_trail or use_atr_trail)
+                and net_pnl_pct >= effective_take_profit
+            ):
+                should_exit = True
+                exit_reason = "take_profit"
 
             # 5. MAX HOLD TIMEOUT (only if trailing NOT enabled)
-            if not should_exit and not (use_trailing or use_dynamic_trail or use_atr_trail):
-                if hold_duration >= hold_limit:
-                    should_exit = True
-                    exit_reason = "timeout"
+            if (
+                not should_exit
+                and not (use_trailing or use_dynamic_trail or use_atr_trail)
+                and hold_duration >= hold_limit
+            ):
+                should_exit = True
+                exit_reason = "timeout"
 
             # 6. ML INDICATOR EXITS
             if not should_exit and exit_conditions:

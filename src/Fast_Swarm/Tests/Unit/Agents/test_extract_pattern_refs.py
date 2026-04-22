@@ -13,7 +13,6 @@ b) DIVISION SAFETY - empty assigned_patterns doesn't crash
 c) BOUNDARY CONDITIONS - None, empty dict, empty list all handled
 """
 
-import pytest
 
 
 # ============================================================================
@@ -324,7 +323,7 @@ class TestDeterminism:
         ]
         agent = MockAgent(assigned_patterns={"base": patterns})
 
-        embedded, refs = _extract_pattern_refs(agent)
+        embedded, _refs = _extract_pattern_refs(agent)
 
         # Order should be preserved
         assert [p["pattern_id"] for p in embedded] == ["first", "second", "third"]
@@ -409,7 +408,7 @@ class TestReturnType:
         from Fast_Swarm.Agents.Services.backtest_service import _extract_pattern_refs
 
         agent = MockAgent(assigned_patterns={"base": [make_embedded_pattern("test")]})
-        embedded, refs = _extract_pattern_refs(agent)
+        embedded, _refs = _extract_pattern_refs(agent)
 
         assert isinstance(embedded, list)
         assert all(isinstance(p, dict) for p in embedded)
@@ -419,7 +418,7 @@ class TestReturnType:
         from Fast_Swarm.Agents.Services.backtest_service import _extract_pattern_refs
 
         agent = MockAgent(assigned_patterns={"base": ["ref-1", "ref-2"]})
-        embedded, refs = _extract_pattern_refs(agent)
+        _embedded, refs = _extract_pattern_refs(agent)
 
         assert isinstance(refs, list)
         assert all(isinstance(r, str) for r in refs)

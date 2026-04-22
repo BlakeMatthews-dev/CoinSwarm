@@ -5,18 +5,13 @@ Pure evaluation functions are tested synchronously.
 Service-level functions involving DB are tested async with mocked sessions.
 """
 
-import math
-from typing import Any
 
-import pytest
 
-from Patterns.Services.pattern_matching_service import (
+from Fast_Swarm.Patterns.Services.pattern_matching_service import (
     INDICATOR_BOUNDS,
-    INDICATOR_LOOKBACK,
     INDICATORS,
     IndicatorCache,
     LogicOperator,
-    MatchResult,
     Signal,
     calculate_all_indicators,
     calculate_atr,
@@ -27,7 +22,6 @@ from Patterns.Services.pattern_matching_service import (
     calculate_rsi,
     calculate_stochastic,
     calculate_williams_r,
-    get_indicator_bounds,
     get_indicator_lookback,
     has_sufficient_data,
     match_condition,
@@ -42,7 +36,6 @@ from Patterns.Services.pattern_matching_service import (
     validate_condition,
     validate_indicator,
 )
-
 
 # =============================================================================
 # Condition Evaluation Tests
@@ -253,7 +246,7 @@ class TestMultiConditionLogic:
             {"indicator": "rsi", "min": 0, "max": 30},  # fails
             {"indicator": "adx", "min": 50, "max": 100},  # passes
         ]
-        matched, count, total = match_conditions_and(indicators, conditions)
+        matched, count, _total = match_conditions_and(indicators, conditions)
         assert matched is False
         assert count == 1
 
@@ -264,7 +257,7 @@ class TestMultiConditionLogic:
             {"indicator": "rsi", "min": 0, "max": 30},  # fails
             {"indicator": "adx", "min": 50, "max": 100},  # passes
         ]
-        matched, count, total = match_conditions_or(indicators, conditions)
+        matched, count, _total = match_conditions_or(indicators, conditions)
         assert matched is True
         assert count == 1
 
@@ -275,19 +268,19 @@ class TestMultiConditionLogic:
             {"indicator": "rsi", "min": 0, "max": 30},
             {"indicator": "adx", "min": 50, "max": 100},
         ]
-        matched, count, total = match_conditions_or(indicators, conditions)
+        matched, count, _total = match_conditions_or(indicators, conditions)
         assert matched is False
         assert count == 0
 
     def test_empty_conditions_and_returns_true(self):
         """AND with empty conditions returns True (vacuously true)."""
-        matched, count, total = match_conditions_and({}, [])
+        matched, _count, total = match_conditions_and({}, [])
         assert matched is True
         assert total == 0
 
     def test_empty_conditions_or_returns_false(self):
         """OR with empty conditions returns False (nothing to match)."""
-        matched, count, total = match_conditions_or({}, [])
+        matched, _count, _total = match_conditions_or({}, [])
         assert matched is False
 
     def test_match_conditions_dispatches_correctly(self):
@@ -562,18 +555,18 @@ class TestValidation:
     def test_validate_condition_min_gt_max(self):
         """Condition with min > max is invalid."""
         cond = {"indicator": "rsi", "min": 80, "max": 20}
-        valid, msg = validate_condition(cond)
+        valid, _msg = validate_condition(cond)
         assert valid is False
 
     def test_validate_condition_not_dict(self):
         """Non-dict condition is invalid."""
-        valid, msg = validate_condition("not a dict")
+        valid, _msg = validate_condition("not a dict")
         assert valid is False
 
     def test_validate_unknown_indicator_in_condition(self):
         """Condition with unknown indicator is invalid."""
         cond = {"indicator": "fake", "min": 0, "max": 100}
-        valid, msg = validate_condition(cond)
+        valid, _msg = validate_condition(cond)
         assert valid is False
 
 

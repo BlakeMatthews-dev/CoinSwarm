@@ -5,10 +5,9 @@ Source of truth: Master_plan.md (Economic Assumptions)
 Tests that verify economic assumptions about fees, spreads, and data.
 """
 
-import pytest
 
-from Agents.Services.fitness_service import calculate_fitness
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Agents.Services.fitness_service import calculate_fitness
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 
 class TestFeeAssumptions:

@@ -14,6 +14,7 @@ These tests verify the orchestrator maintains economic validity:
 4. Phase isolation (one thing at a time)
 """
 
+from pathlib import Path
 
 import pytest
 
@@ -95,16 +96,23 @@ class TestBatchConfiguration:
     """CONTRACT: Batch sizes are reasonable for system resources."""
 
     def test_patterns_per_batch_reasonable(self):
-        """CONTRACT: Patterns per batch is between 5 and 100."""
-        assert 5 <= BacktestOrchestrator.PATTERNS_PER_BATCH <= 100
+        """CONTRACT: Patterns per batch in a sane range for a single cycle.
+        Default is 500 (DR 2026-04-06); upper bound kept at 1000 to catch
+        accidental orders-of-magnitude increases."""
+        assert 5 <= BacktestOrchestrator.PATTERNS_PER_BATCH <= 1000
 
     def test_agents_per_batch_reasonable(self):
-        """CONTRACT: Agents per batch is between 5 and 50."""
-        assert 5 <= BacktestOrchestrator.AGENTS_PER_BATCH <= 50
+        """CONTRACT: Agents per batch in a sane range.
+        Default is 100; upper bound 200 is the lock-contention limit on the
+        inner-loop session."""
+        assert 5 <= BacktestOrchestrator.AGENTS_PER_BATCH <= 200
 
     def test_windows_per_batch_reasonable(self):
-        """CONTRACT: Windows per batch is between 10 and 200."""
-        assert 10 <= BacktestOrchestrator.WINDOWS_PER_BATCH <= 200
+        """CONTRACT: Windows per batch in the 1..50 range.
+        Default is 1 (the orchestrator tests one window at a time across a
+        50-window inner loop — DR 2026-04-06 changed from bulk-load to
+        sequential). Upper bound 50 prevents accidental bulk reintroduction."""
+        assert 1 <= BacktestOrchestrator.WINDOWS_PER_BATCH <= 50
 
     def test_cooldown_exists(self):
         """CONTRACT: Cooldown between cycles prevents resource exhaustion."""
@@ -252,7 +260,7 @@ class TestPriorityIsolation:
         import Fast_Swarm.System.Services.orchestrator as orch_module
 
         # Check the module doesn't import stream/collection modules
-        module_source = open(orch_module.__file__).read()
+        module_source = Path(orch_module.__file__).read_text()
         assert "stream_manager" not in module_source
         assert "data_collector" not in module_source
 
@@ -260,5 +268,5 @@ class TestPriorityIsolation:
         """CONTRACT: Orchestrator uses async sessions (non-blocking)."""
         import Fast_Swarm.System.Services.orchestrator as orch_module
 
-        module_source = open(orch_module.__file__).read()
+        module_source = Path(orch_module.__file__).read_text()
         assert "AsyncSession" in module_source or "async_session_maker" in module_source

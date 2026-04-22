@@ -107,7 +107,7 @@ class TestPatternMatcher:
 
         # RSI at 50 - should not trigger
         indicators = {"RSI_14": 50.0}
-        should_enter, confidence = matcher.should_enter(indicators)
+        should_enter, _confidence = matcher.should_enter(indicators)
 
         assert should_enter is False
 
@@ -399,7 +399,7 @@ class TestMockBacktestIntegration:
         from Fast_Swarm.local_agents.core.traits import AgentTraits
 
         # Create a minimal agent record with RSI pattern
-        traits = AgentTraits()
+        AgentTraits()
         agent = AgentRecord(
             agent_id="test-agent-001",
             agent_name="Test Agent",
@@ -472,7 +472,7 @@ class TestMFEMAETracking:
         entry_price = 100.0
         price_history = [101, 105, 103, 102]  # Peak at 105
 
-        mfe, mae = calculate_mfe_mae(entry_price, price_history, "long")
+        mfe, _mae = calculate_mfe_mae(entry_price, price_history, "long")
 
         assert mfe == 5.0  # 5% up from entry
 
@@ -483,7 +483,7 @@ class TestMFEMAETracking:
         entry_price = 100.0
         price_history = [98, 95, 97, 102]  # Trough at 95
 
-        mfe, mae = calculate_mfe_mae(entry_price, price_history, "long")
+        _mfe, mae = calculate_mfe_mae(entry_price, price_history, "long")
 
         assert mae == -5.0  # 5% down from entry
 

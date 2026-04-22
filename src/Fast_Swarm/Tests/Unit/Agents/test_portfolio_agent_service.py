@@ -7,15 +7,13 @@ order execution, and edge cases.
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 
 from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
-    ALLOWED_CLOSE_FRACTIONS,
     ExchangeClient,
-    OrderResult,
     OrderSide,
     OrderStatus,
     OrderType,
@@ -27,7 +25,6 @@ from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
     RiskLimits,
     TradeCommand,
 )
-
 
 # =============================================================================
 # Fixtures

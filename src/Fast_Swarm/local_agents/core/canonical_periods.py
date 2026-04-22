@@ -140,9 +140,9 @@ CANONICAL_PERIODS = {
 
 
 def get_canonical_periods_for_backtesting(
-    assets: list[str] = None,
-    timeframes: list[str] = None,
-    regimes: list[str] = None,
+    assets: list[str] | None = None,
+    timeframes: list[str] | None = None,
+    regimes: list[str] | None = None,
 ) -> list[dict]:
     """
     Get canonical periods formatted for backtest_agents().

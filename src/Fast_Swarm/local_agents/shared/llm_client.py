@@ -75,10 +75,10 @@ class OllamaClient:
 
     def __init__(
         self,
-        base_url: str = None,
-        model: str = None,
-        timeout: int = None,
-        max_retries: int = None,
+        base_url: str | None = None,
+        model: str | None = None,
+        timeout: int | None = None,
+        max_retries: int | None = None,
     ):
         """
         Initialize Ollama client.

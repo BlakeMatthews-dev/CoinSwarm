@@ -26,15 +26,15 @@ import asyncio
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from ...Agents.Models.agent_models import Agent
-from ...Infrastructure.Models.exchange_models import LiveTradeUnified
 from ...exchanges.cryptocom_rest import CryptoComRESTClient, create_cryptocom_client
+from ...Infrastructure.Models.exchange_models import LiveTradeUnified
 
 logger = logging.getLogger(__name__)
 
@@ -162,14 +162,14 @@ class AgentLiveTradingService:
             "symbols": symbols,
             "positions": {},  # symbol -> position info
             "open_orders": {},  # order_id -> order info
-            "started_at": datetime.now(timezone.utc),
+            "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
             "paused": False,
             "max_position_pct": risk.get("max_position_pct", 0.25),
             "max_daily_trades": risk.get("max_daily_trades", 10),
             "daily_trades": 0,
-            "daily_reset": datetime.now(timezone.utc).date(),
+            "daily_reset": datetime.now(UTC).date(),
         }
 
         logger.info(
@@ -206,7 +206,7 @@ class AgentLiveTradingService:
             return {"error": "Agent not actively live trading", "agent_id": agent_id}
 
         agent_info = self.active_agents.pop(agent_id)
-        duration = datetime.now(timezone.utc) - agent_info["started_at"]
+        duration = datetime.now(UTC) - agent_info["started_at"]
 
         # Cancel any open orders for this agent
         cancelled = await self._cancel_open_orders(agent_id, agent_info)
@@ -273,7 +273,7 @@ class AgentLiveTradingService:
             return None
 
         # Reset daily trade counter if new day
-        today = datetime.now(timezone.utc).date()
+        today = datetime.now(UTC).date()
         if agent_info["daily_reset"] != today:
             agent_info["daily_trades"] = 0
             agent_info["daily_reset"] = today
@@ -497,7 +497,7 @@ class AgentLiveTradingService:
             "size": size,
             "size_usd": position_size_usd,
             "regime": regime,
-            "placed_at": datetime.now(timezone.utc),
+            "placed_at": datetime.now(UTC),
         }
 
         # Record trade as "pending" in database
@@ -509,7 +509,7 @@ class AgentLiveTradingService:
             venue_type="perp",
             symbol=symbol,
             side=side,
-            entry_time=datetime.now(timezone.utc),
+            entry_time=datetime.now(UTC),
             requested_price=Decimal(str(price)),
             size=Decimal(str(size)),
             size_usd=Decimal(str(position_size_usd)),
@@ -518,7 +518,7 @@ class AgentLiveTradingService:
             order_id=order_id,
             regime=regime,
             trading_mode="mvp_live",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         session.add(trade)
         await session.commit()
@@ -599,7 +599,7 @@ class AgentLiveTradingService:
             "is_exit": True,
             "limit_price": limit_price,
             "size": size,
-            "placed_at": datetime.now(timezone.utc),
+            "placed_at": datetime.now(UTC),
         }
 
         logger.info(
@@ -691,17 +691,17 @@ class AgentLiveTradingService:
         )
         trade = result.first()
         if trade:
-            trade.exit_time = datetime.now(timezone.utc)
+            trade.exit_time = datetime.now(UTC)
             trade.exit_price = Decimal(str(fill_price))
             trade.pnl_pct = pnl_pct * 100
             trade.pnl_usd = Decimal(str(pnl_usd))
             trade.realized_pnl = Decimal(str(pnl_usd))
             trade.duration_seconds = int(
-                (datetime.now(timezone.utc) - position["entry_time"]).total_seconds()
+                (datetime.now(UTC) - position["entry_time"]).total_seconds()
             )
             trade.status = "closed"
             trade.exit_reason = reason
-            trade.updated_at = datetime.now(timezone.utc)
+            trade.updated_at = datetime.now(UTC)
             session.add(trade)
             await session.commit()
 
@@ -793,8 +793,8 @@ class AgentLiveTradingService:
 
                 else:
                     # Check for timeout (5 min unfilled -> cancel)
-                    placed_at = order_info.get("placed_at", datetime.now(timezone.utc))
-                    elapsed = (datetime.now(timezone.utc) - placed_at).total_seconds()
+                    placed_at = order_info.get("placed_at", datetime.now(UTC))
+                    elapsed = (datetime.now(UTC) - placed_at).total_seconds()
 
                     if elapsed > self.ORDER_TIMEOUT:
                         logger.info(
@@ -868,17 +868,17 @@ class AgentLiveTradingService:
             )
             trade = result.first()
             if trade:
-                trade.exit_time = datetime.now(timezone.utc)
+                trade.exit_time = datetime.now(UTC)
                 trade.exit_price = Decimal(str(fill_price))
                 trade.pnl_pct = pnl_pct * 100
                 trade.pnl_usd = Decimal(str(pnl_usd))
                 trade.realized_pnl = Decimal(str(pnl_usd))
                 trade.duration_seconds = int(
-                    (datetime.now(timezone.utc) - position["entry_time"]).total_seconds()
+                    (datetime.now(UTC) - position["entry_time"]).total_seconds()
                 )
                 trade.status = "closed"
                 trade.exit_reason = "signal"
-                trade.updated_at = datetime.now(timezone.utc)
+                trade.updated_at = datetime.now(UTC)
                 session.add(trade)
                 await session.commit()
 
@@ -922,7 +922,7 @@ class AgentLiveTradingService:
                 "entry_price": fill_price,
                 "size": order_info["size"],
                 "size_usd": order_info["size_usd"],
-                "entry_time": datetime.now(timezone.utc),
+                "entry_time": datetime.now(UTC),
             }
             agent_info["trades_count"] += 1
 
@@ -935,7 +935,7 @@ class AgentLiveTradingService:
                 trade.entry_price = Decimal(str(fill_price))
                 trade.slippage_pct = slippage_pct
                 trade.status = "open"
-                trade.updated_at = datetime.now(timezone.utc)
+                trade.updated_at = datetime.now(UTC)
                 session.add(trade)
                 await session.commit()
 
@@ -1073,7 +1073,7 @@ class AgentLiveTradingService:
             return {"error": "Agent already paused"}
 
         agent_info["paused"] = True
-        agent_info["paused_at"] = datetime.now(timezone.utc)
+        agent_info["paused_at"] = datetime.now(UTC)
 
         logger.info("Paused LIVE trading for agent %s", agent_id[:8])
         return {
@@ -1095,7 +1095,7 @@ class AgentLiveTradingService:
         paused_at = agent_info.pop("paused_at", None)
         pause_duration = 0
         if paused_at:
-            pause_duration = (datetime.now(timezone.utc) - paused_at).total_seconds()
+            pause_duration = (datetime.now(UTC) - paused_at).total_seconds()
 
         logger.info("Resumed LIVE trading for agent %s (paused %.0fs)", agent_id[:8], pause_duration)
         return {
@@ -1197,7 +1197,7 @@ class AgentLiveTradingService:
                 len(info["positions"]) for info in self.active_agents.values()
             ),
             "discrepancies": discrepancies,
-            "synced_at": datetime.now(timezone.utc).isoformat(),
+            "synced_at": datetime.now(UTC).isoformat(),
         }
 
     # =========================================================================

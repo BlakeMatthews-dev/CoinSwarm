@@ -4,14 +4,15 @@ Multi-Agent Jerk Threshold Analysis
 Tests jerk thresholds across 11 high-performing agents on volatile periods.
 """
 
-import polars as pl
-from pathlib import Path
-from datetime import datetime, timezone
-from dataclasses import dataclass
-from typing import Optional, List, Tuple, Dict, Any
-from enum import Enum
-import sys
 import json
+import sys
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
@@ -63,7 +64,7 @@ class ConfigurableBearProtection:
             return False
         return acc > self.config.entry_acc_threshold
 
-    def evaluate(self, row: dict) -> Tuple[Regime, float]:
+    def evaluate(self, row: dict) -> tuple[Regime, float]:
         exit_signals = []
         entry_signals = []
 
@@ -108,7 +109,7 @@ TEST_WINDOW = {
     "symbol": "BTC",
     "start": datetime(2020, 1, 15, 0, 0, 0),
     "end": datetime(2020, 5, 15, 0, 0, 0),
-    "type": "volatile"
+    "type": "volatile",
 }
 
 
@@ -125,8 +126,8 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
         print(f"  Error loading data for {symbol}: {e}")
         return None
 
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
@@ -136,12 +137,10 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -154,17 +153,16 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     return result
 
 
-def get_agents_by_rank(ranks: List[int]) -> List[Dict]:
+def get_agents_by_rank(ranks: list[int]) -> list[dict]:
     """Get specific agents by their rank in the performance list."""
     import psycopg2
 
     conn = psycopg2.connect(
-        host="localhost", port="5432", database="coinswarm",
-        user="coinswarm", password="coinswarm_dev_2024"
+        host="localhost", port="5432", database="coinswarm", user="coinswarm", password="coinswarm_dev_2024"
     )
     cur = conn.cursor()
 
-    cur.execute('''
+    cur.execute("""
         SELECT
             id,
             name,
@@ -181,7 +179,7 @@ def get_agents_by_rank(ranks: List[int]) -> List[Dict]:
             COALESCE(sortino_ratio, 0) DESC,
             COALESCE(total_pnl, 0) DESC
         LIMIT 20
-    ''')
+    """)
 
     rows = cur.fetchall()
     cur.close()
@@ -192,26 +190,28 @@ def get_agents_by_rank(ranks: List[int]) -> List[Dict]:
         rank = i + 1
         if rank in ranks:
             agent_id, name, traits, patterns, sortino, pnl, trades = row
-            agents.append({
-                "rank": rank,
-                "id": agent_id,
-                "name": name,
-                "traits": traits or {},
-                "patterns": (patterns or {}).get("base", []),
-                "sortino": sortino or 0,
-                "pnl": pnl or 0,
-                "trades": trades or 0
-            })
+            agents.append(
+                {
+                    "rank": rank,
+                    "id": agent_id,
+                    "name": name,
+                    "traits": traits or {},
+                    "patterns": (patterns or {}).get("base", []),
+                    "sortino": sortino or 0,
+                    "pnl": pnl or 0,
+                    "trades": trades or 0,
+                }
+            )
 
     return agents
 
 
-def check_pattern_entry(pattern: dict, indicators: dict, min_confidence: float = 0.3) -> Tuple[bool, float]:
+def check_pattern_entry(pattern: dict, indicators: dict, min_confidence: float = 0.3) -> tuple[bool, float]:
     matcher = PatternMatcher(pattern=pattern, min_confidence=min_confidence)
     return matcher.should_enter(indicators)
 
 
-def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None) -> Dict[str, Any]:
+def simulate(df, traits, patterns, config: JerkThresholdConfig | None = None) -> dict[str, Any]:
     service = ConfigurableBearProtection(config) if config else None
 
     risk_tolerance = traits.get("risk_tolerance", 0.5)
@@ -267,18 +267,20 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
             if should_exit:
                 pnl = position["size"] * pnl_pct
                 capital += pnl
-                trades.append({
-                    "entry_price": entry_price,
-                    "exit_price": price,
-                    "pnl_pct": pnl_pct,
-                    "pnl": pnl,
-                    "reason": exit_reason
-                })
+                trades.append(
+                    {
+                        "entry_price": entry_price,
+                        "exit_price": price,
+                        "pnl_pct": pnl_pct,
+                        "pnl": pnl,
+                        "reason": exit_reason,
+                    }
+                )
                 position = None
 
         if not position:
             for pattern in patterns:
-                should_enter, confidence = check_pattern_entry(pattern, indicators)
+                should_enter, _confidence = check_pattern_entry(pattern, indicators)
                 if should_enter:
                     if config and regime == Regime.DEFENSIVE:
                         blocked_entries += 1
@@ -289,10 +291,7 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
                         size = min(size, capital * max_pos)
 
                     if size > 0:
-                        position = {
-                            "entry_price": price,
-                            "size": size
-                        }
+                        position = {"entry_price": price, "size": size}
                     break
 
         if capital > peak:
@@ -306,13 +305,15 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
         pnl_pct = (final_price - position["entry_price"]) / position["entry_price"]
         pnl = position["size"] * pnl_pct
         capital += pnl
-        trades.append({
-            "entry_price": position["entry_price"],
-            "exit_price": final_price,
-            "pnl_pct": pnl_pct,
-            "pnl": pnl,
-            "reason": "end_of_period"
-        })
+        trades.append(
+            {
+                "entry_price": position["entry_price"],
+                "exit_price": final_price,
+                "pnl_pct": pnl_pct,
+                "pnl": pnl,
+                "reason": "end_of_period",
+            }
+        )
 
     total_return = (capital - initial_capital) / initial_capital
     wins = len([t for t in trades if t["pnl"] > 0])
@@ -325,7 +326,7 @@ def simulate(df, traits, patterns, config: Optional[JerkThresholdConfig] = None)
         "max_drawdown": max_dd,
         "regime_hours": regime_counts,
         "veto_exits": veto_exits,
-        "blocked_entries": blocked_entries
+        "blocked_entries": blocked_entries,
     }
 
 
@@ -356,17 +357,19 @@ def run_multi_agent_test():
     print(f"Loaded {len(agents)} agents")
 
     for agent in agents:
-        print(f"  #{agent['rank']}: {agent['name'][:40]} ({len(agent['patterns'])} patterns, Sortino: {agent['sortino']:.2f})")
+        print(
+            f"  #{agent['rank']}: {agent['name'][:40]} ({len(agent['patterns'])} patterns, Sortino: {agent['sortino']:.2f})"
+        )
 
     all_results = {
         "metadata": {
             "run_date": datetime.now().isoformat(),
             "window": TEST_WINDOW["name"],
             "total_hours": total_hours,
-            "jerk_thresholds": JERK_THRESHOLDS
+            "jerk_thresholds": JERK_THRESHOLDS,
         },
         "by_agent": {},
-        "aggregate": {}
+        "aggregate": {},
     }
 
     # Test each agent
@@ -385,37 +388,30 @@ def run_multi_agent_test():
 
         if baseline["total_trades"] == 0:
             print("  (No trades - skipping threshold tests)")
-            all_results["by_agent"][agent_name] = {
-                "baseline": baseline,
-                "note": "No trades in this period"
-            }
+            all_results["by_agent"][agent_name] = {"baseline": baseline, "note": "No trades in this period"}
             continue
 
-        all_results["by_agent"][agent_name] = {
-            "baseline": baseline,
-            "thresholds": {}
-        }
+        all_results["by_agent"][agent_name] = {"baseline": baseline, "thresholds": {}}
 
         print(f"\n{'Jerk':<6} | {'Return':<9} | {'BP Delta':<9} | {'Trades':<6} | {'Vetoes':<6} | {'Blocked':<7}")
         print("-" * 55)
 
         for jerk_thresh in JERK_THRESHOLDS:
-            config = JerkThresholdConfig(
-                name=f"jerk_{abs(jerk_thresh):.1f}",
-                jerk_threshold=jerk_thresh
-            )
+            config = JerkThresholdConfig(name=f"jerk_{abs(jerk_thresh):.1f}", jerk_threshold=jerk_thresh)
 
             result = simulate(df, traits, patterns, config)
             bp_delta = result["total_return"] - baseline["total_return"]
 
-            print(f"{jerk_thresh:<6.1f} | {result['total_return']:>+7.2%} | {bp_delta:>+7.2%} | {result['total_trades']:>4} | {result['veto_exits']:>4} | {result['blocked_entries']:>5}")
+            print(
+                f"{jerk_thresh:<6.1f} | {result['total_return']:>+7.2%} | {bp_delta:>+7.2%} | {result['total_trades']:>4} | {result['veto_exits']:>4} | {result['blocked_entries']:>5}"
+            )
 
             all_results["by_agent"][agent_name]["thresholds"][f"{jerk_thresh:.1f}"] = {
                 "total_return": result["total_return"],
                 "bp_delta": bp_delta,
                 "total_trades": result["total_trades"],
                 "veto_exits": result["veto_exits"],
-                "blocked_entries": result["blocked_entries"]
+                "blocked_entries": result["blocked_entries"],
             }
 
     # Aggregate analysis
@@ -423,7 +419,9 @@ def run_multi_agent_test():
     print("AGGREGATE ANALYSIS ACROSS ALL AGENTS")
     print("=" * 80)
 
-    print(f"\n{'Jerk':<6} | {'Avg BP Delta':<12} | {'Total Vetoes':<12} | {'Total Blocked':<13} | {'Agents Helped':<12}")
+    print(
+        f"\n{'Jerk':<6} | {'Avg BP Delta':<12} | {'Total Vetoes':<12} | {'Total Blocked':<13} | {'Agents Helped':<12}"
+    )
     print("-" * 70)
 
     aggregate_data = []
@@ -446,15 +444,19 @@ def run_multi_agent_test():
 
         avg_bp_delta = sum(bp_deltas) / len(bp_deltas) if bp_deltas else 0
 
-        aggregate_data.append({
-            "threshold": jerk_thresh,
-            "avg_bp_delta": avg_bp_delta,
-            "total_vetoes": total_vetoes,
-            "total_blocked": total_blocked,
-            "agents_helped": agents_helped
-        })
+        aggregate_data.append(
+            {
+                "threshold": jerk_thresh,
+                "avg_bp_delta": avg_bp_delta,
+                "total_vetoes": total_vetoes,
+                "total_blocked": total_blocked,
+                "agents_helped": agents_helped,
+            }
+        )
 
-        print(f"{jerk_thresh:<6.1f} | {avg_bp_delta:>+10.2%} | {total_vetoes:>10} | {total_blocked:>11} | {agents_helped:>10}")
+        print(
+            f"{jerk_thresh:<6.1f} | {avg_bp_delta:>+10.2%} | {total_vetoes:>10} | {total_blocked:>11} | {agents_helped:>10}"
+        )
 
     all_results["aggregate"] = aggregate_data
 
@@ -475,14 +477,16 @@ def run_multi_agent_test():
     prev_helped = None
     for agg in aggregate_data:
         if prev_helped is not None and agg["agents_helped"] < prev_helped:
-            print(f"Protection drops at jerk < {agg['threshold']:.1f}: {prev_helped} -> {agg['agents_helped']} agents helped")
+            print(
+                f"Protection drops at jerk < {agg['threshold']:.1f}: {prev_helped} -> {agg['agents_helped']} agents helped"
+            )
         prev_helped = agg["agents_helped"]
 
     # Save results
     output_path = Path(__file__).parent.parent.parent.parent.parent / "data" / "multi_agent_jerk_results.json"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(output_path, "w") as f:
+    with output_path.open("w") as f:
         json.dump(all_results, f, indent=2, default=str)
 
     print(f"\n\nResults saved to: {output_path}")

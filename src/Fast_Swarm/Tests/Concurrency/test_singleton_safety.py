@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pytest
 
-from Agents.Services.fitness_service import calculate_fitness
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Agents.Services.fitness_service import calculate_fitness
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 # =============================================================================
 # TEST: Fitness Calculation Thread Safety
@@ -174,7 +174,7 @@ class TestNoStateLeakage:
 
         # Second calculation with negative trades
         negative_trades = TradeFactory.all_losers(count=20)
-        result2 = calculate_fitness(negative_trades)
+        calculate_fitness(negative_trades)
 
         # Third calculation same as first - should match
         result3 = calculate_fitness(positive_trades)

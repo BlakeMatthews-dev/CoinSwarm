@@ -7,13 +7,11 @@ population stats, and edge cases.
 All tests use AsyncMock for DB sessions (no real database required).
 """
 
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import pytest_asyncio
 
 from Fast_Swarm.Agents.Services.ranking_service import AgentRankingService
-
 
 # =============================================================================
 # Helpers

@@ -5,12 +5,11 @@ Uses join_asof for efficient timeframe alignment (like backtest_triple_timeframe
 Compares original MTF vs MTF+ADX at realistic position sizes (no leverage).
 """
 
-import polars as pl
-import numpy as np
+from dataclasses import dataclass
 from pathlib import Path
-from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Optional
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 

@@ -153,13 +153,14 @@ def expectancy_multiplier(ev_pct: float) -> float:
         Multiplier in range [0, 1.5].
         0 if EV <= 0 (gate closed).
     """
-    # Handle special values
-    if math.isnan(ev_pct):
+    # Handle special values — non-finite inputs are never a trustworthy
+    # signal. +inf used to return 1.5 (the cap), but a strategy that
+    # computes infinite expectancy has a divide-by-zero bug upstream;
+    # rejecting the value prevents that bug from ballooning into a 1.5x
+    # fitness boost. test_positive_inf in test_ev_gate_consistency pins
+    # this.
+    if math.isnan(ev_pct) or math.isinf(ev_pct):
         return 0.0
-    if ev_pct == float("-inf"):
-        return 0.0
-    if ev_pct == float("inf"):
-        return 1.5
 
     # Gate closed for non-positive EV
     if ev_pct <= 0:
@@ -520,7 +521,7 @@ def _pattern_normalized_contribution(
         Contribution in range [0, weight].
     """
     if not math.isfinite(value):
-        return weight / 2 if not invert else weight / 2  # Neutral default
+        return weight / 2  # Neutral default
 
     # Clamp to bounds
     value = max(min_val, min(max_val, value))

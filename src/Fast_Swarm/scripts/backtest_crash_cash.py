@@ -11,19 +11,17 @@ This tests whether bear protection can improve returns by going to cash
 during crashes and re-entering on strength.
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DATA_DIR = PROJECT_ROOT / "data" / "test_data" / "SP50_DOW30"
 CAPITAL_PER_ASSET = 1000
@@ -37,7 +35,7 @@ def compute_sortino(returns: list) -> float:
     downside_std = (sum(downside) / len(downside)) ** 0.5
     if downside_std == 0:
         return 0.0
-    return (mean_ret / downside_std) * (252 ** 0.5)
+    return (mean_ret / downside_std) * (252**0.5)
 
 
 def compute_max_drawdown(equity_curve: list) -> float:
@@ -60,36 +58,47 @@ def load_all_symbols() -> dict:
         symbol = f.stem.replace("_1d", "")
         try:
             df = pl.read_parquet(f).sort("timestamp")
-            deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                          "close_jerk_zscore", "ADX_14_jerk_zscore"]
+            deriv_cols = [
+                "close_velocity_zscore",
+                "close_acceleration_zscore",
+                "close_jerk_zscore",
+                "ADX_14_jerk_zscore",
+            ]
             actual = [c for c in deriv_cols if c in df.columns or c.lower() in df.columns]
             data[symbol] = {"df": df, "rows": df.to_dicts(), "deriv_cols": actual}
-        except:
+        except Exception:
             pass
     return data
 
 
 def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState:
     ts = row.get("timestamp", datetime.now())
+
     def get_val(target):
         for c in deriv_cols:
             if target.lower() in c.lower() and c in row:
                 return row[c]
         return None
+
     return MarketState(
-        time=ts, symbol=symbol,
-        tf_1h_vel=get_val("velocity"), tf_1h_acc=get_val("acceleration"),
+        time=ts,
+        symbol=symbol,
+        tf_1h_vel=get_val("velocity"),
+        tf_1h_acc=get_val("acceleration"),
         tf_1h_adx_jerk=get_val("adx"),
-        tf_4h_vel=get_val("velocity"), tf_4h_acc=get_val("acceleration"),
+        tf_4h_vel=get_val("velocity"),
+        tf_4h_acc=get_val("acceleration"),
         tf_4h_adx_jerk=get_val("adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
 def run_backtest():
-    print("="*80)
+    print("=" * 80)
     print("CRASH-TO-CASH STRATEGY")
-    print("="*80)
+    print("=" * 80)
     print()
     print("Rules:")
     print("  1. Start with $1000 per asset")
@@ -99,7 +108,7 @@ def run_backtest():
     print()
 
     if not DATA_DIR.exists():
-        print(f"ERROR: Run download_sp50_dow30.py first")
+        print("ERROR: Run download_sp50_dow30.py first")
         return
 
     print("Loading data...")
@@ -110,7 +119,7 @@ def run_backtest():
     # Common timestamps
     all_ts = None
     for sym in symbols:
-        ts_set = set(row["timestamp"] for row in data[sym]["rows"])
+        ts_set = {row["timestamp"] for row in data[sym]["rows"]}
         all_ts = ts_set if all_ts is None else all_ts & ts_set
     common_ts = sorted(all_ts)
     years = len(common_ts) / 252
@@ -141,7 +150,6 @@ def run_backtest():
     # CRASH-TO-CASH: Sell to cash on DEFENSIVE, buy on AGGRESSIVE
     # ==========================================================================
     ctc_shares = {sym: CAPITAL_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in symbols}
-    ctc_cash = 0.0  # Cash from selling
     ctc_equity = [total_capital]
     ctc_returns = []
     ctc_sells = 0
@@ -149,8 +157,8 @@ def run_backtest():
     ctc_events = []  # Log events
 
     # Track which symbols are "in cash" (sold but waiting to re-buy)
-    in_cash = {sym: False for sym in symbols}
-    cash_per_symbol = {sym: 0.0 for sym in symbols}  # Track cash from each symbol sale
+    in_cash = dict.fromkeys(symbols, False)
+    cash_per_symbol = dict.fromkeys(symbols, 0.0)  # Track cash from each symbol sale
 
     warmup = 21  # Need some data for signals
     print(f"\nBacktesting {len(common_ts) - warmup:,} days...")
@@ -183,13 +191,9 @@ def run_backtest():
                 ctc_shares[sym] = 0
                 in_cash[sym] = True
                 ctc_sells += 1
-                ctc_events.append({
-                    "date": ts.date(),
-                    "action": "SELL",
-                    "symbol": sym,
-                    "value": sell_value,
-                    "regime": "DEFENSIVE"
-                })
+                ctc_events.append(
+                    {"date": ts.date(), "action": "SELL", "symbol": sym, "value": sell_value, "regime": "DEFENSIVE"}
+                )
 
             # Rule 3: AGGRESSIVE and we have cash for this symbol -> buy back
             elif regime == Regime.AGGRESSIVE and in_cash[sym] and cash_per_symbol[sym] > 0:
@@ -198,13 +202,9 @@ def run_backtest():
                 cash_per_symbol[sym] = 0
                 in_cash[sym] = False
                 ctc_buys += 1
-                ctc_events.append({
-                    "date": ts.date(),
-                    "action": "BUY",
-                    "symbol": sym,
-                    "shares": buy_shares,
-                    "regime": "AGGRESSIVE"
-                })
+                ctc_events.append(
+                    {"date": ts.date(), "action": "BUY", "symbol": sym, "shares": buy_shares, "regime": "AGGRESSIVE"}
+                )
 
         # Calculate total equity (shares + cash)
         shares_value = sum(ctc_shares[sym] * prices[sym][i] for sym in symbols)
@@ -220,17 +220,17 @@ def run_backtest():
     # RESULTS
     # ==========================================================================
     print()
-    print("="*80)
+    print("=" * 80)
     print("RESULTS")
-    print("="*80)
+    print("=" * 80)
 
     bh_roi = (bh_equity[-1] / total_capital - 1) * 100
-    bh_cagr = ((bh_equity[-1] / total_capital) ** (1/years) - 1) * 100
+    bh_cagr = ((bh_equity[-1] / total_capital) ** (1 / years) - 1) * 100
     bh_sortino = compute_sortino(bh_returns)
     bh_maxdd = compute_max_drawdown(bh_equity)
 
     ctc_roi = (ctc_equity[-1] / total_capital - 1) * 100
-    ctc_cagr = ((ctc_equity[-1] / total_capital) ** (1/years) - 1) * 100
+    ctc_cagr = ((ctc_equity[-1] / total_capital) ** (1 / years) - 1) * 100
     ctc_sortino = compute_sortino(ctc_returns)
     ctc_maxdd = compute_max_drawdown(ctc_equity)
 
@@ -238,9 +238,13 @@ def run_backtest():
     print(f"Starting capital: ${total_capital:,.0f} (${CAPITAL_PER_ASSET} x {len(symbols)} assets)")
     print()
     print(f"{'STRATEGY':<30} {'Final':>14} {'ROI':>10} {'CAGR':>8} {'Sortino':>9} {'MaxDD':>9}")
-    print("-"*85)
-    print(f"{'Buy & Hold':<30} ${bh_equity[-1]:>12,.0f} {bh_roi:>+9.1f}% {bh_cagr:>+7.1f}% {bh_sortino:>8.2f} {bh_maxdd:>8.1f}%")
-    print(f"{'Crash-to-Cash':<30} ${ctc_equity[-1]:>12,.0f} {ctc_roi:>+9.1f}% {ctc_cagr:>+7.1f}% {ctc_sortino:>8.2f} {ctc_maxdd:>8.1f}%")
+    print("-" * 85)
+    print(
+        f"{'Buy & Hold':<30} ${bh_equity[-1]:>12,.0f} {bh_roi:>+9.1f}% {bh_cagr:>+7.1f}% {bh_sortino:>8.2f} {bh_maxdd:>8.1f}%"
+    )
+    print(
+        f"{'Crash-to-Cash':<30} ${ctc_equity[-1]:>12,.0f} {ctc_roi:>+9.1f}% {ctc_cagr:>+7.1f}% {ctc_sortino:>8.2f} {ctc_maxdd:>8.1f}%"
+    )
 
     print()
     print(f"Total sells (DEFENSIVE): {ctc_sells}")
@@ -262,9 +266,9 @@ def run_backtest():
 
     # Summary
     print()
-    print("="*80)
+    print("=" * 80)
     print("COMPARISON")
-    print("="*80)
+    print("=" * 80)
     print()
     print(f"  ROI:     {'+' if ctc_roi > bh_roi else ''}{ctc_roi - bh_roi:.1f}% vs B&H")
     print(f"  MaxDD:   {'+' if ctc_maxdd > bh_maxdd else ''}{ctc_maxdd - bh_maxdd:.1f}% vs B&H")
@@ -281,7 +285,7 @@ def run_backtest():
     print()
     winner = "CRASH-TO-CASH" if ctc_roi > bh_roi else "BUY & HOLD"
     print(f"OVERALL: {winner} wins on ROI")
-    print("="*80)
+    print("=" * 80)
 
 
 if __name__ == "__main__":

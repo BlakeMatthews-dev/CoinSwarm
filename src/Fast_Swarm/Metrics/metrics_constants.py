@@ -85,11 +85,14 @@ RISK_DISCIPLINE_THRESHOLDS = {
 # =============================================================================
 
 EV_BREAKPOINTS = [
-    (0.0, 0.0),       # 0% EV -> 0 multiplier (HARD GATE)
-    (0.001, 0.35),    # Just above 0 -> 0.35
-    (1.0, 0.8),       # 1% EV -> 0.8x
-    (3.0, 1.2),       # 3% EV -> 1.2x
-    (9.0, 1.5),       # 9%+ EV -> 1.5x (cap)
+    (0.0, 0.0),        # 0% EV -> 0 multiplier (HARD GATE)
+    (0.0001, 0.35),    # Just above 0 -> 0.35 (V4 spec; must match
+                       # local_agents/shared/fitness.py EV_BREAKPOINTS —
+                       # the two tables are parity-tested in
+                       # test_ev_gate_consistency.py).
+    (1.0, 0.8),        # 1% EV -> 0.8x
+    (3.0, 1.2),        # 3% EV -> 1.2x
+    (9.0, 1.5),        # 9%+ EV -> 1.5x (cap)
 ]
 
 # =============================================================================

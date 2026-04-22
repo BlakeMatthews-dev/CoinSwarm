@@ -12,7 +12,7 @@ All DB and LLM dependencies are mocked.
 
 import uuid
 from dataclasses import asdict
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -35,7 +35,6 @@ from Fast_Swarm.local_agents.core.traits import (
     derive_threshold_traits,
     generate_traits,
 )
-
 
 # =============================================================================
 # Helpers
@@ -87,7 +86,7 @@ class TestAgentCreation:
         """spawn_agent with use_llm=False creates a valid AgentRecord."""
         db = _mock_db()
         patterns = _make_patterns(5)
-        agent = spawn_agent(
+        spawn_agent(
             seed=42,
             available_patterns=patterns,
             generation=1,
@@ -104,8 +103,8 @@ class TestAgentCreation:
         spawn_agent(seed=42, available_patterns=patterns, use_llm=False, db=db1)
         spawn_agent(seed=99, available_patterns=patterns, use_llm=False, db=db2)
         # Both should have been called with different agent names
-        call1_name = db1.create_agent.call_args[1].get("agent_name", db1.create_agent.call_args[0][0] if db1.create_agent.call_args[0] else "")
-        call2_name = db2.create_agent.call_args[1].get("agent_name", db2.create_agent.call_args[0][0] if db2.create_agent.call_args[0] else "")
+        db1.create_agent.call_args[1].get("agent_name", db1.create_agent.call_args[0][0] if db1.create_agent.call_args[0] else "")
+        db2.create_agent.call_args[1].get("agent_name", db2.create_agent.call_args[0][0] if db2.create_agent.call_args[0] else "")
         # Different seeds should produce different names
         assert db1.create_agent.called
         assert db2.create_agent.called

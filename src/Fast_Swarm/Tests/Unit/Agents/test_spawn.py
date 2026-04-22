@@ -8,7 +8,6 @@ Agents are spawned with traits, patterns, philosophy, and naming.
 import pytest
 
 from Fast_Swarm.Agents.Services.spawn_service import (
-    ALL_22_TRAITS,
     MAX_SPAWN_COUNT,
     SpawnConfig,
     generate_agent_name,
@@ -20,7 +19,7 @@ from Fast_Swarm.Agents.Services.spawn_service import (
     spawn_clone,
     validate_spawn_count,
 )
-from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS
+from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS  # noqa: F401
 
 # ============================================================================
 # Test Data Helpers
@@ -35,7 +34,7 @@ def make_patterns(count: int = 5) -> list:
     ]
 
 
-def make_parent(agent_id: str, generation: int = 1, traits: dict = None, patterns: list = None) -> dict:
+def make_parent(agent_id: str, generation: int = 1, traits: dict | None = None, patterns: list | None = None) -> dict:
     """Create a mock parent agent dict."""
     from Fast_Swarm.Agents.Services.trait_service import generate_all_traits
 
@@ -228,12 +227,18 @@ class TestSpawnChild:
         assert child.parent_b_id == "parent-bbb"
 
     def test_spawn_child_inherits_patterns(self):
-        """CONTRACT: Child gets union of parent patterns."""
+        """CONTRACT: Child gets union of parent patterns (legacy fallback path).
+
+        This calls spawn_child WITHOUT available_patterns, so the gen-aware
+        selector at pattern_selection_service is bypassed and the legacy
+        deduped-union code path runs. Patterns are stored as dicts even when
+        the parent provides strings — the legacy path wraps them.
+        """
         parent_a = make_parent("pa", patterns=["p1", "p2"])
         parent_b = make_parent("pb", patterns=["p2", "p3"])
         child = spawn_child(parent_a, parent_b, seed=42)
-        # Union of patterns
-        assert set(child.assigned_patterns) == {"p1", "p2", "p3"}
+        pids = {p["pattern_id"] for p in child.assigned_patterns if isinstance(p, dict)}
+        assert pids == {"p1", "p2", "p3"}
 
 
 class TestSpawnClone:
@@ -266,10 +271,16 @@ class TestSpawnClone:
         assert clone.generation == 6
 
     def test_spawn_clone_inherits_patterns(self):
-        """CONTRACT: Clone gets same patterns as parent."""
+        """CONTRACT: Clone gets same patterns as parent.
+
+        spawn_clone wraps string-form parent patterns into dicts (the
+        canonical storage form). The set of pattern_ids must match the
+        parent's input.
+        """
         parent = make_parent("parent-1", patterns=["p1", "p2", "p3"])
         clone = spawn_clone(parent, seed=42)
-        assert set(clone.assigned_patterns) == {"p1", "p2", "p3"}
+        pids = {p["pattern_id"] for p in clone.assigned_patterns if isinstance(p, dict)}
+        assert pids == {"p1", "p2", "p3"}
 
 
 class TestSpawnPhilosophy:
@@ -301,12 +312,16 @@ class TestSpawnNaming:
     """CONTRACT: Agent naming convention."""
 
     def test_spawn_naming_convention(self):
-        """CONTRACT: Name = {Trait1}_{Trait2}_{Name}_G{gen}."""
+        """CONTRACT: Name = {Trait1}_{Trait2}_{Name}_G{gen}_{4_hex_suffix}.
+
+        DR 2026-04-08: a 4-char hex suffix was appended to break collisions.
+        The G{gen} segment is now second-to-last, the hex suffix is last.
+        """
         agent = spawn_agent(generation=3, seed=42)
-        # Name should have format: Descriptor_Descriptor_Name_G#
         parts = agent.name.split("_")
-        assert len(parts) >= 4
-        assert parts[-1].startswith("G")
+        assert len(parts) >= 5  # Trait1, Trait2, Name, G3, hex
+        assert parts[-2].startswith("G")
+        assert len(parts[-1]) == 4 and all(c in "0123456789abcdef" for c in parts[-1])
 
     def test_spawn_name_reflects_dominant_traits(self):
         """CONTRACT: Name includes dominant trait descriptors."""
@@ -318,9 +333,16 @@ class TestSpawnNaming:
         assert "_" in name
 
     def test_spawn_name_includes_generation(self):
-        """CONTRACT: Name ends with _G{generation}."""
+        """CONTRACT: Name contains _G{generation}_ followed by random suffix.
+
+        Format is ``{Trait1}_{Trait2}_{Name}_G{generation}_{hex_suffix}`` —
+        see DR 2026-04-08 in spawn_service.generate_agent_name for why.
+        """
+        import re
         agent = spawn_agent(generation=5, seed=42)
-        assert agent.name.endswith("_G5")
+        assert re.search(r"_G5_[0-9a-f]{4}$", agent.name), (
+            f"name {agent.name!r} should end with _G5_<4 hex chars>"
+        )
 
     def test_spawn_name_unique(self):
         """CONTRACT: Each agent has unique name."""

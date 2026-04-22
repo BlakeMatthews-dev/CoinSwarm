@@ -1,6 +1,5 @@
 import asyncio
 import json
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
@@ -23,7 +22,7 @@ crucible_test_service = CrucibleTestService()
 wisdom_service = WisdomTransferService()
 
 
-@router.post("/crucible/check/{agent_id}", response_model=Optional[CrucibleEntry])
+@router.post("/crucible/check/{agent_id}", response_model=CrucibleEntry | None)
 async def check_agent_for_crucible(agent_id: str, session: AsyncSession = Depends(get_session)):
     """Check if an agent is eligible for the Crucible and create an entry if so."""
     return await crucible_service.check_and_create_entry(session, agent_id)
@@ -50,9 +49,7 @@ async def run_all_pending_crucible_tests(session: AsyncSession = Depends(get_ses
     """
     from sqlmodel import select as sel
 
-    result = await session.exec(
-        sel(CrucibleEntry).where(CrucibleEntry.status == "pending")
-    )
+    result = await session.exec(sel(CrucibleEntry).where(CrucibleEntry.status == "pending"))
     pending = result.all()
 
     if not pending:
@@ -208,7 +205,7 @@ async def get_crucible_leaderboard(
             ORDER BY ce.overall_fitness DESC
             LIMIT :limit
         """),
-        {"limit": limit}
+        {"limit": limit},
     )
     rows = result.fetchall()
 
@@ -483,6 +480,7 @@ async def event_stream():
             console.log(data.type, data.data);
         };
     """
+
     async def generate():
         import math
 
@@ -527,7 +525,7 @@ async def event_stream():
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",  # Disable nginx buffering
-        }
+        },
     )
 
 
@@ -635,7 +633,4 @@ async def prometheus_metrics(session: AsyncSession = Depends(get_session)):
     metrics_lines.append("# TYPE backtest_trades_winning counter")
     metrics_lines.append(f"backtest_trades_winning {trade_row[1] if trade_row else 0}")
 
-    return Response(
-        content="\n".join(metrics_lines) + "\n",
-        media_type="text/plain; version=0.0.4; charset=utf-8"
-    )
+    return Response(content="\n".join(metrics_lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")

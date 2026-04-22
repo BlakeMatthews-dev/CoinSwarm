@@ -4,10 +4,9 @@ Compare Price Jerk vs ADX Jerk on CRYPTO (BTC, ETH, SOL)
 Same test as equities - which jerk signal works better?
 """
 
+import statistics
 import sys
 from pathlib import Path
-from datetime import datetime
-import statistics
 
 import polars as pl
 
@@ -164,7 +163,7 @@ def run_comparison():
     # Check what columns we have
     sample = load_crypto_data("BTC", "1h")
     if sample:
-        jerk_cols = [c for c in sample[0].keys() if "jerk" in c.lower()]
+        jerk_cols = [c for c in sample[0] if "jerk" in c.lower()]
         print(f"Available jerk columns: {len(jerk_cols)}")
         print(f"  close_jerk_zscore: {'close_jerk_zscore' in sample[0]}")
         print(f"  ADX_14_jerk_zscore: {'ADX_14_jerk_zscore' in sample[0]}")
@@ -208,7 +207,7 @@ def run_comparison():
     print(f"{'Config':<25} {'Avg ROI Diff':>14} {'BTC':>10} {'ETH':>10} {'SOL':>10}")
     print("-"*75)
 
-    for cfg in CONFIGS.keys():
+    for cfg in CONFIGS:
         if cfg in configs_summary:
             avg = statistics.mean(configs_summary[cfg])
             btc = next((r["roi_diff"] for r in results if r["symbol"]=="BTC" and r["config"]==cfg), 0)

@@ -7,12 +7,8 @@ Create patterns -> Spawn agents -> Backtest (mocked) -> Rank -> Evolution -> Pap
 This is a slow test that validates end-to-end data flow.
 """
 
-import uuid
-from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -20,8 +16,7 @@ from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Agents.Services.cull_service import AgentCullService
 from Fast_Swarm.Agents.Services.ranking_service import AgentRankingService
 from Fast_Swarm.Agents.Services.spawn_service import AgentSpawnService
-from Fast_Swarm.Patterns.Models.pattern_models import Pattern
-from Fast_Swarm.Patterns.Services.pattern_service import create_pattern, get_tiers_by_quintile
+from Fast_Swarm.Patterns.Services.pattern_service import create_pattern
 from Fast_Swarm.Trading.Services.agent_paper_trading_service import AgentPaperTradingService
 
 

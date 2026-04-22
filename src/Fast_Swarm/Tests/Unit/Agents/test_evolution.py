@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
-from Constants.evolution_rules import (
+from Fast_Swarm.Constants.evolution_rules import (
     ALL_22_TRAITS,
     CULL_PERCENTILE,
     MIN_POPULATION,
 )
-from Tests.Fixtures.factories import AgentFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 
 # =============================================================================
 # HELPER: Create mock agents for testing
@@ -101,7 +101,7 @@ class TestBreeding:
 
     def test_breeding_crossover_traits(self):
         """CONTRACT: Child traits = blend of parent traits."""
-        from Agents.Services.trait_service import crossover_and_mutate
+        from Fast_Swarm.Agents.Services.trait_service import crossover_and_mutate
 
         parent_a = dict.fromkeys(ALL_22_TRAITS, 0.2)
         parent_b = dict.fromkeys(ALL_22_TRAITS, 0.8)
@@ -114,7 +114,7 @@ class TestBreeding:
 
     def test_breeding_applies_mutation(self):
         """CONTRACT: Children mutated after crossover."""
-        from Agents.Services.trait_service import crossover_and_mutate
+        from Fast_Swarm.Agents.Services.trait_service import crossover_and_mutate
 
         parent_a = dict.fromkeys(ALL_22_TRAITS, 0.5)
         parent_b = dict.fromkeys(ALL_22_TRAITS, 0.5)
@@ -128,7 +128,7 @@ class TestBreeding:
 
     def test_breeding_records_lineage(self):
         """CONTRACT: Children have parent_a_id and parent_b_id."""
-        from Agents.Services.spawn_service import spawn_child
+        from Fast_Swarm.Agents.Services.spawn_service import spawn_child
 
         parent_a = AgentFactory.create(agent_id="parent-a", generation=3)
         parent_b = AgentFactory.create(agent_id="parent-b", generation=2)
@@ -171,7 +171,7 @@ class TestCloning:
 
     def test_cloning_applies_mutation(self):
         """CONTRACT: Clones mutated ±10%."""
-        from Agents.Services.spawn_service import spawn_clone
+        from Fast_Swarm.Agents.Services.spawn_service import spawn_clone
 
         parent = AgentFactory.create(agent_id="parent-clone", generation=5)
         clone = spawn_clone(parent, mutation_rate=0.10, seed=42)
@@ -333,7 +333,7 @@ class TestPopulationTarget:
 
     def test_population_stays_at_target_500(self):
         """CONTRACT: Default target population is 500."""
-        from Constants.evolution_rules import IDEAL_POPULATION
+        from Fast_Swarm.Constants.evolution_rules import IDEAL_POPULATION
 
         # Note: IDEAL_POPULATION is 500 in our constants
         assert IDEAL_POPULATION == 500
@@ -345,7 +345,7 @@ class TestPopulationTarget:
     def test_population_configurable(self):
         """CONTRACT: Target population is configurable."""
         # This is a config test - verify the constant exists
-        from Constants.evolution_rules import IDEAL_POPULATION, MAX_POPULATION, MIN_POPULATION
+        from Fast_Swarm.Constants.evolution_rules import IDEAL_POPULATION, MAX_POPULATION, MIN_POPULATION
 
         assert MIN_POPULATION < IDEAL_POPULATION < MAX_POPULATION
 
@@ -473,12 +473,12 @@ class TestEvolutionDeterminism:
         sorted2 = sorted(agents, key=lambda a: a["fitness_score"], reverse=True)
 
         # Should be identical
-        for a1, a2 in zip(sorted1, sorted2):
+        for a1, a2 in zip(sorted1, sorted2, strict=False):
             assert a1["agent_id"] == a2["agent_id"]
 
     def test_crossover_deterministic_with_seed(self):
         """CONTRACT: Same seed → same crossover results."""
-        from Agents.Services.trait_service import crossover_and_mutate
+        from Fast_Swarm.Agents.Services.trait_service import crossover_and_mutate
 
         parent_a = dict.fromkeys(ALL_22_TRAITS, 0.3)
         parent_b = dict.fromkeys(ALL_22_TRAITS, 0.7)

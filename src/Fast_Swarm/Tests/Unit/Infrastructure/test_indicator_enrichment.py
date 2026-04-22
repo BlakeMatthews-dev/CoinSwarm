@@ -6,8 +6,7 @@ derived indicators (MA cross, RSI conditions, Bollinger conditions, etc.)
 from raw candle data.  All tests are synchronous -- no DB required.
 """
 
-import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -15,7 +14,6 @@ from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import (
     compute_derived_for_candle,
     enrich_candle_dict,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helper: build a candle dict with sensible defaults
@@ -293,28 +291,28 @@ class TestSessionIndicators:
 
     def test_asian_session(self):
         """Hour 3 UTC should be Asian session."""
-        ts = datetime(2024, 6, 15, 3, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2024, 6, 15, 3, 0, 0, tzinfo=UTC)
         result = compute_derived_for_candle(_candle(time=ts))
         assert result["is_asian_session"] == 1
         assert result["is_london_session"] == 0
 
     def test_london_session(self):
         """Hour 10 UTC should be London session."""
-        ts = datetime(2024, 6, 15, 10, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2024, 6, 15, 10, 0, 0, tzinfo=UTC)
         result = compute_derived_for_candle(_candle(time=ts))
         assert result["is_london_session"] == 1
         assert result["is_asian_session"] == 0
 
     def test_us_session(self):
         """Hour 15 UTC should be US session (and also London overlap)."""
-        ts = datetime(2024, 6, 15, 15, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2024, 6, 15, 15, 0, 0, tzinfo=UTC)
         result = compute_derived_for_candle(_candle(time=ts))
         assert result["is_us_session"] == 1
         assert result["is_london_session"] == 1
 
     def test_us_market_hours(self):
         """Hour 16 UTC should be US market hours."""
-        ts = datetime(2024, 6, 15, 16, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2024, 6, 15, 16, 0, 0, tzinfo=UTC)
         result = compute_derived_for_candle(_candle(time=ts))
         assert result["is_us_market_hours"] == 1
 
@@ -368,7 +366,9 @@ class TestEdgeCases:
         """Very large values should not overflow."""
         big = 1e18
         result = compute_derived_for_candle(_candle(close=big, ema_9=big, sma_50=big))
-        assert result["ma_cross_20_50"] == 0  # ema_21 is None => not set
+        # ma_cross_20_50 is only emitted when ema_21 is provided; with no
+        # ema_21 in this candle, the key is simply absent from the output.
+        assert "ma_cross_20_50" not in result
         assert result["price_above_ema_9"] == 0  # equal, not above
 
     def test_only_close_provided(self):
@@ -391,7 +391,7 @@ class TestEdgeCases:
     def test_enrich_candle_dict_skips_already_enriched(self):
         """enrich_candle_dict should skip if derived_computed_at is set."""
         candle = _candle(rsi_14=25)
-        candle["derived_computed_at"] = datetime.now(timezone.utc)
+        candle["derived_computed_at"] = datetime.now(UTC)
         original_keys = set(candle.keys())
         enriched = enrich_candle_dict(candle)
         assert set(enriched.keys()) == original_keys

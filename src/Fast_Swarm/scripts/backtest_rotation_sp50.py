@@ -10,19 +10,17 @@ Strategies:
 
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DATA_DIR = PROJECT_ROOT / "data" / "test_data" / "SP50_DOW30"
 
@@ -95,9 +93,8 @@ def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState
 
     def get_val(target):
         for c in deriv_cols:
-            if target.lower() in c.lower():
-                if c in row:
-                    return row[c]
+            if target.lower() in c.lower() and c in row:
+                return row[c]
         return None
 
     return MarketState(
@@ -134,7 +131,7 @@ def run_backtest():
     # Find common timestamps
     all_ts = None
     for sym, sdata in data.items():
-        ts_set = set(row["timestamp"] for row in sdata["rows"])
+        ts_set = {row["timestamp"] for row in sdata["rows"]}
         if all_ts is None:
             all_ts = ts_set
         else:

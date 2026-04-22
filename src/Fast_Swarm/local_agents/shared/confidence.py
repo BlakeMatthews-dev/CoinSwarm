@@ -11,6 +11,7 @@ Operators:
 - > / >= : Greater than (value must be above threshold)
 - == : Equals (value must be close to threshold)
 - between : Range (value must be between two bounds)
+- not_between : Outside range (value must be outside two bounds)
 - in : Discrete (value must be in a list)
 """
 
@@ -182,6 +183,43 @@ def evaluate_condition_confidence(
             decay_ratio = min(1.0, distance_outside / max_distance)
             result = 0.1 * pow(0.001, decay_ratio)
             return result if result >= 0.01 else None
+
+    # === NOT_BETWEEN (outside a range) ===
+    # DR 2026-04-09: mirror of `between`. Pattern is "met" when the value
+    # is OUTSIDE the [low, high] band. Used by channel #2 variation
+    # expansion to generate "extreme reading" patterns from a base
+    # "in-band" pattern automatically.
+    elif operator == "not_between":
+        if not isinstance(threshold, (tuple, list)) or len(threshold) != 2:
+            return None
+        low, high = threshold
+        if low > high:
+            low, high = high, low
+
+        # OUTSIDE (Success) — mirror of between's outside-decay branch.
+        if value < low or value > high:
+            if value < low:
+                distance_outside = low - value
+                max_distance = low - indicator_min
+            else:
+                distance_outside = value - high
+                max_distance = indicator_max - high
+            if max_distance <= 0:
+                return 1.0
+            # Linear position: 0.0 at edge of band, 1.0 at indicator extreme.
+            linear_position = max(0.0, min(1.0, distance_outside / max_distance))
+            log_scaled = calculate_log_scaled_confidence(linear_position)
+            return 0.1 + (log_scaled * 0.9)
+
+        # INSIDE the band (Fail) — decay toward 0 the deeper we are.
+        center = (low + high) / 2
+        half_range = (high - low) / 2
+        if half_range <= 0:
+            return 0.0
+        distance_from_center = abs(value - center)
+        # 1.0 at center (worst — deepest inside), 0.0 at edge (almost passing)
+        decay_ratio = 1.0 - max(0.0, min(1.0, distance_from_center / half_range))
+        return 0.1 * pow(0.001, decay_ratio)
 
     # === IN (discrete values) ===
     elif operator == "in":

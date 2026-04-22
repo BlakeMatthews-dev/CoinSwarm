@@ -31,7 +31,7 @@ class DataCollectorService:
     def __init__(self, session_factory):
         self.session_factory = session_factory
         self.market_service = MarketDataService()
-        self._pending_candles: dict[str, Candle] = {}  # "(exchange, symbol, tf)" -> Candle
+        self._pending_candles: dict[str, Candle] = {}
         self._write_queue_candles: list[Candle] = []
         self._write_queue_trades: list[Trade] = []
         self._write_queue_ticks: list[ExchangeTick] = []
@@ -40,7 +40,6 @@ class DataCollectorService:
         self._tick_batch_size = 500  # Much larger to reduce connection contention
 
         # Track current minute candles being built from ticks
-        # Key: "(exchange, symbol)" -> {"open": float, "high": float, "low": float, "close": float, "volume": float, "minute_ts": int}
         self._minute_candles: dict[str, dict] = {}
 
     async def verify_and_backfill(self, symbols: dict[str, list[str]]):
@@ -55,11 +54,13 @@ class DataCollectorService:
 
     async def _check_asset_gaps(self, exchange: str, asset: str):
         """Check for gaps in the last 24h for a specific asset."""
-        # Simple implementation: check if we have any data in the last 1h
-        now = int(datetime.utcnow().timestamp())
+        # Simple implementation: check if we have any data in the last 1h.
+        # DR 2026-04-08: candle.timestamp is in MS now, so compare in MS.
+        now_ms = int(datetime.utcnow().timestamp() * 1000)
+        one_hour_ms = 3600 * 1000
         async with self.session_factory() as session:
             latest = await self.market_service.get_recent_candles(session, asset, "1m", limit=1)
-            if not latest or latest[0].timestamp < now - 3600:
+            if not latest or latest[0].timestamp < now_ms - one_hour_ms:
                 logger.warning(f"Gap detected for {exchange}:{asset}. Triggering backfill...")
                 await self._trigger_backfill(exchange, asset, "1m")
 
@@ -93,11 +94,18 @@ class DataCollectorService:
 
         # Check if we need to flush tick batch
         if len(self._write_queue_ticks) >= self._tick_batch_size:
-            asyncio.create_task(self._flush_tick_batch())
+            asyncio.create_task(self._flush_tick_batch())  # noqa: RUF006
 
         # 2. Build 1-minute candle from ticks
         key = f"{trade_data.exchange}:{trade_data.symbol}"
-        trade_minute = (trade_data.timestamp // 60000) * 60  # Floor to minute (seconds)
+        # DR 2026-04-08: produce ms-aligned minute boundary, NOT seconds.
+        # Previously this was `(timestamp // 60000) * 60` which divided ms by
+        # ms-per-minute then multiplied by sec-per-minute, producing a value
+        # in seconds. That was inconsistent with handle_live_kline (which
+        # writes ms natively from binance kline messages) and split the
+        # candles table into two incompatible unit conventions per exchange.
+        # See task #38 in the session log for the full diagnosis.
+        trade_minute = (trade_data.timestamp // 60000) * 60000  # Floor to minute (ms)
 
         if key not in self._minute_candles:
             # Start new candle
@@ -172,7 +180,18 @@ class DataCollectorService:
         )
 
         # Trigger aggregation to higher timeframes
-        asyncio.create_task(self._aggregate_to_higher_timeframes(finished_candle))
+        asyncio.create_task(self._aggregate_to_higher_timeframes(finished_candle))  # noqa: RUF006
+
+        # DR 2026-04-07: also trigger a flush from this path. Previously the
+        # only flush trigger was in handle_live_kline (line ~236), so when the
+        # kline subscription was lost (see base_ws._resubscribe gap), candles
+        # built from ticks via this path would queue indefinitely without
+        # being persisted. Both binance (kline path broken) and coinbase
+        # (tick-only path) stopped writing 1m candles at the same minute
+        # because both queue into _write_queue_candles and only the kline
+        # path was triggering flushes.
+        if len(self._write_queue_candles) >= self._batch_size:
+            asyncio.create_task(self._flush_batches())  # noqa: RUF006
 
     async def _flush_tick_batch(self):
         """Flush queued ticks to database."""
@@ -230,11 +249,11 @@ class DataCollectorService:
 
             # Trigger aggregation to higher timeframes for 1m candles
             if kline_data.timeframe == "1m":
-                asyncio.create_task(self._aggregate_to_higher_timeframes(candle))
+                asyncio.create_task(self._aggregate_to_higher_timeframes(candle))  # noqa: RUF006
 
             # Check if we need to flush
             if len(self._write_queue_candles) >= self._batch_size:
-                asyncio.create_task(self._flush_batches())
+                asyncio.create_task(self._flush_batches())  # noqa: RUF006
 
             logger.debug(
                 f"Closed kline: {kline_data.symbol} {kline_data.timeframe} "
@@ -274,7 +293,7 @@ class DataCollectorService:
 
         # Flush if batch full
         if len(self._write_queue_orderbooks) >= self._batch_size:
-            asyncio.create_task(self._flush_orderbook_batch())
+            asyncio.create_task(self._flush_orderbook_batch())  # noqa: RUF006
 
     async def _flush_orderbook_batch(self):
         """Flush queued order book snapshots to database."""
@@ -299,14 +318,20 @@ class DataCollectorService:
         """
         Aggregate a closed 1m candle into higher timeframes (5m, 15m, 1h, 4h, 1d).
 
-        Uses the TIMEFRAMES dict to determine aggregation boundaries.
+        Uses the TIMEFRAMES dict (which stores seconds-per-bucket) to determine
+        aggregation boundaries. DR 2026-04-08: candle.timestamp is now in
+        milliseconds (was previously inconsistent — see task #38), so the
+        bucket math operates in ms by multiplying TIMEFRAMES values by 1000.
         """
         for tf, seconds in self.TIMEFRAMES.items():
             if tf == "1m":
                 continue  # Skip 1m - that's what we're aggregating from
 
+            # Bucket size in MS to match candle_1m.timestamp (which is now ms).
+            bucket_ms = seconds * 1000
+
             # Calculate the timeframe bucket this 1m candle belongs to
-            tf_bucket = (candle_1m.timestamp // seconds) * seconds
+            tf_bucket = (candle_1m.timestamp // bucket_ms) * bucket_ms
             key = f"{candle_1m.exchange}:{candle_1m.asset}:{tf}"
 
             if key not in self._pending_candles:

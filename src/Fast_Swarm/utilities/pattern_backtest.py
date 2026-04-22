@@ -205,6 +205,30 @@ def calculate_metrics_for_trades(
             "window_days": window_days,
         }
 
+    # ----------------------------------------------------------------
+    # DR 2026-04-08: this function was rewritten consolidating three plan
+    # steps in one edit because they all touch the same 100-line block:
+    #   - Step 7  (P-04): Sortino fallback no longer leaks Sharpe
+    #   - Step 8.5: ported V2 signed-risk math from legacy
+    #               coinswarm-1/local-utilities/backtesting/fitness_calculator.py
+    #               (annualized alpha, exit_efficiency contribution,
+    #               weight rebalance, safe_divide everywhere)
+    #   - Step 9  (P-06): drawdown contribution is now a steep log curve
+    #               (mild bonus < 20%, light penalty at 30%, heavy at 50%,
+    #                severe at 80%, max at 100%) instead of a flat clamp
+    # New weights (sum = 100):
+    #   alpha:          ±35 (signed, annualized vs annualized benchmark)
+    #   sortino:        ±14 (signed, capped ±10)
+    #   calmar:         ±11 (signed, capped ±10)
+    #   expectancy:      25 (normalized 0..1)
+    #   drawdown:       ±5  (log curve, +1 to -5)
+    #   exit_efficiency: 10 (normalized 0..1, average pnl/mfe across trades)
+    # ----------------------------------------------------------------
+    import math
+
+    def _safe_div(num: float, denom: float, default: float = 0.0) -> float:
+        return num / denom if denom else default
+
     pnls = [float(t.get("pnl_pct", 0) or 0) for t in trades]
     winning = [p for p in pnls if p > 0]
     losing = [p for p in pnls if p <= 0]
@@ -212,22 +236,24 @@ def calculate_metrics_for_trades(
     total_trades = len(trades)
     winning_trades = len(winning)
     losing_trades = len(losing)
-    win_rate = (winning_trades / total_trades * 100) if total_trades > 0 else 0.0
+    win_rate = _safe_div(winning_trades * 100, total_trades, 0.0)
 
     total_pnl_pct = sum(pnls)
-    avg_pnl_pct = total_pnl_pct / total_trades if total_trades > 0 else 0.0
+    avg_pnl_pct = _safe_div(total_pnl_pct, total_trades, 0.0)
 
     # Profit factor
     gross_wins = sum(winning) if winning else 0.0
     gross_losses = abs(sum(losing)) if losing else 0.0
-    profit_factor = gross_wins / gross_losses if gross_losses > 0 else (gross_wins if gross_wins > 0 else 0.0)
+    profit_factor = (
+        _safe_div(gross_wins, gross_losses, gross_wins if gross_wins > 0 else 0.0)
+    )
 
-    # Expectancy
-    avg_win = sum(winning) / len(winning) if winning else 0.0
-    avg_loss = abs(sum(losing) / len(losing)) if losing else 0.0
+    # Expectancy (per-trade expected value in pct)
+    avg_win = _safe_div(sum(winning), len(winning), 0.0) if winning else 0.0
+    avg_loss = abs(_safe_div(sum(losing), len(losing), 0.0)) if losing else 0.0
     expectancy_pct = (win_rate / 100 * avg_win) - ((1 - win_rate / 100) * avg_loss)
 
-    # Max drawdown
+    # Max drawdown via equity curve
     equity = 100.0
     peak_equity = equity
     max_drawdown_pct = 0.0
@@ -236,51 +262,104 @@ def calculate_metrics_for_trades(
         if equity > peak_equity:
             peak_equity = equity
         if peak_equity > 0:
-            dd = (peak_equity - equity) / peak_equity * 100
+            dd = _safe_div(peak_equity - equity, peak_equity, 0.0) * 100
             max_drawdown_pct = max(max_drawdown_pct, dd)
 
-    # Sharpe ratio
+    # Sharpe ratio (kept for backward compatibility / observability — NOT used in fitness)
     if len(pnls) > 1:
         std_pnl = np.std(pnls)
-        sharpe_ratio = (avg_pnl_pct / std_pnl * np.sqrt(252)) if std_pnl > 0 else 0.0
-        sharpe_ratio = max(-6.0, min(6.0, sharpe_ratio))  # Cap at ±6
+        sharpe_ratio = _safe_div(avg_pnl_pct, std_pnl, 0.0) * np.sqrt(252)
+        sharpe_ratio = max(-6.0, min(6.0, sharpe_ratio))
     else:
         sharpe_ratio = 0.0
 
-    # Sortino ratio
+    # Sortino ratio — DR 2026-04-08: no longer falls through to Sharpe.
+    # When there are no losing trades OR downside_std == 0 we cap at +10
+    # (the existing max), matching the legacy fitness_calculator behavior.
+    # The previous fallback (`sortino_ratio = sharpe_ratio * 1.5`) was a
+    # CLAUDE.md violation — Sortino+Alpha only, no Sharpe leakage.
     downside = [p for p in pnls if p < 0]
     if downside:
         downside_std = np.std(downside)
-        sortino_ratio = (avg_pnl_pct / downside_std * np.sqrt(252)) if downside_std > 0 else sharpe_ratio
-        sortino_ratio = max(-10.0, min(10.0, sortino_ratio))
+        if downside_std > 0:
+            sortino_ratio = _safe_div(avg_pnl_pct, downside_std, 0.0) * np.sqrt(252)
+        else:
+            sortino_ratio = 10.0  # was: sharpe_ratio
     else:
-        sortino_ratio = sharpe_ratio * 1.5
+        sortino_ratio = 10.0  # was: sharpe_ratio * 1.5
+    sortino_ratio = max(-10.0, min(10.0, sortino_ratio))
 
     # Calmar ratio
-    calmar_ratio = total_pnl_pct / max_drawdown_pct if max_drawdown_pct > 0 else total_pnl_pct
+    calmar_ratio = _safe_div(total_pnl_pct, max_drawdown_pct, total_pnl_pct)
     calmar_ratio = max(-10.0, min(10.0, calmar_ratio))
 
-    # Alpha
-    alpha_pct = total_pnl_pct - benchmark_return_pct
+    # Average exit efficiency: how much of available profit was captured.
+    # Per-trade pnl_pct / mfe_pct, clamped to [-1, 1]. Defaults to 0.5
+    # (neutral) when no trades have mfe_pct populated. Trades come in via
+    # the `trades` arg as dicts; the channel #1/#4 callers don't currently
+    # populate mfe_pct (they only pass pnl_pct), so this metric defaults
+    # to 0.5 until those callers are updated to pass mfe_pct too. Either
+    # way the math is a no-op when neutral.
+    valid_efficiencies: list[float] = []
+    for t in trades:
+        mfe = t.get("mfe_pct") if isinstance(t, dict) else None
+        if mfe is None or mfe <= 0:
+            continue
+        pnl = float(t.get("pnl_pct", 0) or 0)
+        eff = max(-1.0, min(1.0, pnl / mfe))
+        valid_efficiencies.append(eff)
+    avg_exit_efficiency = (
+        sum(valid_efficiencies) / len(valid_efficiencies) if valid_efficiencies else 0.5
+    )
 
-    # FITNESS SCORE (V3 formula)
-    # Signed contributions
-    alpha_capped = max(-100, min(100, alpha_pct))
-    alpha_contribution = (alpha_capped / 100) * 40
+    # Annualize PnL and benchmark for apples-to-apples alpha.
+    # DR 2026-04-08: was `alpha_pct = total_pnl_pct - benchmark_return_pct`
+    # which incorrectly compared a window's raw return against its raw
+    # benchmark, ignoring duration. A 7-day pattern with 5% return scored
+    # the same as a 365-day pattern with 5% return — clearly wrong. Now
+    # both numbers are scaled to 365 days first.
+    if window_days and window_days > 0:
+        annual_factor = 365.0 / window_days
+        annualized_pnl = total_pnl_pct * annual_factor
+        annualized_benchmark = benchmark_return_pct * annual_factor
+    else:
+        annualized_pnl = total_pnl_pct
+        annualized_benchmark = benchmark_return_pct
+    alpha_pct = annualized_pnl - annualized_benchmark
 
-    sortino_capped = max(-10, min(10, sortino_ratio))
-    sortino_contribution = (sortino_capped / 10) * 14
+    # ---------------- FITNESS SCORE (V2 ported + Step 9 log drawdown) -------
+    # Signed contributions (can go negative)
+    alpha_capped = max(-100.0, min(100.0, alpha_pct))
+    alpha_contribution = (alpha_capped / 100.0) * 35.0
 
-    calmar_capped = max(-10, min(10, calmar_ratio))
-    calmar_contribution = (calmar_capped / 10) * 11
+    sortino_capped = max(-10.0, min(10.0, sortino_ratio))
+    sortino_contribution = (sortino_capped / 10.0) * 14.0
 
-    # Normalized contributions
-    expectancy_normalized = max(0, min(100, ((expectancy_pct + 10) / 20) * 100))
-    expectancy_contribution = (expectancy_normalized / 100) * 30
+    calmar_capped = max(-10.0, min(10.0, calmar_ratio))
+    calmar_contribution = (calmar_capped / 10.0) * 11.0
 
-    drawdown_inverted = 50 - max_drawdown_pct
-    drawdown_normalized = max(0, min(100, (drawdown_inverted / 50) * 100))
-    drawdown_contribution = (drawdown_normalized / 100) * 5
+    # Normalized contributions (0..max)
+    # Expectancy: -10..+10 → 0..1 → 0..25
+    expectancy_normalized = max(0.0, min(1.0, (expectancy_pct + 10.0) / 20.0))
+    expectancy_contribution = expectancy_normalized * 25.0
+
+    # Exit efficiency: -1..+1 clamped to 0..1, then * 10
+    exit_eff_normalized = max(0.0, min(1.0, avg_exit_efficiency))
+    exit_efficiency_contribution = exit_eff_normalized * 10.0
+
+    # Drawdown: steep log curve (Step 9 design intent — user spec is
+    # 30% lightly punished, 50% heavily punished, 90% severely punished)
+    #   DD <= 20:  small bonus, +1 at DD=0 → 0 at DD=20
+    #   DD >  20:  log-shaped penalty, 0 at DD=20 → -1.6 at DD=30
+    #              → -3.1 at DD=50 → -4.4 at DD=80 → -5.0 at DD=100
+    dd = max(0.0, min(100.0, max_drawdown_pct))
+    if dd <= 20.0:
+        drawdown_contribution = 1.0 * (1.0 - dd / 20.0)
+    else:
+        excess = dd - 20.0  # 0..80
+        # math.log1p(8) is the normalization constant so DD=100 → -5
+        drawdown_contribution = -5.0 * math.log1p(excess / 10.0) / math.log1p(8.0)
+        drawdown_contribution = max(-5.0, drawdown_contribution)
 
     fitness_score = (
         alpha_contribution
@@ -288,8 +367,11 @@ def calculate_metrics_for_trades(
         + calmar_contribution
         + expectancy_contribution
         + drawdown_contribution
+        + exit_efficiency_contribution
     )
-    fitness_score = round(max(0, min(100, fitness_score)), 2)
+    if not math.isfinite(fitness_score):
+        fitness_score = 0.0
+    fitness_score = round(max(0.0, min(100.0, fitness_score)), 2)
 
     return {
         "total_trades": total_trades,
@@ -298,6 +380,8 @@ def calculate_metrics_for_trades(
         "win_rate": round(win_rate, 2),
         "total_pnl_pct": round(total_pnl_pct, 4),
         "avg_pnl_pct": round(avg_pnl_pct, 4),
+        "annualized_pnl_pct": round(annualized_pnl, 4),
+        "annualized_benchmark_pct": round(annualized_benchmark, 4),
         "max_drawdown_pct": round(max_drawdown_pct, 4),
         "sharpe_ratio": round(sharpe_ratio, 4),
         "sortino_ratio": round(sortino_ratio, 4),
@@ -306,7 +390,16 @@ def calculate_metrics_for_trades(
         "benchmark_return_pct": round(benchmark_return_pct, 4),
         "alpha_pct": round(alpha_pct, 4),
         "expectancy_pct": round(expectancy_pct, 4),
+        "avg_exit_efficiency": round(avg_exit_efficiency, 4),
         "fitness_score": fitness_score,
+        "fitness_breakdown": {
+            "alpha": round(alpha_contribution, 3),
+            "sortino": round(sortino_contribution, 3),
+            "calmar": round(calmar_contribution, 3),
+            "expectancy": round(expectancy_contribution, 3),
+            "drawdown": round(drawdown_contribution, 3),
+            "exit_efficiency": round(exit_efficiency_contribution, 3),
+        },
         "window_name": window_name,
         "window_days": window_days,
     }
@@ -318,7 +411,7 @@ async def backtest_pattern_on_windows(
     windows: list[dict],
     asset: str,
     timeframe: str,
-    preloaded_candles: dict = None,
+    preloaded_candles: dict | None = None,
 ) -> list[dict]:
     """
     Run backtest for a pattern on multiple windows.

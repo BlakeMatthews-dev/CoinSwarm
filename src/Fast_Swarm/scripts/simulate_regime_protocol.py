@@ -9,15 +9,16 @@ Entry Signal: vel<-1.5 AND acc>3.0 -> AGGRESSIVE (75%)
 Default: NEUTRAL (50%)
 """
 
-import polars as pl
-import numpy as np
 from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
 # Position levels
-DEFENSIVE = 0.25   # 25% position when exit signal fires
-NEUTRAL = 0.50     # 50% position default
+DEFENSIVE = 0.25  # 25% position when exit signal fires
+NEUTRAL = 0.50  # 50% position default
 AGGRESSIVE = 0.75  # 75% position when entry signal fires
 
 
@@ -27,18 +28,16 @@ def load_mtf(symbol):
         df_1h = pl.read_parquet(base_path / "timeframe=1h").sort("time")
         df_4h = pl.read_parquet(base_path / "timeframe=4h").sort("time")
         df_1d = pl.read_parquet(base_path / "timeframe=1d").sort("time")
-    except:
+    except Exception:
         return None
 
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -109,15 +108,17 @@ def simulate_pattern_trades(df, use_regime=True, hold_hours=24):
 
         # Close position after hold period
         if position and i - position["entry_idx"] >= hold_hours:
-            ret = (price / position["entry_price"] - 1)
+            ret = price / position["entry_price"] - 1
             pnl = position["size"] * ret
             capital += position["size"] + pnl
-            trades.append({
-                "entry_regime": position["regime"],
-                "exit_regime": regime,
-                "return": ret * 100,
-                "size_pct": position["size"] / 10000 * 100,
-            })
+            trades.append(
+                {
+                    "entry_regime": position["regime"],
+                    "exit_regime": regime,
+                    "return": ret * 100,
+                    "size_pct": position["size"] / 10000 * 100,
+                }
+            )
             position = None
 
         # Open new position on pattern signal
@@ -145,7 +146,7 @@ def simulate_pattern_trades(df, use_regime=True, hold_hours=24):
     # Close final position
     if position:
         price = rows[-1].get("close", position["entry_price"])
-        ret = (price / position["entry_price"] - 1)
+        ret = price / position["entry_price"] - 1
         pnl = position["size"] * ret
         capital += position["size"] + pnl
 
@@ -186,9 +187,9 @@ def main():
     print("REGIME-BASED POSITION PROTOCOL SIMULATION")
     print("=" * 100)
     print("\nPosition Levels:")
-    print(f"  DEFENSIVE (exit signal):  {DEFENSIVE*100:.0f}%")
-    print(f"  NEUTRAL (default):        {NEUTRAL*100:.0f}%")
-    print(f"  AGGRESSIVE (entry signal): {AGGRESSIVE*100:.0f}%")
+    print(f"  DEFENSIVE (exit signal):  {DEFENSIVE * 100:.0f}%")
+    print(f"  NEUTRAL (default):        {NEUTRAL * 100:.0f}%")
+    print(f"  AGGRESSIVE (entry signal): {AGGRESSIVE * 100:.0f}%")
 
     df = load_mtf("BTC")
     rows = df.to_dicts()
@@ -214,7 +215,7 @@ def main():
     print(f"\n{'Regime':<15} {'Hours':>10} {'Pct':>8} {'Equiv Days':>12}")
     print("-" * 50)
     for regime, hours in sorted(regime_hours.items()):
-        print(f"{regime:<15} {hours:>10,} {hours/total*100:>7.1f}% {hours/24:>11.0f}")
+        print(f"{regime:<15} {hours:>10,} {hours / total * 100:>7.1f}% {hours / 24:>11.0f}")
 
     # Monte Carlo simulation
     print("\n" + "=" * 100)
@@ -224,7 +225,7 @@ def main():
     regime_results = []
     static_results = []
 
-    for i in range(500):
+    for _i in range(500):
         np.random.seed(None)
         r_regime = simulate_pattern_trades(df, use_regime=True)
         r_static = simulate_pattern_trades(df, use_regime=False)
@@ -238,13 +239,21 @@ def main():
 
     print(f"\n{'Metric':<25} {'Regime-Based':>15} {'Static 50%':>15} {'Delta':>15}")
     print("-" * 75)
-    print(f"{'Mean Return':<25} {np.mean(regime_rets):>14.1f}% {np.mean(static_rets):>14.1f}% {np.mean(regime_rets)-np.mean(static_rets):>+14.1f}%")
-    print(f"{'Median Return':<25} {np.median(regime_rets):>14.1f}% {np.median(static_rets):>14.1f}% {np.median(regime_rets)-np.median(static_rets):>+14.1f}%")
+    print(
+        f"{'Mean Return':<25} {np.mean(regime_rets):>14.1f}% {np.mean(static_rets):>14.1f}% {np.mean(regime_rets) - np.mean(static_rets):>+14.1f}%"
+    )
+    print(
+        f"{'Median Return':<25} {np.median(regime_rets):>14.1f}% {np.median(static_rets):>14.1f}% {np.median(regime_rets) - np.median(static_rets):>+14.1f}%"
+    )
     print(f"{'Std Dev':<25} {np.std(regime_rets):>14.1f}% {np.std(static_rets):>14.1f}%")
-    print(f"{'Mean Max DD':<25} {np.mean(regime_dds):>14.1f}% {np.mean(static_dds):>14.1f}% {np.mean(regime_dds)-np.mean(static_dds):>+14.1f}%")
+    print(
+        f"{'Mean Max DD':<25} {np.mean(regime_dds):>14.1f}% {np.mean(static_dds):>14.1f}% {np.mean(regime_dds) - np.mean(static_dds):>+14.1f}%"
+    )
     print(f"{'Best Case':<25} {np.max(regime_rets):>14.1f}% {np.max(static_rets):>14.1f}%")
     print(f"{'Worst Case':<25} {np.min(regime_rets):>14.1f}% {np.min(static_rets):>14.1f}%")
-    print(f"{'Win Rate (>0%)':<25} {len([r for r in regime_rets if r>0])/5:>13.1f}% {len([r for r in static_rets if r>0])/5:>13.1f}%")
+    print(
+        f"{'Win Rate (>0%)':<25} {len([r for r in regime_rets if r > 0]) / 5:>13.1f}% {len([r for r in static_rets if r > 0]) / 5:>13.1f}%"
+    )
 
     # Detailed breakdown
     print("\n" + "=" * 100)
@@ -277,7 +286,7 @@ def main():
     print("=" * 100)
     improvement = np.mean(regime_rets) - np.mean(static_rets)
     dd_improvement = np.mean(static_dds) - np.mean(regime_dds)
-    print(f"\nRegime-based sizing vs static 50%:")
+    print("\nRegime-based sizing vs static 50%:")
     print(f"  Return improvement: {improvement:+.1f}%")
     print(f"  Drawdown reduction: {dd_improvement:+.1f}%")
     print(f"\nThe regime protocol {'IMPROVES' if improvement > 0 else 'HURTS'} random pattern performance!")

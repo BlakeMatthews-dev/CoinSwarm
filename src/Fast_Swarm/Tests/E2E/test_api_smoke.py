@@ -6,8 +6,7 @@ without starting a real server. Database and exchange interactions
 are mocked to keep tests fast and isolated.
 """
 
-import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio

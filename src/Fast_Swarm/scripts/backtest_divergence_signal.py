@@ -10,13 +10,13 @@ Strategy:
 Author: Coinswarm Research
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional
-import json
+from pathlib import Path
+
+import numpy as np
+import polars as pl
 
 # =============================================================================
 # CONFIGURATION
@@ -26,18 +26,20 @@ DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 RESULTS_DIR = Path("c:/fast_swarm/data/analysis_results")
 RESULTS_DIR.mkdir(exist_ok=True)
 
+
 @dataclass
 class BacktestConfig:
     """Backtest parameters."""
+
     initial_capital: float = 10000.0
     stop_loss_pct: float = 0.20  # 20% stop loss
     kelly_fraction: float = 0.5  # Half-Kelly
 
     # Signal thresholds (z-scores)
     entry_velocity_threshold: float = -2.0  # Velocity below this (tightened)
-    entry_accel_threshold: float = 2.0      # Acceleration above this (tightened)
-    exit_velocity_threshold: float = 2.0    # Velocity above this (TOP)
-    exit_accel_threshold: float = -2.0      # Acceleration below this (TOP)
+    entry_accel_threshold: float = 2.0  # Acceleration above this (tightened)
+    exit_velocity_threshold: float = 2.0  # Velocity above this (TOP)
+    exit_accel_threshold: float = -2.0  # Acceleration below this (TOP)
 
     # Risk management
     max_position_pct: float = 0.50  # Never risk more than 50% of capital
@@ -47,15 +49,16 @@ class BacktestConfig:
 @dataclass
 class Trade:
     """Record of a single trade."""
+
     entry_time: datetime
     entry_price: float
     entry_reason: str
     position_size: float  # Dollar amount
     shares: float
 
-    exit_time: Optional[datetime] = None
-    exit_price: Optional[float] = None
-    exit_reason: Optional[str] = None
+    exit_time: datetime | None = None
+    exit_price: float | None = None
+    exit_reason: str | None = None
 
     pnl: float = 0.0
     pnl_pct: float = 0.0
@@ -73,8 +76,9 @@ class Trade:
 @dataclass
 class BacktestState:
     """Current state of the backtest."""
+
     capital: float
-    position: Optional[Trade] = None
+    position: Trade | None = None
     trades: list = field(default_factory=list)
     equity_curve: list = field(default_factory=list)
 
@@ -88,6 +92,7 @@ class BacktestState:
 # =============================================================================
 # KELLY CRITERION
 # =============================================================================
+
 
 def calculate_kelly(state: BacktestState, config: BacktestConfig) -> float:
     """
@@ -137,6 +142,7 @@ def calculate_kelly(state: BacktestState, config: BacktestConfig) -> float:
 # =============================================================================
 # SIGNAL DETECTION
 # =============================================================================
+
 
 def detect_entry_signal(row: dict, config: BacktestConfig) -> bool:
     """
@@ -190,6 +196,7 @@ def check_stop_loss(entry_price: float, current_price: float, config: BacktestCo
 # BACKTEST ENGINE
 # =============================================================================
 
+
 def run_backtest(df: pl.DataFrame, config: BacktestConfig, verbose: bool = True) -> BacktestState:
     """
     Run the backtest on the provided data.
@@ -205,7 +212,7 @@ def run_backtest(df: pl.DataFrame, config: BacktestConfig, verbose: bool = True)
     if verbose:
         print(f"\nRunning backtest on {n_rows:,} candles...")
         print(f"Initial capital: ${config.initial_capital:,.2f}")
-        print(f"Stop loss: {config.stop_loss_pct*100:.0f}%")
+        print(f"Stop loss: {config.stop_loss_pct * 100:.0f}%")
         print(f"Kelly fraction: {config.kelly_fraction}")
         print("-" * 60)
 
@@ -239,12 +246,9 @@ def run_backtest(df: pl.DataFrame, config: BacktestConfig, verbose: bool = True)
         else:
             equity = state.capital
 
-        state.equity_curve.append({
-            "time": current_time,
-            "equity": equity,
-            "price": current_price,
-            "in_position": state.position is not None
-        })
+        state.equity_curve.append(
+            {"time": current_time, "equity": equity, "price": current_price, "in_position": state.position is not None}
+        )
 
         # If in position, check for exit
         if state.position:
@@ -277,10 +281,12 @@ def run_backtest(df: pl.DataFrame, config: BacktestConfig, verbose: bool = True)
 
                 if verbose and len(state.trades) <= 20:  # Show first 20 trades
                     pnl_sign = "+" if state.position.pnl >= 0 else ""
-                    print(f"  TRADE #{len(state.trades)}: {state.position.entry_time.strftime('%Y-%m-%d')} -> "
-                          f"{current_time.strftime('%Y-%m-%d')} | "
-                          f"{pnl_sign}{state.position.pnl_pct:.1f}% | "
-                          f"${state.capital:,.0f} | {exit_reason}")
+                    print(
+                        f"  TRADE #{len(state.trades)}: {state.position.entry_time.strftime('%Y-%m-%d')} -> "
+                        f"{current_time.strftime('%Y-%m-%d')} | "
+                        f"{pnl_sign}{state.position.pnl_pct:.1f}% | "
+                        f"${state.capital:,.0f} | {exit_reason}"
+                    )
 
                 state.position = None
 
@@ -300,12 +306,14 @@ def run_backtest(df: pl.DataFrame, config: BacktestConfig, verbose: bool = True)
                     entry_price=current_price,
                     entry_reason="DIVERGENCE_SIGNAL",
                     position_size=position_size,
-                    shares=shares
+                    shares=shares,
                 )
 
                 if verbose and len(state.trades) < 20:
-                    print(f"  ENTRY: {current_time.strftime('%Y-%m-%d %H:%M')} @ ${current_price:,.2f} | "
-                          f"Size: ${position_size:,.0f} ({kelly_pct*100:.1f}% Kelly)")
+                    print(
+                        f"  ENTRY: {current_time.strftime('%Y-%m-%d %H:%M')} @ ${current_price:,.2f} | "
+                        f"Size: ${position_size:,.0f} ({kelly_pct * 100:.1f}% Kelly)"
+                    )
 
     # Close any open position at end
     if state.position:
@@ -328,6 +336,7 @@ def run_backtest(df: pl.DataFrame, config: BacktestConfig, verbose: bool = True)
 # =============================================================================
 # RESULTS ANALYSIS
 # =============================================================================
+
 
 def analyze_results(state: BacktestState, config: BacktestConfig) -> dict:
     """Generate comprehensive backtest statistics."""
@@ -385,15 +394,15 @@ def analyze_results(state: BacktestState, config: BacktestConfig) -> dict:
     final_capital = state.capital
     initial_capital = config.initial_capital
     total_return = (final_capital / initial_capital) - 1
-    cagr = (final_capital / initial_capital) ** (1/years) - 1 if years > 0 else 0
+    cagr = (final_capital / initial_capital) ** (1 / years) - 1 if years > 0 else 0
 
     # Profit factor
     gross_profit = sum(t.pnl for t in state.trades if t.pnl > 0)
     gross_loss = abs(sum(t.pnl for t in state.trades if t.pnl < 0))
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
     # Win/Loss ratio
-    win_loss_ratio = abs(avg_win / avg_loss) if avg_loss != 0 else float('inf')
+    win_loss_ratio = abs(avg_win / avg_loss) if avg_loss != 0 else float("inf")
 
     # Expectancy per trade
     expectancy = (win_rate * avg_win) + ((1 - win_rate) * avg_loss)
@@ -403,7 +412,7 @@ def analyze_results(state: BacktestState, config: BacktestConfig) -> dict:
         downside_dev = np.std(loss_pnl)
         sortino = (np.mean(all_pnl_pct) / downside_dev) if downside_dev > 0 else 0
     else:
-        sortino = float('inf')  # No losses
+        sortino = float("inf")  # No losses
 
     return {
         "summary": {
@@ -449,7 +458,7 @@ def print_results(results: dict, config: BacktestConfig):
     print("=" * 70)
 
     s = results["summary"]
-    print(f"\n--- SUMMARY ---")
+    print("\n--- SUMMARY ---")
     print(f"Initial Capital:    ${s['initial_capital']:>12,.2f}")
     print(f"Final Capital:      ${s['final_capital']:>12,.2f}")
     print(f"Total Return:       {s['total_return_pct']:>12.2f}%")
@@ -458,14 +467,14 @@ def print_results(results: dict, config: BacktestConfig):
     print(f"Time Period:        {s['years']:>12.2f} years")
 
     t = results["trades"]
-    print(f"\n--- TRADES ---")
+    print("\n--- TRADES ---")
     print(f"Total Trades:       {t['total']:>12}")
     print(f"Wins:               {t['wins']:>12}")
     print(f"Losses:             {t['losses']:>12}")
     print(f"Win Rate:           {t['win_rate_pct']:>12.1f}%")
 
     r = results["returns"]
-    print(f"\n--- RETURNS ---")
+    print("\n--- RETURNS ---")
     print(f"Avg Win:            {r['avg_win_pct']:>12.2f}%")
     print(f"Avg Loss:           {r['avg_loss_pct']:>12.2f}%")
     print(f"Best Trade:         {r['best_trade_pct']:>12.2f}%")
@@ -473,18 +482,18 @@ def print_results(results: dict, config: BacktestConfig):
     print(f"Median Return:      {r['median_return_pct']:>12.2f}%")
 
     m = results["risk_metrics"]
-    print(f"\n--- RISK METRICS ---")
+    print("\n--- RISK METRICS ---")
     print(f"Profit Factor:      {m['profit_factor']:>12.2f}")
     print(f"Win/Loss Ratio:     {m['win_loss_ratio']:>12.2f}")
     print(f"Expectancy/Trade:   {m['expectancy_per_trade_pct']:>12.2f}%")
     print(f"Sortino Ratio:      {m['sortino_ratio']:>12.2f}")
 
     d = results["drawdowns"]
-    print(f"\n--- DRAWDOWNS ---")
+    print("\n--- DRAWDOWNS ---")
     print(f"Worst Intra-Trade:  {d['max_intra_trade_dd_pct']:>12.2f}%")
     print(f"Avg Intra-Trade:    {d['avg_intra_trade_dd_pct']:>12.2f}%")
 
-    print(f"\n--- EXIT REASONS ---")
+    print("\n--- EXIT REASONS ---")
     for reason, count in results["exit_reasons"].items():
         pct = count / results["trades"]["total"] * 100
         print(f"  {reason:20} {count:>6} ({pct:>5.1f}%)")
@@ -492,7 +501,7 @@ def print_results(results: dict, config: BacktestConfig):
     print("\n--- STRATEGY PARAMETERS ---")
     print(f"Entry: vel < {config.entry_velocity_threshold} AND acc > {config.entry_accel_threshold}")
     print(f"Exit:  vel > {config.exit_velocity_threshold} AND acc < {config.exit_accel_threshold}")
-    print(f"Stop Loss: {config.stop_loss_pct*100:.0f}%")
+    print(f"Stop Loss: {config.stop_loss_pct * 100:.0f}%")
     print(f"Kelly Fraction: {config.kelly_fraction}")
 
     print("=" * 70)
@@ -504,40 +513,44 @@ def save_results(state: BacktestState, results: dict, config: BacktestConfig):
     # Save trade list
     trades_data = []
     for t in state.trades:
-        trades_data.append({
-            "entry_time": t.entry_time.isoformat() if t.entry_time else None,
-            "entry_price": t.entry_price,
-            "exit_time": t.exit_time.isoformat() if t.exit_time else None,
-            "exit_price": t.exit_price,
-            "exit_reason": t.exit_reason,
-            "pnl": t.pnl,
-            "pnl_pct": t.pnl_pct,
-            "max_dd_pct": t.max_drawdown_pct,
-            "position_size": t.position_size,
-        })
+        trades_data.append(
+            {
+                "entry_time": t.entry_time.isoformat() if t.entry_time else None,
+                "entry_price": t.entry_price,
+                "exit_time": t.exit_time.isoformat() if t.exit_time else None,
+                "exit_price": t.exit_price,
+                "exit_reason": t.exit_reason,
+                "pnl": t.pnl,
+                "pnl_pct": t.pnl_pct,
+                "max_dd_pct": t.max_drawdown_pct,
+                "position_size": t.position_size,
+            }
+        )
 
     trades_file = RESULTS_DIR / "backtest_trades.json"
-    with open(trades_file, "w") as f:
+    with trades_file.open("w") as f:
         json.dump(trades_data, f, indent=2)
 
     # Save equity curve
     equity_file = RESULTS_DIR / "backtest_equity.json"
     equity_data = []
     for e in state.equity_curve[::10]:  # Sample every 10th point to reduce size
-        equity_data.append({
-            "time": e["time"].isoformat() if hasattr(e["time"], "isoformat") else str(e["time"]),
-            "equity": e["equity"],
-            "price": e["price"],
-        })
-    with open(equity_file, "w") as f:
+        equity_data.append(
+            {
+                "time": e["time"].isoformat() if hasattr(e["time"], "isoformat") else str(e["time"]),
+                "equity": e["equity"],
+                "price": e["price"],
+            }
+        )
+    with equity_file.open("w") as f:
         json.dump(equity_data, f, indent=2)
 
     # Save summary
     summary_file = RESULTS_DIR / "backtest_summary.json"
-    with open(summary_file, "w") as f:
+    with summary_file.open("w") as f:
         json.dump(results, f, indent=2, default=str)
 
-    print(f"\nResults saved to:")
+    print("\nResults saved to:")
     print(f"  Trades: {trades_file}")
     print(f"  Equity: {equity_file}")
     print(f"  Summary: {summary_file}")
@@ -546,6 +559,7 @@ def save_results(state: BacktestState, results: dict, config: BacktestConfig):
 # =============================================================================
 # MAIN
 # =============================================================================
+
 
 def main():
     """Run the full backtest."""

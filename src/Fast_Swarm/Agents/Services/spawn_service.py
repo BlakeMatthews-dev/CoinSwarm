@@ -149,7 +149,18 @@ def get_dominant_traits(traits: dict[str, float], top_n: int = 2) -> list[tuple[
 
 
 def generate_agent_name(traits: dict[str, float], generation: int, seed: int | None = None) -> str:
-    """Generate agent name. Format: {Trait1}_{Trait2}_{Name}_G{generation}"""
+    """Generate agent name.
+
+    Format: ``{Trait1}_{Trait2}_{Name}_G{generation}_{4_char_hex}``
+
+    DR 2026-04-08: a 4-character hex suffix is appended to break collisions.
+    The base name is derived from the agent's two dominant traits + a random
+    pick from NAME_POOL, which only yields a few thousand combinations — at
+    100+ agents in the same generation collisions become common (17 distinct
+    agents shared the name ``Fade_Bold_Switch_G1`` in production). The hex
+    suffix gives 65,536 variants per base, which effectively eliminates
+    collisions while keeping names readable.
+    """
     if seed is not None:
         random.seed(seed)
     dominant = get_dominant_traits(traits, top_n=2)
@@ -160,7 +171,8 @@ def generate_agent_name(traits: dict[str, float], generation: int, seed: int | N
     else:
         trait1_desc, trait2_desc = "Neutral", "Balanced"
     name = random.choice(NAME_POOL)
-    return f"{trait1_desc}_{trait2_desc}_{name}_G{generation}"
+    suffix = f"{random.randint(0, 0xFFFF):04x}"
+    return f"{trait1_desc}_{trait2_desc}_{name}_G{generation}_{suffix}"
 
 
 # =============================================================================
@@ -332,7 +344,18 @@ def spawn_child(
     seed: int | None = None,
     available_patterns: list[dict] | None = None,
 ) -> SpawnedAgent:
-    """Spawn a child agent from two parents via crossover."""
+    """Spawn a child agent from two parents via crossover.
+
+    Pattern selection:
+    - Gen >= 2 AND ``available_patterns`` provided (the pattern leaderboard):
+      use the gen-aware selector at ``pattern_selection_service.select_patterns_for_child``.
+      Total = ``gen + 3`` patterns, max ``gen + 1`` from each of three sources
+      (parent A, parent B, leaderboard), affinity-narrow then fitness-pick,
+      round-robin merge with dedup.
+    - Otherwise (legacy callers, or somehow gen 1 — shouldn't happen because
+      a crossover child is always max(parent gens)+1 ≥ 2): fall back to the
+      old deduped-union of parent patterns.
+    """
     if seed is not None:
         random.seed(seed)
     traits_a = parent_a.get("traits", {})
@@ -344,27 +367,38 @@ def spawn_child(
     agent_id = generate_agent_id()
     name = generate_agent_name(child_traits, child_generation, seed)
 
-    # Merge parent patterns by pattern_id (avoiding duplicates)
-    # Patterns are now full dicts, so we can't use set()
-    patterns_by_id = {}
-    for p in parent_a.get("assigned_patterns", []):
-        if isinstance(p, dict):
-            pid = p.get("pattern_id", p.get("id", ""))
-            if pid is not None:
-                patterns_by_id[pid] = p
-        elif isinstance(p, str):
-            # Legacy: if just ID, wrap in minimal dict
-            patterns_by_id[p] = {"pattern_id": p}
-    for p in parent_b.get("assigned_patterns", []):
-        if isinstance(p, dict):
-            pid = p.get("pattern_id", p.get("id", ""))
-            if pid is not None and pid not in patterns_by_id:
-                patterns_by_id[pid] = p
-        elif isinstance(p, str):
-            if p not in patterns_by_id:
-                patterns_by_id[p] = {"pattern_id": p}
+    if child_generation >= 2 and available_patterns is not None:
+        from Fast_Swarm.Agents.Services.pattern_selection_service import select_patterns_for_child
 
-    patterns = list(patterns_by_id.values())
+        patterns = select_patterns_for_child(
+            child_traits=child_traits,
+            parent_a_patterns=parent_a.get("assigned_patterns") or [],
+            parent_b_patterns=parent_b.get("assigned_patterns") or [],
+            leaderboard_patterns=available_patterns,
+            generation=child_generation,
+            seed=seed,
+        )
+    else:
+        # Legacy fallback: deduped union of parent patterns. Used by unit tests
+        # and any caller that doesn't pass a leaderboard.
+        patterns_by_id: dict[str, Any] = {}
+        for p in parent_a.get("assigned_patterns", []):
+            if isinstance(p, dict):
+                pid = p.get("pattern_id", p.get("id", ""))
+                if pid is not None:
+                    patterns_by_id[pid] = p
+            elif isinstance(p, str):
+                patterns_by_id[p] = {"pattern_id": p}
+        for p in parent_b.get("assigned_patterns", []):
+            if isinstance(p, dict):
+                pid = p.get("pattern_id", p.get("id", ""))
+                if pid is not None and pid not in patterns_by_id:
+                    patterns_by_id[pid] = p
+            elif isinstance(p, str):
+                if p not in patterns_by_id:
+                    patterns_by_id[p] = {"pattern_id": p}
+        patterns = list(patterns_by_id.values())
+
     philosophy = generate_trading_philosophy(child_traits)
     return SpawnedAgent(
         agent_id=agent_id,
@@ -667,7 +701,21 @@ async def spawn_child_and_persist(
         "generation": parent_b.generation,
         "assigned_patterns": _extract_full_patterns(parent_b.assigned_patterns),
     }
-    child = spawn_child(parent_a_dict, parent_b_dict, mutation_rate, seed)
+
+    # Fetch the pattern leaderboard once for the gen-aware selector. The
+    # selector kicks in for any child gen >= 2 (which is every crossover child
+    # since child gen = max(parent gens) + 1).
+    from Fast_Swarm.Agents.Services.pattern_selection_service import fetch_pattern_leaderboard
+
+    leaderboard = await fetch_pattern_leaderboard(session, limit=50)
+
+    child = spawn_child(
+        parent_a_dict,
+        parent_b_dict,
+        mutation_rate,
+        seed,
+        available_patterns=leaderboard,
+    )
 
     # Convert Decimals to floats for JSON serialization
     clean_patterns = _convert_decimals(child.assigned_patterns)
@@ -693,6 +741,11 @@ async def spawn_child_and_persist(
     # This drives progression toward Crucible (level 15+)
     parent_a.level = (parent_a.level or 0) + 1
     parent_b.level = (parent_b.level or 0) + 1
+    # Phase 3c milestone counter — see evolution_cycle_service Phase 3c. Bumped
+    # here in lockstep with `level` so the level-up phase can find agents whose
+    # spawn_count_since_level has crossed 5 since their last upgrade.
+    parent_a.spawn_count_since_level = (parent_a.spawn_count_since_level or 0) + 1
+    parent_b.spawn_count_since_level = (parent_b.spawn_count_since_level or 0) + 1
     session.add(parent_a)
     session.add(parent_b)
 
@@ -899,6 +952,11 @@ class AgentSpawnService:
         # LEVEL UP: Parent levels up when spawning a clone
         # This drives progression toward Crucible (level 15+)
         parent.level = (parent.level or 0) + 1
+        # Phase 3c milestone counter — see evolution_cycle_service Phase 3c.
+        # Bumped here in lockstep with `level` so the level-up phase can find
+        # agents whose spawn_count_since_level has crossed 5 since their last
+        # upgrade.
+        parent.spawn_count_since_level = (parent.spawn_count_since_level or 0) + 1
         session.add(parent)
 
         await session.flush()

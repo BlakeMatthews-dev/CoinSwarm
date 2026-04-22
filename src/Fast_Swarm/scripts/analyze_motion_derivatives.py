@@ -43,10 +43,9 @@ import asyncio
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import polars as pl
@@ -56,9 +55,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
-
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 # =============================================================================
 # CONFIGURATION
@@ -80,33 +77,71 @@ TIMEFRAME_ORDER = ["1m", "5m", "15m", "1h", "4h", "1d"]
 # All numeric indicator columns to analyze
 NUMERIC_INDICATORS = [
     # Price & Volume (Core)
-    "open", "high", "low", "close", "volume",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
     # Moving Averages
-    "sma_20", "sma_50", "sma_200",
-    "ema_9", "ema_12", "ema_21", "ema_26",
+    "sma_20",
+    "sma_50",
+    "sma_200",
+    "ema_9",
+    "ema_12",
+    "ema_21",
+    "ema_26",
     # RSI Family
-    "rsi_7", "rsi_14", "rsi_21",
+    "rsi_7",
+    "rsi_14",
+    "rsi_21",
     # MACD
-    "macd_line", "macd_signal", "macd_histogram",
+    "macd_line",
+    "macd_signal",
+    "macd_histogram",
     # Bollinger Bands
-    "bb_upper", "bb_middle", "bb_lower", "bb_width", "bb_pct",
+    "bb_upper",
+    "bb_middle",
+    "bb_lower",
+    "bb_width",
+    "bb_pct",
     # ATR/Volatility
-    "atr_7", "atr_14", "natr_14", "true_range",
+    "atr_7",
+    "atr_14",
+    "natr_14",
+    "true_range",
     # Stochastic
-    "stoch_k", "stoch_d", "stochrsi_k", "stochrsi_d",
+    "stoch_k",
+    "stoch_d",
+    "stochrsi_k",
+    "stochrsi_d",
     # ADX/Trend
-    "adx_14", "plus_di", "minus_di",
+    "adx_14",
+    "plus_di",
+    "minus_di",
     # Volume Indicators
-    "obv", "volume_sma_20", "cmf_20", "mfi_14",
+    "obv",
+    "volume_sma_20",
+    "cmf_20",
+    "mfi_14",
     # Cross-Asset Metrics
-    "btc_eth_correlation_14d", "eth_btc_ratio", "alt_dominance_pct",
+    "btc_eth_correlation_14d",
+    "eth_btc_ratio",
+    "alt_dominance_pct",
     # Tick/Orderbook Aggregates
-    "tick_cvd_ratio", "tick_trade_imbalance", "tick_buy_volume_pct",
-    "tick_volatility", "tick_momentum",
-    "book_avg_spread_bps", "book_avg_imbalance", "book_depth_ratio",
+    "tick_cvd_ratio",
+    "tick_trade_imbalance",
+    "tick_buy_volume_pct",
+    "tick_volatility",
+    "tick_momentum",
+    "book_avg_spread_bps",
+    "book_avg_imbalance",
+    "book_depth_ratio",
     # Derived Percentages
-    "price_vs_ema_9_pct", "price_vs_ema_20_pct", "price_vs_ema_21_pct",
-    "price_vs_sma_50_pct", "price_vs_sma_200_pct",
+    "price_vs_ema_9_pct",
+    "price_vs_ema_20_pct",
+    "price_vs_ema_21_pct",
+    "price_vs_sma_50_pct",
+    "price_vs_sma_200_pct",
 ]
 
 # Processing settings
@@ -121,6 +156,7 @@ OUTPUT_DIR = PROJECT_ROOT / "data" / "derivatives"
 # =============================================================================
 # DATABASE CONNECTION
 # =============================================================================
+
 
 def get_database_url() -> str:
     """Get async database URL from environment."""
@@ -141,6 +177,7 @@ async def get_engine():
 # CHECKPOINT SYSTEM
 # =============================================================================
 
+
 def load_checkpoint() -> dict[str, dict[str, datetime]]:
     """Load last processed time per (symbol, timeframe) from checkpoint file.
 
@@ -148,7 +185,7 @@ def load_checkpoint() -> dict[str, dict[str, datetime]]:
     """
     checkpoint = {}
     if CHECKPOINT_FILE.exists():
-        with open(CHECKPOINT_FILE) as f:
+        with CHECKPOINT_FILE.open() as f:
             for line in f:
                 if line.strip():
                     rec = json.loads(line)
@@ -166,14 +203,19 @@ def load_checkpoint() -> dict[str, dict[str, datetime]]:
 def save_checkpoint(symbol: str, timeframe: str, last_time: datetime, rows: int):
     """Append checkpoint entry (atomic append)."""
     CHECKPOINT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(CHECKPOINT_FILE, "a") as f:
-        f.write(json.dumps({
-            "symbol": symbol,
-            "timeframe": timeframe,
-            "last_time": last_time.isoformat() if isinstance(last_time, datetime) else str(last_time),
-            "rows": rows,
-            "ts": datetime.now(timezone.utc).isoformat(),
-        }) + "\n")
+    with CHECKPOINT_FILE.open("a") as f:
+        f.write(
+            json.dumps(
+                {
+                    "symbol": symbol,
+                    "timeframe": timeframe,
+                    "last_time": last_time.isoformat() if isinstance(last_time, datetime) else str(last_time),
+                    "rows": rows,
+                    "ts": datetime.now(UTC).isoformat(),
+                }
+            )
+            + "\n"
+        )
 
 
 def get_last_checkpoint_time(checkpoint: dict, symbol: str, timeframe: str) -> datetime | None:
@@ -184,6 +226,7 @@ def get_last_checkpoint_time(checkpoint: dict, symbol: str, timeframe: str) -> d
 # =============================================================================
 # DERIVATIVE COMPUTATION
 # =============================================================================
+
 
 def compute_derivatives_for_series(values: np.ndarray) -> dict[str, np.ndarray]:
     """
@@ -204,11 +247,11 @@ def compute_derivatives_for_series(values: np.ndarray) -> dict[str, np.ndarray]:
 
         # Convolve with coefficients (valid mode = no padding)
         # We need to reverse coeffs because np.convolve does correlation, not convolution
-        deriv = np.convolve(values, coeffs[::-1], mode='valid')
+        deriv = np.convolve(values, coeffs[::-1], mode="valid")
 
         # Pad with NaN at the start
         padded = np.full(n, np.nan)
-        padded[order - 1:] = deriv
+        padded[order - 1 :] = deriv
         results[deriv_name] = padded
 
     return results
@@ -218,7 +261,7 @@ def compute_zscore_rolling(values: np.ndarray, window: int = ZSCORE_WINDOW) -> n
     """
     Compute rolling z-score normalization.
 
-    Note: This is O(n × window) - the slowest part of the computation.
+    Note: This is O(n x window) - the slowest part of the computation.
     For 300K candles this takes ~1-2 seconds per derivative column.
     """
     n = len(values)
@@ -227,6 +270,7 @@ def compute_zscore_rolling(values: np.ndarray, window: int = ZSCORE_WINDOW) -> n
     # Use vectorized rolling mean/std for speed
     # pandas rolling is much faster than manual loop
     import pandas as pd
+
     series = pd.Series(values)
     rolling_mean = series.rolling(window=window, min_periods=2).mean()
     rolling_std = series.rolling(window=window, min_periods=2).std()
@@ -245,7 +289,7 @@ def compute_divergence_flags(derivs: dict[str, np.ndarray]) -> dict[str, np.ndar
     Key insight: When acceleration and jerk have opposite signs,
     a regime change is likely imminent.
     """
-    n = len(derivs.get("velocity", []))
+    len(derivs.get("velocity", []))
     flags = {}
 
     # Accel-Jerk divergence (opposite signs)
@@ -260,29 +304,24 @@ def compute_divergence_flags(derivs: dict[str, np.ndarray]) -> dict[str, np.ndar
         vel = derivs["velocity"]
         accel = derivs["acceleration"]
         # 1 = same sign (momentum), -1 = opposite (reversal brewing)
-        flags["vel_accel_sign"] = np.where(
-            np.sign(vel) == np.sign(accel), 1.0, -1.0
-        )
+        flags["vel_accel_sign"] = np.where(np.sign(vel) == np.sign(accel), 1.0, -1.0)
         flags["vel_accel_sign"][np.isnan(vel) | np.isnan(accel)] = np.nan
 
     # Jerk-Snap sign relationship
     if "jerk" in derivs and "snap" in derivs:
         jerk = derivs["jerk"]
         snap = derivs["snap"]
-        flags["jerk_snap_sign"] = np.where(
-            np.sign(jerk) == np.sign(snap), 1.0, -1.0
-        )
+        flags["jerk_snap_sign"] = np.where(np.sign(jerk) == np.sign(snap), 1.0, -1.0)
         flags["jerk_snap_sign"][np.isnan(jerk) | np.isnan(snap)] = np.nan
 
     return flags
 
 
 def compute_signal_flags(
-    derivs: dict[str, np.ndarray],
-    prev_derivs: dict[str, np.ndarray] | None = None
+    derivs: dict[str, np.ndarray], prev_derivs: dict[str, np.ndarray] | None = None
 ) -> dict[str, np.ndarray]:
     """Compute signal flags for regime detection."""
-    n = len(derivs.get("velocity", []))
+    len(derivs.get("velocity", []))
     signals = {}
 
     # Jerk spike detection (|jerk| in top 5% historically)
@@ -308,43 +347,45 @@ def compute_signal_flags(
 # DATA PROCESSING
 # =============================================================================
 
+
 async def get_distinct_symbol_timeframes(engine) -> list[tuple[str, str]]:
     """Get all distinct (symbol, timeframe) combinations from database."""
     async with AsyncSession(engine) as session:
-        result = await session.execute(text("""
+        result = await session.execute(
+            text("""
             SELECT DISTINCT symbol, timeframe
             FROM enhanced_candles
             ORDER BY symbol, timeframe
-        """))
+        """)
+        )
         return [(row[0], row[1]) for row in result.fetchall()]
 
 
 async def get_candle_count(engine, symbol: str, timeframe: str) -> int:
     """Get count of candles for a symbol/timeframe."""
     async with AsyncSession(engine) as session:
-        result = await session.execute(text("""
+        result = await session.execute(
+            text("""
             SELECT COUNT(*) FROM enhanced_candles
             WHERE symbol = :symbol AND timeframe = :timeframe
-        """), {"symbol": symbol, "timeframe": timeframe})
+        """),
+            {"symbol": symbol, "timeframe": timeframe},
+        )
         return result.scalar() or 0
 
 
 async def fetch_candles_batch(
-    engine,
-    symbol: str,
-    timeframe: str,
-    offset: int,
-    limit: int,
-    after_time: str | None = None
+    engine, symbol: str, timeframe: str, offset: int, limit: int, after_time: str | None = None
 ) -> list[dict]:
     """Fetch a batch of candles ordered by time."""
     async with AsyncSession(engine) as session:
         # Build column list
-        columns = ["time", "symbol", "timeframe"] + NUMERIC_INDICATORS
+        columns = ["time", "symbol", "timeframe", *NUMERIC_INDICATORS]
         columns_str = ", ".join(columns)
 
         if after_time:
-            result = await session.execute(text(f"""
+            result = await session.execute(
+                text(f"""
                 SELECT {columns_str}
                 FROM enhanced_candles
                 WHERE symbol = :symbol
@@ -352,28 +393,33 @@ async def fetch_candles_batch(
                   AND time > :after_time
                 ORDER BY time ASC
                 LIMIT :limit
-            """), {
-                "symbol": symbol,
-                "timeframe": timeframe,
-                "after_time": after_time,
-                "limit": limit,
-            })
+            """),
+                {
+                    "symbol": symbol,
+                    "timeframe": timeframe,
+                    "after_time": after_time,
+                    "limit": limit,
+                },
+            )
         else:
-            result = await session.execute(text(f"""
+            result = await session.execute(
+                text(f"""
                 SELECT {columns_str}
                 FROM enhanced_candles
                 WHERE symbol = :symbol AND timeframe = :timeframe
                 ORDER BY time ASC
                 LIMIT :limit OFFSET :offset
-            """), {
-                "symbol": symbol,
-                "timeframe": timeframe,
-                "limit": limit,
-                "offset": offset,
-            })
+            """),
+                {
+                    "symbol": symbol,
+                    "timeframe": timeframe,
+                    "limit": limit,
+                    "offset": offset,
+                },
+            )
 
         rows = result.fetchall()
-        return [dict(zip(columns, row)) for row in rows]
+        return [dict(zip(columns, row, strict=False)) for row in rows]
 
 
 def process_candles_to_derivatives(candles: list[dict], verbose: bool = True) -> pl.DataFrame:
@@ -425,7 +471,7 @@ def process_candles_to_derivatives(candles: list[dict], verbose: bool = True) ->
 
         # Skip derivative computation if all NaN
         if np.all(np.isnan(values)):
-            for deriv_name in DERIVATIVE_COEFFICIENTS.keys():
+            for deriv_name in DERIVATIVE_COEFFICIENTS:
                 result[f"{indicator}_{deriv_name}"] = [np.nan] * n
                 result[f"{indicator}_{deriv_name}_zscore"] = [np.nan] * n
             if verbose and (idx % 10 == 0 or indicator in ["close", "rsi_14", "macd_histogram"]):
@@ -471,7 +517,11 @@ def process_candles_to_derivatives(candles: list[dict], verbose: bool = True) ->
     # Add metadata
     valid_counts = []
     for i in range(n):
-        count = sum(1 for ind in NUMERIC_INDICATORS if not np.isnan(result.get(ind, [np.nan])[i] if i < len(result.get(ind, [])) else np.nan))
+        count = sum(
+            1
+            for ind in NUMERIC_INDICATORS
+            if not np.isnan(result.get(ind, [np.nan])[i] if i < len(result.get(ind, [])) else np.nan)
+        )
         valid_counts.append(count)
     result["indicators_valid"] = valid_counts
     result["indicators_total"] = [len(NUMERIC_INDICATORS)] * n
@@ -505,13 +555,8 @@ def save_parquet_partitioned(df: pl.DataFrame, symbol: str, timeframe: str):
 # MAIN PROCESSING LOOP
 # =============================================================================
 
-async def process_symbol_timeframe(
-    engine,
-    symbol: str,
-    timeframe: str,
-    checkpoint: dict,
-    verbose: bool = True
-):
+
+async def process_symbol_timeframe(engine, symbol: str, timeframe: str, checkpoint: dict, verbose: bool = True):
     """Process all candles for a single symbol/timeframe combination."""
     last_time = get_last_checkpoint_time(checkpoint, symbol, timeframe)
 
@@ -525,17 +570,18 @@ async def process_symbol_timeframe(
         resume_msg = f" (resuming from {last_time})" if last_time else ""
         print(f"  [{symbol}/{timeframe}] Processing {total_count:,} candles{resume_msg}")
 
-    processed = 0
     offset = 0
     all_candles = []
 
     # Fetch all candles for this symbol/timeframe (needed for proper derivative calculation)
     while True:
         batch = await fetch_candles_batch(
-            engine, symbol, timeframe,
+            engine,
+            symbol,
+            timeframe,
             offset=offset if not last_time else 0,
             limit=BATCH_SIZE,
-            after_time=last_time if offset == 0 else None
+            after_time=last_time if offset == 0 else None,
         )
 
         if not batch:
@@ -554,8 +600,9 @@ async def process_symbol_timeframe(
 
     if verbose:
         print(f"    Computing derivatives for {len(all_candles):,} candles...")
-        print(f"    Processing {len(NUMERIC_INDICATORS)} indicators × 6 derivative orders × z-scores...")
+        print(f"    Processing {len(NUMERIC_INDICATORS)} indicators x 6 derivative orders x z-scores...")
         import time
+
         start_time = time.time()
 
     # Process all candles together (derivatives need sequential data)
@@ -566,13 +613,15 @@ async def process_symbol_timeframe(
 
     if verbose:
         elapsed = time.time() - start_time
-        print(f"    Derivatives computed in {elapsed:.1f}s ({len(all_candles)/elapsed:.0f} candles/sec)")
+        print(f"    Derivatives computed in {elapsed:.1f}s ({len(all_candles) / elapsed:.0f} candles/sec)")
 
         # Summary of higher-order derivatives (snap, crackle, pop) - the novel ones
         snap_cols = [c for c in df.columns if "_snap" in c and "_zscore" not in c]
         crackle_cols = [c for c in df.columns if "_crackle" in c and "_zscore" not in c]
         pop_cols = [c for c in df.columns if "_pop" in c and "_zscore" not in c]
-        print(f"    Higher-order derivatives: {len(snap_cols)} snap, {len(crackle_cols)} crackle, {len(pop_cols)} pop columns")
+        print(
+            f"    Higher-order derivatives: {len(snap_cols)} snap, {len(crackle_cols)} crackle, {len(pop_cols)} pop columns"
+        )
 
     # Save to parquet
     if verbose:
@@ -587,11 +636,7 @@ async def process_symbol_timeframe(
         print(f"  [{symbol}/{timeframe}] Complete! Saved {len(all_candles):,} rows")
 
 
-async def main(
-    symbols: list[str] | None = None,
-    timeframes: list[str] | None = None,
-    verbose: bool = True
-):
+async def main(symbols: list[str] | None = None, timeframes: list[str] | None = None, verbose: bool = True):
     """Main entry point for motion derivatives analysis."""
     print("=" * 60)
     print("MOTION DERIVATIVES ANALYSIS")
@@ -636,6 +681,7 @@ async def main(
         except Exception as e:
             print(f"  ERROR: {e}")
             import traceback
+
             traceback.print_exc()
             continue
         print()
@@ -656,29 +702,11 @@ async def main(
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(
-        description="Compute motion derivatives for all indicators"
-    )
-    parser.add_argument(
-        "--symbols", "-s",
-        nargs="+",
-        help="Filter to specific symbols (e.g., BTC ETH)"
-    )
-    parser.add_argument(
-        "--timeframes", "-t",
-        nargs="+",
-        help="Filter to specific timeframes (e.g., 1h 4h)"
-    )
-    parser.add_argument(
-        "--quiet", "-q",
-        action="store_true",
-        help="Reduce output verbosity"
-    )
-    parser.add_argument(
-        "--reset",
-        action="store_true",
-        help="Clear checkpoint and reprocess everything"
-    )
+    parser = argparse.ArgumentParser(description="Compute motion derivatives for all indicators")
+    parser.add_argument("--symbols", "-s", nargs="+", help="Filter to specific symbols (e.g., BTC ETH)")
+    parser.add_argument("--timeframes", "-t", nargs="+", help="Filter to specific timeframes (e.g., 1h 4h)")
+    parser.add_argument("--quiet", "-q", action="store_true", help="Reduce output verbosity")
+    parser.add_argument("--reset", action="store_true", help="Clear checkpoint and reprocess everything")
 
     args = parser.parse_args()
 
@@ -686,8 +714,4 @@ if __name__ == "__main__":
         print("Clearing checkpoint file...")
         CHECKPOINT_FILE.unlink()
 
-    asyncio.run(main(
-        symbols=args.symbols,
-        timeframes=args.timeframes,
-        verbose=not args.quiet
-    ))
+    asyncio.run(main(symbols=args.symbols, timeframes=args.timeframes, verbose=not args.quiet))

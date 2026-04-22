@@ -7,7 +7,7 @@ Feature flags allow runtime switching for A/B testing and safe rollouts.
 
 Usage:
     # Check current version
-    from Config.feature_flags import FLAGS, ServiceVersion
+    from Fast_Swarm.Config.feature_flags import FLAGS, ServiceVersion
 
     if FLAGS.get_version("fitness_service") == ServiceVersion.GREEN:
         # Use experimental implementation
@@ -146,24 +146,24 @@ def get_fitness_impl():
     Get the active fitness service implementation.
 
     Usage in fitness_service.py:
-        from Config.feature_flags import get_fitness_impl
+        from Fast_Swarm.Config.feature_flags import get_fitness_impl
         _impl = get_fitness_impl()
         return _impl.calculate_fitness(trades)
     """
     if FLAGS.is_green("fitness_service"):
         # Lazy import to avoid circular dependencies
-        from Agents.Services import fitness_service_green as impl
+        from Fast_Swarm.Agents.Services import fitness_service_green as impl
     else:
-        from Agents.Services import fitness_service as impl
+        from Fast_Swarm.Agents.Services import fitness_service as impl
     return impl
 
 
 def get_backtest_impl():
     """Get the active backtest service implementation."""
     if FLAGS.is_green("backtest_service"):
-        from Backtest.Services import backtest_service_green as impl
+        from Fast_Swarm.Backtest.Services import backtest_service_green as impl
     else:
-        from Backtest.Services import backtest_service_blue as impl
+        from Fast_Swarm.Backtest.Services import backtest_service_blue as impl
     return impl
 
 

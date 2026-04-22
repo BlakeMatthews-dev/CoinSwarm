@@ -11,6 +11,8 @@ Utilities are now local to Fast_Swarm (no external path dependencies).
 """
 
 # Import local utilities (ported from Coinswarm-1/local-utilities)
+import contextlib
+
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -25,6 +27,71 @@ from Fast_Swarm.utilities import (
 from ..Models.pattern_models import Pattern
 
 
+# DR 2026-04-08: ported from the dead Patterns/Services/backtest_service.py
+# REGIME_WEIGHTS map. Used by the new regime-aware aggregator below to
+# compute Pattern.fitness_score as a weighted combine of per-regime fitness.
+# Crash/sideways/bear are weighted higher than bull because the user wants
+# patterns that survive adverse regimes to dominate ranking. The random_*
+# entries all default to 1.0 so the immediate behavior on the live
+# random_{timeframe} labels is equal-weight per timeframe — a clean
+# improvement over the previous flat-mean aggregation. Real market regime
+# labels (crash/bull/bear/etc) are not yet produced by the live window pool
+# but the weights are already in place for when they are.
+REGIME_WEIGHTS: dict[str, float] = {
+    # Synthetic timeframe regimes — all equal-weight
+    "random_1m": 1.0,
+    "random_5m": 1.0,
+    "random_15m": 1.0,
+    "random_1h": 1.0,
+    "random_4h": 1.0,
+    "random_1d": 1.0,
+    # Real market regimes (when window classification lands)
+    "bull": 0.5,
+    "bear": 2.0,
+    "crash": 3.0,
+    "sideways": 2.5,
+    "blowoff": 1.5,
+    "recovery": 1.5,
+    "volatile": 2.0,
+    "winter": 2.0,
+    "transition": 1.5,
+}
+
+
+def _calculate_weighted_fitness(
+    fitness_by_regime: dict[str, dict],
+    fallback_fitness: float = 0.0,
+) -> float:
+    """
+    Compute the regime-weighted overall fitness from a per-regime breakdown.
+
+    Each regime contributes its average fitness times its weight from
+    REGIME_WEIGHTS (default 1.0 for unknown regimes). The result is
+    clamped to 0..100 to match the rest of the fitness scoring contract.
+
+    Ported verbatim from the dead Patterns/Services/backtest_service.py
+    so the math stays consistent if anything else ever consumes
+    Pattern.fitness_score downstream.
+    """
+    if not fitness_by_regime:
+        return fallback_fitness
+
+    weighted_sum = 0.0
+    total_weight = 0.0
+    for regime, data in fitness_by_regime.items():
+        if not isinstance(data, dict) or "fitness" not in data:
+            continue
+        regime_fitness = float(data["fitness"])
+        weight = REGIME_WEIGHTS.get(regime, 1.0)
+        weighted_sum += regime_fitness * weight
+        total_weight += weight
+
+    if total_weight == 0:
+        return fallback_fitness
+
+    return max(0.0, min(100.0, weighted_sum / total_weight))
+
+
 class PatternTestContext:
     """
     Shared context for pattern testing — created once, reused across all patterns.
@@ -33,7 +100,7 @@ class PatternTestContext:
     No database interaction after construction.
     """
 
-    def __init__(self, preloaded_candles=None, benchmarks: dict = None):
+    def __init__(self, preloaded_candles=None, benchmarks: dict | None = None):
         from Fast_Swarm.local_agents.backtest.data import OHLCVLoader
         from Fast_Swarm.local_agents.backtest.engine import BacktestConfig
         from Fast_Swarm.local_agents.core.traits import AgentTraits
@@ -60,7 +127,6 @@ def _compute_pattern_on_windows(
     Returns dict with aggregated metrics + collected trade records.
     """
     import json
-    from datetime import datetime
 
     from Fast_Swarm.local_agents.backtest.engine import LocalBacktestEngine
     from Fast_Swarm.local_agents.core.state import AgentRecord
@@ -94,7 +160,9 @@ def _compute_pattern_on_windows(
     )
 
     engine = LocalBacktestEngine(
-        loader=ctx.loader, config=ctx.config, patterns=engine_patterns,
+        loader=ctx.loader,
+        config=ctx.config,
+        patterns=engine_patterns,
         preloaded_candles=ctx.preloaded_candles,
     )
 
@@ -128,22 +196,33 @@ def _compute_pattern_on_windows(
                     # Fitness for sitting out: based on alpha only (no trades to evaluate risk metrics)
                     # Capped alpha contribution: 40% weight in fitness formula
                     sit_out_fitness = max(0, min(100, (min(100, max(-100, sit_out_alpha)) / 100) * 40))
-                    all_metrics.append({
-                        "pattern_id": pattern_id,
-                        "asset": asset,
-                        "timeframe": timeframe,
-                        "regime": window.get("regime", "random"),
-                        "total_trades": 0,
-                        "fitness_score": sit_out_fitness,
-                        "alpha_pct": sit_out_alpha,
-                        "total_pnl_pct": 0,
-                        "win_rate": 0,
-                        "sortino_ratio": 0,
-                        "sharpe_ratio": 0,
-                        "max_drawdown_pct": 0,
-                        "calmar_ratio": 0,
-                        "expectancy_pct": 0,
-                    })
+                    all_metrics.append(
+                        {
+                            "pattern_id": pattern_id,
+                            "asset": asset,
+                            "timeframe": timeframe,
+                            "regime": window.get("regime", "random"),
+                            "total_trades": 0,
+                            "fitness_score": sit_out_fitness,
+                            "alpha_pct": sit_out_alpha,
+                            "total_pnl_pct": 0,
+                            "win_rate": 0,
+                            "sortino_ratio": 0,
+                            "sharpe_ratio": 0,
+                            "max_drawdown_pct": 0,
+                            "calmar_ratio": 0,
+                            "expectancy_pct": 0,
+                            # DR 2026-04-08: flag sit-out records so the
+                            # downstream aggregator can exclude them from
+                            # the run counter. Without this, sit-outs
+                            # inflate total_runs and accelerate tier
+                            # promotion (and cull eligibility) for patterns
+                            # that haven't actually been tested. The fitness
+                            # contribution is still kept (alpha-based credit
+                            # for crash avoidance is intentional).
+                            "sit_out": True,
+                        }
+                    )
                 continue
 
             all_trades.extend(trades)
@@ -167,16 +246,83 @@ def _compute_pattern_on_windows(
             print(f"[PatternTest] Window error for {pattern_id[:8]}: {e}")
 
     if not all_metrics:
-        return {"pattern_id": pattern_id, "total_trades": 0, "windows_tested": 0, "runs": len(windows), "trades": all_trades}
+        return {
+            "pattern_id": pattern_id,
+            "total_trades": 0,
+            "windows_tested": 0,
+            "runs": len(windows),
+            "trades": all_trades,
+        }
 
-    # Aggregate across windows
+    # Aggregate across windows.
+    # DR 2026-04-08: regime-aware aggregation. Windows are bucketed by their
+    # `regime` field (currently `random_{timeframe}`, eventually real market
+    # regimes), each bucket gets its own per-regime stats, and the overall
+    # `fitness` is a regime-weighted combine via _calculate_weighted_fitness.
+    # Previously this was a flat mean across all windows, which discarded
+    # the regime structure entirely and made Pattern.fitness_by_regime
+    # always empty downstream. Now `fitness_by_regime` is populated and
+    # `pattern_service.py jsonb_each(fitness_by_regime)` queries return
+    # real data for the first time.
+    #
+    # Sit-out records (sit_out=True) still contribute their alpha credit
+    # to per-regime fitness AND to the trade-aggregated stats (so
+    # crash-avoidance behavior keeps its reward) but they don't count
+    # toward `runs` (priority queue counter) — see Step 8.
     n = len(all_metrics)
+    non_sitout_runs = sum(1 for r in all_metrics if not r.get("sit_out"))
+
+    # Group metrics by regime
+    by_regime: dict[str, list[dict]] = {}
+    for m in all_metrics:
+        regime = m.get("regime", "random")
+        by_regime.setdefault(regime, []).append(m)
+
+    fitness_by_regime: dict[str, dict] = {}
+    best_regime: str | None = None
+    best_regime_fitness: float = -1.0  # so a 0-fitness regime can still win
+    for regime, regime_metrics in by_regime.items():
+        if not regime_metrics:
+            continue
+        rn = len(regime_metrics)
+        avg_fitness = sum(r.get("fitness_score", 0) or 0 for r in regime_metrics) / rn
+        regime_total_trades = sum(r.get("total_trades", 0) or 0 for r in regime_metrics)
+        avg_win_rate = sum(r.get("win_rate", 0) or 0 for r in regime_metrics) / rn
+        sortino_vals = [r.get("sortino_ratio") for r in regime_metrics if r.get("sortino_ratio") is not None]
+        avg_sortino = sum(sortino_vals) / len(sortino_vals) if sortino_vals else None
+        sharpe_vals = [r.get("sharpe_ratio") for r in regime_metrics if r.get("sharpe_ratio") is not None]
+        avg_sharpe = sum(sharpe_vals) / len(sharpe_vals) if sharpe_vals else None
+        calmar_vals = [r.get("calmar_ratio") for r in regime_metrics if r.get("calmar_ratio") is not None]
+        avg_calmar = sum(calmar_vals) / len(calmar_vals) if calmar_vals else None
+        max_dd_vals = [r.get("max_drawdown_pct", 0) or 0 for r in regime_metrics]
+        worst_dd = max(max_dd_vals) if max_dd_vals else 0.0
+
+        fitness_by_regime[regime] = {
+            "fitness": round(avg_fitness, 2),
+            "trades": regime_total_trades,
+            "win_rate": round(avg_win_rate, 4),
+            "sortino": round(avg_sortino, 3) if avg_sortino is not None else None,
+            "sharpe": round(avg_sharpe, 3) if avg_sharpe is not None else None,
+            "calmar": round(avg_calmar, 3) if avg_calmar is not None else None,
+            "max_drawdown": round(worst_dd, 2),
+            "windows_tested": rn,
+        }
+
+        if avg_fitness > best_regime_fitness:
+            best_regime_fitness = avg_fitness
+            best_regime = regime
+
+    overall_fitness = _calculate_weighted_fitness(fitness_by_regime, fallback_fitness=0.0)
+
     return {
         "pattern_id": pattern_id,
-        "fitness": sum(r.get("fitness_score", 0) for r in all_metrics) / n,
+        "fitness": overall_fitness,  # was: flat mean of fitness_score
+        "fitness_by_regime": fitness_by_regime,
+        "best_regime": best_regime,
+        "best_regime_fitness": round(max(0.0, best_regime_fitness), 2),
         "total_trades": sum(r.get("total_trades", 0) for r in all_metrics),
         "windows_tested": n,
-        "runs": n,
+        "runs": non_sitout_runs,  # sit-outs no longer inflate total_runs
         "win_rate": sum(r.get("win_rate", 0) for r in all_metrics) / n,
         "alpha_pct": sum(r.get("alpha_pct", 0) for r in all_metrics) / n,
         "sortino_ratio": sum(r.get("sortino_ratio", 0) for r in all_metrics) / n,
@@ -194,7 +340,8 @@ def _apply_result_to_pattern(pattern, result: dict):
     from datetime import datetime
 
     if result.get("total_trades", 0) > 0:
-        pattern.fitness_score = result.get("fitness")
+        new_fitness = result.get("fitness")
+        pattern.fitness_score = new_fitness
         pattern.total_trades = (pattern.total_trades or 0) + result.get("total_trades", 0)
         pattern.win_rate = result.get("win_rate")
         pattern.alpha_pct = result.get("alpha_pct")
@@ -207,6 +354,23 @@ def _apply_result_to_pattern(pattern, result: dict):
             pattern.calmar_ratio = result["calmar_ratio"]
         if result.get("expectancy_pct"):
             pattern.expectancy_pct = result["expectancy_pct"]
+        # DR 2026-04-08: maintain peak_fitness so detect_decay has a real
+        # high-water mark to compare against (Step 12 / migration 008).
+        if new_fitness is not None:
+            current_peak = pattern.peak_fitness or 0.0
+            if float(new_fitness) > float(current_peak):
+                pattern.peak_fitness = float(new_fitness)
+
+    # DR 2026-04-08: write the regime breakdown into the model so
+    # downstream consumers (pattern_service.py jsonb_each, dashboards,
+    # decay detection) finally see real per-regime data. Previously these
+    # fields stayed at default ({}, None, None) for every pattern.
+    if result.get("fitness_by_regime"):
+        pattern.fitness_by_regime = result["fitness_by_regime"]
+    if result.get("best_regime") is not None:
+        pattern.best_regime = result["best_regime"]
+    if result.get("best_regime_fitness") is not None:
+        pattern.best_regime_fitness = float(result["best_regime_fitness"])
 
     pattern.total_runs = (pattern.total_runs or 0) + result.get("runs", 1)
     pattern.periods_tested = (pattern.periods_tested or 0) + result.get("runs", 1)
@@ -254,6 +418,7 @@ class PatternDiscoveryService:
             }
 
         import time
+
         batch_start = time.time()
         print(f"[PatternBacktest] Testing {len(patterns)} patterns across 3 assets...")
 
@@ -312,12 +477,10 @@ class PatternDiscoveryService:
                                 session, pattern, [window], asset, window["timeframe"]
                             )
                             all_results.extend(window_results)
-                        except Exception as win_err:
+                        except Exception:
                             # Rollback so session stays usable for next window
-                            try:
+                            with contextlib.suppress(Exception):
                                 await session.rollback()
-                            except Exception:
-                                pass
 
                 pattern_elapsed = time.time() - pattern_start
                 if all_results:
@@ -340,17 +503,17 @@ class PatternDiscoveryService:
                         new_fitness=avg_fitness,
                     )
                     tested += 1
-                    print(f"fitness={avg_fitness:.1f}, trades={total_trades}, windows={len(all_results)} ({pattern_elapsed:.1f}s)")
+                    print(
+                        f"fitness={avg_fitness:.1f}, trades={total_trades}, windows={len(all_results)} ({pattern_elapsed:.1f}s)"
+                    )
                 else:
                     print(f"0 trades, 0 windows ({pattern_elapsed:.1f}s)")
                     results[pid] = {"total_trades": 0, "windows_tested": 0}
 
             except Exception as e:
                 print(f"ERROR: {e}")
-                try:
+                with contextlib.suppress(Exception):
                     await session.rollback()
-                except Exception:
-                    pass
                 results[pid] = {"error": str(e)}
 
         # Check for tier promotions
@@ -392,40 +555,75 @@ class PatternDiscoveryService:
 
     async def _check_tier_promotions(self, session: AsyncSession) -> dict:
         """
-        Check for patterns that should be promoted to higher tiers.
+        Check for patterns that should be promoted OR demoted between tiers.
 
         Tier System:
-        - TIER 3 (Untested): fitness = 0
-        - TIER 2 (Proven): fitness 40-79
-        - TIER 1 (Elite): fitness 80+
+        - TIER 3 (Untested / Weak): fitness < 40
+        - TIER 2 (Proven):          fitness 40 - 79
+        - TIER 1 (Elite):           fitness >= 80
+
+        2026-04-08: previously this method only PROMOTED. Patterns whose
+        fitness later dropped below their tier threshold stayed at the
+        elevated tier forever — found 3 Tier-1 patterns with fitness < 80
+        during the live verification. Now also demotes when fitness drops.
+
+        DR 2026-04-08: replaced the O(N) Python loop with a single SQL
+        UPDATE that promotes AND demotes in one round-trip. The previous
+        loop fetched every active pattern row, materialized them as ORM
+        objects, did Python-side comparisons, and then issued one UPDATE
+        per changed row. With ~700 active patterns this was a hot scan
+        on every backtest batch. The CASE expression below is two
+        COALESCE-friendly comparisons; postgres handles 100% of the
+        work in one statement, returning the affected pattern_ids so
+        the caller can still log per-tier counts.
 
         Returns:
-            Dict with promotion counts
+            Dict with promotion AND demotion counts.
         """
-        # Get patterns that need tier updates
-        result = await session.exec(select(Pattern).where(Pattern.is_active.is_(True)))
-        patterns = result.all()
+        from sqlalchemy import text
 
-        promotions = {"to_tier_1": 0, "to_tier_2": 0}
-
-        for pattern in patterns:
-            fitness = pattern.fitness_score or 0
-            current_tier = pattern.tier or 3
-
-            # Promote to TIER 1 (Elite)
-            if fitness >= 80 and current_tier != 1:
-                pattern.tier = 1
-                session.add(pattern)
-                promotions["to_tier_1"] += 1
-
-            # Promote to TIER 2 (Proven)
-            elif fitness >= 40 and current_tier == 3:
-                pattern.tier = 2
-                session.add(pattern)
-                promotions["to_tier_2"] += 1
-
+        # Single SQL UPDATE: derive target_tier from fitness_score, only
+        # update rows where it's actually different from the current tier.
+        # RETURNING gives us the affected rows for per-tier counting.
+        update_sql = text(
+            """
+            WITH updated AS (
+                UPDATE patterns
+                SET tier = CASE
+                    WHEN COALESCE(fitness_score, 0) >= 80 THEN 1
+                    WHEN COALESCE(fitness_score, 0) >= 40 THEN 2
+                    ELSE 3
+                END
+                WHERE is_active
+                  AND tier IS DISTINCT FROM CASE
+                    WHEN COALESCE(fitness_score, 0) >= 80 THEN 1
+                    WHEN COALESCE(fitness_score, 0) >= 40 THEN 2
+                    ELSE 3
+                END
+                RETURNING pattern_id, tier AS new_tier
+            )
+            SELECT new_tier, count(*) FROM updated GROUP BY new_tier
+            """
+        )
+        result = await session.execute(update_sql)
+        rows = result.fetchall()
         await session.commit()
-        return promotions
+
+        # Counts split into to_tier_N. We can't differentiate
+        # promotions vs demotions without re-reading the previous tier
+        # for each row (an extra query), so the report just shows the
+        # destination tier counts. This matches the user-visible signal
+        # — what matters is "how many patterns are now in each tier"
+        # not "how many came from where".
+        counts = {
+            "to_tier_1": 0, "to_tier_2": 0, "to_tier_3": 0,
+        }
+        for row in rows:
+            new_tier = int(row[0])
+            count_val = int(row[1])
+            counts[f"to_tier_{new_tier}"] = count_val
+
+        return counts
 
     def compute_pattern_results(
         self,
@@ -455,7 +653,7 @@ class PatternDiscoveryService:
             w = windows[0]
             window_summary = f"{w.get('asset', '?')}/{w.get('timeframe', '?')}"
             if len(windows) > 1:
-                window_summary += f" (+{len(windows)-1} more)"
+                window_summary += f" (+{len(windows) - 1} more)"
             print(f"[PatternTest] {pid[:8]}: testing on {window_summary}...")
 
         pattern_dict = {
@@ -476,7 +674,7 @@ class PatternDiscoveryService:
             print(
                 f"[PatternTest] {pid[:8]}: "
                 f"fitness={result.get('fitness', 0):.1f}, trades={trades}, "
-                f"α={result.get('alpha_pct', 0):+.1f}%, sortino={result.get('sortino_ratio', 0):.2f}, "
+                f"a={result.get('alpha_pct', 0):+.1f}%, sortino={result.get('sortino_ratio', 0):.2f}, "
                 f"DD={result.get('max_drawdown_pct', 0):.1f}%, WR={result.get('win_rate', 0):.0f}%, "
                 f"PnL={result.get('total_roi_pct', 0):+.1f}% | {window_info} ({pattern_elapsed:.1f}s)"
             )

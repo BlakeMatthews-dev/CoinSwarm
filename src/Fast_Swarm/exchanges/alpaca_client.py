@@ -8,9 +8,9 @@ Supports both crypto (24/7) and equities (market hours).
 import os
 
 from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
-    ExchangeClient,
-    AssetClass,
     AccountType,
+    AssetClass,
+    ExchangeClient,
 )
 
 
@@ -65,8 +65,8 @@ class AlpacaExchangeClient(ExchangeClient):
         ]
 
     async def place_market_order(self, symbol: str, side: str, size: float) -> dict:
-        from alpaca.trading.requests import MarketOrderRequest
         from alpaca.trading.enums import OrderSide, TimeInForce
+        from alpaca.trading.requests import MarketOrderRequest
 
         client = self._get_client()
         req = MarketOrderRequest(
@@ -90,8 +90,8 @@ class AlpacaExchangeClient(ExchangeClient):
     async def place_limit_order(
         self, symbol: str, side: str, size: float, price: float, time_in_force: str = "GTC"
     ) -> dict:
-        from alpaca.trading.requests import LimitOrderRequest
         from alpaca.trading.enums import OrderSide, TimeInForce
+        from alpaca.trading.requests import LimitOrderRequest
 
         client = self._get_client()
         req = LimitOrderRequest(

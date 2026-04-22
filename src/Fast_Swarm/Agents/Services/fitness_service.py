@@ -7,7 +7,7 @@ Implements the 100-Point Fitness Model from Master_plan.md:
 - Signed Components: Alpha (±35), Calibration (±10)
 - Unsigned Components: Win Rate (10), Sortino (15), Drawdown (10),
                        Exit Efficiency (10), Loss Sizing (5), AI Accuracy (5)
-- Formula: (signed + unsigned) × EV_multiplier, clamped to [0, 100]
+- Formula: (signed + unsigned) x EV_multiplier, clamped to [0, 100]
 """
 
 import math
@@ -15,8 +15,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from Fast_Swarm.Metrics.metrics_engine import (
-    calculate_sortino as _qs_sortino,
+    calculate_kelly as _qs_kelly,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
     calculate_max_drawdown as _qs_max_drawdown,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
+    calculate_sortino as _qs_sortino,
 )
 
 # =============================================================================
@@ -60,6 +65,7 @@ class FitnessResult:
     metrics: FitnessMetrics
     ev_multiplier: float
     component_breakdown: dict[str, float]
+    kelly_fraction: float = 0.0  # Kelly criterion for position sizing
 
 
 # =============================================================================
@@ -105,45 +111,53 @@ def calculate_ev_multiplier(ev: float) -> float:
     """
     Calculate EV multiplier using piecewise linear interpolation.
 
-    EV=0% → 0.35
-    EV=1% → 0.8
-    EV=3% → 1.2
-    EV≥9% → 1.5 (capped)
+    Uses Metrics.metrics_constants.EV_BREAKPOINTS so this function stays
+    in parity with Metrics.fitness_model.expectancy_multiplier — both go
+    through the same gate/interpolation table.
+
+    Breakpoints:
+      EV <= 0%   -> 0.0  (HARD GATE — losing agents get zero fitness)
+      EV = 0.001% -> 0.35
+      EV = 1%    -> 0.8
+      EV = 3%    -> 1.2
+      EV >= 9%   -> 1.5 (capped)
 
     Args:
-        ev: Expected value percentage
+        ev: Expected value percentage.
 
     Returns:
-        EV multiplier between 0.35 and 1.5
+        EV multiplier in [0.0, 1.5]. Non-finite inputs (NaN, +/-inf) are
+        rejected and return 0.0 — infinity is not a trustworthy signal.
     """
+    # Reject non-finite inputs (NaN / +/-inf). Previously +inf slipped
+    # through to the cap; the test_positive_inf soundness test caught it.
+    if math.isnan(ev) or math.isinf(ev):
+        return 0.0
+
+    # Hard gate at 0 — non-positive EV means the strategy loses in
+    # expectation, which earns zero fitness regardless of other metrics.
     if ev <= 0:
-        return 0.35
+        return 0.0
 
-    # Interpolation points: (ev, multiplier)
-    points = [
-        (0, 0.35),
-        (1, 0.8),
-        (3, 1.2),
-        (9, 1.5),
-    ]
+    from Fast_Swarm.Metrics.metrics_constants import EV_BREAKPOINTS
 
-    # Cap at 9%
-    if ev >= 9:
-        return 1.5
+    # Cap at the highest breakpoint
+    if ev >= EV_BREAKPOINTS[-1][0]:
+        return EV_BREAKPOINTS[-1][1]
 
     # Find interpolation segment
-    for i in range(len(points) - 1):
-        ev_low, mult_low = points[i]
-        ev_high, mult_high = points[i + 1]
+    for i in range(len(EV_BREAKPOINTS) - 1):
+        ev_low, mult_low = EV_BREAKPOINTS[i]
+        ev_high, mult_high = EV_BREAKPOINTS[i + 1]
 
         if ev_low <= ev <= ev_high:
-            # Linear interpolation
             denominator = ev_high - ev_low
-            ratio = (ev - ev_low) / denominator if denominator != 0 else 0.5
+            if denominator == 0:
+                return mult_high
+            ratio = (ev - ev_low) / denominator
             return mult_low + ratio * (mult_high - mult_low)
 
-    # Fallback (shouldn't reach here)
-    return 0.35
+    return 0.0
 
 
 # =============================================================================
@@ -367,6 +381,17 @@ def calculate_sortino(trades: list[TradeData]) -> float:
     # Delegate to QuantStats-backed Metrics engine for correct
     # downside deviation (proper denominator + annualization)
     returns = [p / 100.0 for p in pnls]
+
+    # Special case: no returns below zero AND at least one strictly
+    # positive — downside deviation is 0, Sortino is mathematically +inf.
+    # QuantStats returns NaN here and _qs_sortino collapses to 0 — wrong
+    # for a strictly-winning sample. Promote to the positive cap
+    # (SORTINO_CAP_NO_LOSSES=4.0, pinned by
+    # test_sortino_with_zero_downside). An all-zero-returns period falls
+    # through to produce 0.0 — not a winning strategy, no activity.
+    if all(r >= 0 for r in returns) and any(r > 0 for r in returns):
+        return 4.0
+
     sortino = _qs_sortino(returns)
 
     # Bound to the range this service expects (components score against 0-4)
@@ -441,14 +466,14 @@ def calculate_fitness(
     trades: list[TradeData],
     benchmark_pct: float = 0.0,
     calibration_score: float = 0.5,
-    exit_efficiency: float = None,
-    loss_sizing: float = None,
-    ai_accuracy: float = None,
+    exit_efficiency: float | None = None,
+    loss_sizing: float | None = None,
+    ai_accuracy: float | None = None,
 ) -> FitnessResult:
     """
     Calculate fitness score using the 100-point model.
 
-    Formula: (signed + unsigned) × EV_multiplier, clamped to [0, 100]
+    Formula: (signed + unsigned) x EV_multiplier, clamped to [0, 100]
 
     Args:
         trades: List of trade data
@@ -467,6 +492,29 @@ def calculate_fitness(
     # Handle no trades case
     if not valid_trades:
         return _zero_fitness_result("No valid trades")
+
+    # Minimum trade count enforcement
+    MINIMUM_TRADE_COUNT = 10
+    trade_count = len(valid_trades)
+    if trade_count < MINIMUM_TRADE_COUNT:
+        return FitnessResult(
+            fitness_score=0.0,
+            tier="DIES",
+            metrics=FitnessMetrics(
+                ev=0.0,
+                win_rate=0.0,
+                sortino=0.0,
+                max_drawdown=0.0,
+                alpha=0.0,
+                calibration=0.0,
+                exit_efficiency=0.0,
+                loss_sizing=0.0,
+                ai_accuracy=0.0,
+            ),
+            ev_multiplier=0.0,
+            component_breakdown={"insufficient_trades": trade_count},
+            kelly_fraction=0.0,
+        )
 
     # Auto-derive components from trade data if not explicitly provided
     if exit_efficiency is None:
@@ -489,6 +537,10 @@ def calculate_fitness(
     # Calculate EV multiplier based on alpha (not raw EV)
     # Strategies that outperform benchmark get amplified
     ev_multiplier = calculate_ev_multiplier(alpha_ev)
+
+    # Calculate Kelly criterion for position sizing guidance
+    returns = [t.pnl_pct / 100.0 for t in valid_trades if _is_valid_number(t.pnl_pct)]
+    kelly_fraction = _qs_kelly(returns) if len(returns) >= 2 else 0.0
 
     # Calculate metrics
     win_rate = calculate_win_rate(valid_trades)
@@ -555,6 +607,7 @@ def calculate_fitness(
             "raw_total": raw_score,
             "ev_multiplier": ev_multiplier,
         },
+        kelly_fraction=kelly_fraction,
     )
 
 
@@ -642,6 +695,7 @@ def _zero_fitness_result(reason: str) -> FitnessResult:
         ),
         ev_multiplier=0.0,
         component_breakdown={"reason": 0.0},
+        kelly_fraction=0.0,
     )
 
 

@@ -5,22 +5,25 @@ Parameter sweep to find optimal exit/entry signal thresholds.
 Tests different combinations on canonical crash periods.
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
-from datetime import datetime, timezone
-from dataclasses import dataclass
-from itertools import product
 import sys
+from datetime import UTC, datetime
+from itertools import product
+from pathlib import Path
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime, RegimeConfig
-)
-
 # Import canonical windows directly
 import importlib.util
+
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
+    BearProtectionService,
+    MarketState,
+    Regime,
+    RegimeConfig,
+)
+
 spec = importlib.util.spec_from_file_location(
     "canonical_windows",
     Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
@@ -40,8 +43,8 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     df_4h = pl.read_parquet(base_path / "timeframe=4h").sort("time")
     df_1d = pl.read_parquet(base_path / "timeframe=1d").sort("time")
 
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter(
         (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
@@ -74,7 +77,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 def row_to_market_state(row: dict, symbol: str) -> MarketState:
     """Convert dataframe row to MarketState."""
     return MarketState(
-        time=row.get("time", datetime.now(timezone.utc)),
+        time=row.get("time", datetime.now(UTC)),
         symbol=symbol,
         tf_1h_vel=row.get("tf_1h_close_velocity_zscore"),
         tf_1h_acc=row.get("tf_1h_close_acceleration_zscore"),
@@ -210,7 +213,6 @@ def main():
         )
 
         total_protection = 0
-        total_dd_saved = 0
         period_results = {}
 
         for name, df in period_data.items():

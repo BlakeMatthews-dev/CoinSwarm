@@ -5,10 +5,9 @@ We validated price jerk on crypto but the service uses ADX jerk.
 Let's see which actually works better on equities.
 """
 
+import statistics
 import sys
 from pathlib import Path
-from datetime import datetime
-import statistics
 
 import polars as pl
 
@@ -20,22 +19,67 @@ CAPITAL = 1000
 
 # Categories for grouping
 CATEGORIES = {
-    "AAPL": "Tech", "MSFT": "Tech", "NVDA": "Tech", "GOOGL": "Tech", "META": "Tech",
-    "AMZN": "Tech", "TSLA": "Tech", "NFLX": "Tech", "AMD": "Tech", "INTC": "Tech",
-    "ORCL": "Tech", "CRM": "Tech", "ADBE": "Tech", "NOW": "Tech", "QCOM": "Tech",
-    "TXN": "Tech", "AVGO": "Tech", "CSCO": "Tech", "IBM": "Tech", "INTU": "Tech",
-    "JPM": "Financial", "BAC": "Financial", "WFC": "Financial", "GS": "Financial",
-    "V": "Financial", "MA": "Financial", "AXP": "Financial",
-    "UNH": "Healthcare", "JNJ": "Healthcare", "LLY": "Healthcare", "ABBV": "Healthcare",
-    "MRK": "Healthcare", "TMO": "Healthcare", "ABT": "Healthcare", "DHR": "Healthcare",
-    "AMGN": "Healthcare", "ISRG": "Healthcare",
-    "WMT": "Consumer", "COST": "Consumer", "HD": "Consumer", "PG": "Consumer",
-    "KO": "Consumer", "PEP": "Consumer", "MCD": "Consumer", "NKE": "Consumer",
-    "DIS": "Consumer", "CMCSA": "Consumer", "PM": "Consumer",
-    "XOM": "Energy", "CVX": "Energy",
-    "CAT": "Industrial", "GE": "Industrial", "HON": "Industrial", "BA": "Industrial",
-    "MMM": "Industrial", "LIN": "Industrial", "ACN": "Industrial",
-    "SPY": "ETF", "QQQ": "ETF", "DIA": "ETF", "IWM": "ETF",
+    "AAPL": "Tech",
+    "MSFT": "Tech",
+    "NVDA": "Tech",
+    "GOOGL": "Tech",
+    "META": "Tech",
+    "AMZN": "Tech",
+    "TSLA": "Tech",
+    "NFLX": "Tech",
+    "AMD": "Tech",
+    "INTC": "Tech",
+    "ORCL": "Tech",
+    "CRM": "Tech",
+    "ADBE": "Tech",
+    "NOW": "Tech",
+    "QCOM": "Tech",
+    "TXN": "Tech",
+    "AVGO": "Tech",
+    "CSCO": "Tech",
+    "IBM": "Tech",
+    "INTU": "Tech",
+    "JPM": "Financial",
+    "BAC": "Financial",
+    "WFC": "Financial",
+    "GS": "Financial",
+    "V": "Financial",
+    "MA": "Financial",
+    "AXP": "Financial",
+    "UNH": "Healthcare",
+    "JNJ": "Healthcare",
+    "LLY": "Healthcare",
+    "ABBV": "Healthcare",
+    "MRK": "Healthcare",
+    "TMO": "Healthcare",
+    "ABT": "Healthcare",
+    "DHR": "Healthcare",
+    "AMGN": "Healthcare",
+    "ISRG": "Healthcare",
+    "WMT": "Consumer",
+    "COST": "Consumer",
+    "HD": "Consumer",
+    "PG": "Consumer",
+    "KO": "Consumer",
+    "PEP": "Consumer",
+    "MCD": "Consumer",
+    "NKE": "Consumer",
+    "DIS": "Consumer",
+    "CMCSA": "Consumer",
+    "PM": "Consumer",
+    "XOM": "Energy",
+    "CVX": "Energy",
+    "CAT": "Industrial",
+    "GE": "Industrial",
+    "HON": "Industrial",
+    "BA": "Industrial",
+    "MMM": "Industrial",
+    "LIN": "Industrial",
+    "ACN": "Industrial",
+    "SPY": "ETF",
+    "QQQ": "ETF",
+    "DIA": "ETF",
+    "IWM": "ETF",
 }
 
 # Signal configs to test
@@ -96,7 +140,7 @@ def load_all_symbols() -> dict:
         try:
             df = pl.read_parquet(f).sort("timestamp")
             data[symbol] = {"rows": df.to_dicts()}
-        except:
+        except Exception:
             pass
     return data
 
@@ -183,9 +227,9 @@ def backtest_stock(symbol: str, rows: list, config: dict) -> dict:
 
 
 def run_comparison():
-    print("="*100)
+    print("=" * 100)
     print("JERK SIGNAL COMPARISON: Price Jerk vs ADX Jerk")
-    print("="*100)
+    print("=" * 100)
     print()
 
     data = load_all_symbols()
@@ -205,12 +249,12 @@ def run_comparison():
                 config_results[config_name].append(r)
 
     # Summary per config
-    print("="*100)
+    print("=" * 100)
     print("OVERALL RESULTS")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'Config':<25} {'Avg ROI Diff':>14} {'Win%':>10} {'Avg DD Diff':>14} {'Avg Def%':>12}")
-    print("-"*80)
+    print("-" * 80)
 
     for config_name, results in config_results.items():
         if not results:
@@ -223,9 +267,9 @@ def run_comparison():
 
     # Per-stock comparison: price jerk vs ADX jerk
     print()
-    print("="*100)
+    print("=" * 100)
     print("PER-STOCK: Price Jerk vs ADX Jerk (using vel+acc+jerk config)")
-    print("="*100)
+    print("=" * 100)
     print()
 
     adx_results = {r["symbol"]: r for r in config_results["vel+acc+ADX_jerk"]}
@@ -236,31 +280,35 @@ def run_comparison():
         if sym in adx_results and sym in price_results:
             adx_r = adx_results[sym]
             price_r = price_results[sym]
-            comparisons.append({
-                "symbol": sym,
-                "category": CATEGORIES.get(sym, "Other"),
-                "adx_roi_diff": adx_r["roi_diff"],
-                "price_roi_diff": price_r["roi_diff"],
-                "winner": "price" if price_r["roi_diff"] > adx_r["roi_diff"] else "adx",
-                "diff": price_r["roi_diff"] - adx_r["roi_diff"],
-            })
+            comparisons.append(
+                {
+                    "symbol": sym,
+                    "category": CATEGORIES.get(sym, "Other"),
+                    "adx_roi_diff": adx_r["roi_diff"],
+                    "price_roi_diff": price_r["roi_diff"],
+                    "winner": "price" if price_r["roi_diff"] > adx_r["roi_diff"] else "adx",
+                    "diff": price_r["roi_diff"] - adx_r["roi_diff"],
+                }
+            )
 
     # Sort by difference
     comparisons.sort(key=lambda x: -x["diff"])
 
     print(f"{'Symbol':<8} {'Category':<12} {'ADX Jerk':>12} {'Price Jerk':>12} {'Winner':>10} {'Diff':>10}")
-    print("-"*70)
+    print("-" * 70)
     for c in comparisons:
-        print(f"{c['symbol']:<8} {c['category']:<12} {c['adx_roi_diff']:>+11.1f}% {c['price_roi_diff']:>+11.1f}% {c['winner']:>10} {c['diff']:>+9.1f}%")
+        print(
+            f"{c['symbol']:<8} {c['category']:<12} {c['adx_roi_diff']:>+11.1f}% {c['price_roi_diff']:>+11.1f}% {c['winner']:>10} {c['diff']:>+9.1f}%"
+        )
 
     # Summary
     price_wins = sum(1 for c in comparisons if c["winner"] == "price")
     adx_wins = len(comparisons) - price_wins
 
     print()
-    print("="*100)
+    print("=" * 100)
     print("VERDICT")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"  Price Jerk wins: {price_wins}/{len(comparisons)} stocks")
     print(f"  ADX Jerk wins:   {adx_wins}/{len(comparisons)} stocks")
@@ -283,9 +331,9 @@ def run_comparison():
 
     # AJ comparison
     print()
-    print("="*100)
+    print("=" * 100)
     print("AJ CONFIG: acc+price_jerk vs acc+ADX_jerk")
-    print("="*100)
+    print("=" * 100)
 
     aj_price = config_results["acc+price_jerk (AJ)"]
     aj_adx = config_results["acc+ADX_jerk"]
@@ -297,7 +345,9 @@ def run_comparison():
     print(f"  acc+price_jerk: {aj_price_avg:+.1f}% avg ROI diff")
     print(f"  acc+ADX_jerk:   {aj_adx_avg:+.1f}% avg ROI diff")
     print()
-    print(f"  WINNER: {'PRICE JERK' if aj_price_avg > aj_adx_avg else 'ADX JERK'} by {abs(aj_price_avg - aj_adx_avg):.1f}%")
+    print(
+        f"  WINNER: {'PRICE JERK' if aj_price_avg > aj_adx_avg else 'ADX JERK'} by {abs(aj_price_avg - aj_adx_avg):.1f}%"
+    )
 
 
 if __name__ == "__main__":

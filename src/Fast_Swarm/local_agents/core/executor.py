@@ -21,6 +21,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import UTC
 from enum import Enum
 from typing import Any
 
@@ -301,7 +302,7 @@ class AgentExecutor:
             self.bear_protection = bear_protection or get_bear_protection()
         else:
             self.bear_protection = None
-        self._last_regime: "Regime | None" = None
+        self._last_regime: Regime | None = None
 
         # Trading parameters from traits
         self.position_size = calculate_position_size(self.traits.risk_tolerance)
@@ -350,10 +351,10 @@ class AgentExecutor:
         if not self.use_bear_protection or MarketState is None:
             return None
 
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         # Convert timestamp to datetime
-        dt = datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
+        dt = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
 
         return MarketState(
             time=dt,
@@ -1070,10 +1071,7 @@ class AgentExecutor:
         if fitness < CRUCIBLE_MIN_FITNESS:
             return False
 
-        if self.metrics.win_rate < CRUCIBLE_MIN_WIN_RATE:
-            return False
-
-        return True
+        return not self.metrics.win_rate < CRUCIBLE_MIN_WIN_RATE
 
     def get_crucible_stats(self) -> dict:
         """Get stats for Crucible evaluation."""

@@ -197,9 +197,8 @@ def normalize_context_features(context: dict) -> dict[str, float]:
 
     # Pass through any values already in 0-1 range
     for key, value in context.items():
-        if key not in normalized and isinstance(value, (int, float)):
-            if 0 <= value <= 1:
-                normalized[key] = float(value)
+        if key not in normalized and isinstance(value, (int, float)) and 0 <= value <= 1:
+            normalized[key] = float(value)
 
     return normalized
 

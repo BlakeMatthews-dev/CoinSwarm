@@ -111,9 +111,9 @@ def make_candles(
 
 
 def make_pattern(
-    pattern_id: str = None,
-    entry_conditions: list[dict] = None,
-    exit_conditions: dict = None,
+    pattern_id: str | None = None,
+    entry_conditions: list[dict] | None = None,
+    exit_conditions: dict | None = None,
     direction: str = "long",
 ) -> dict[str, Any]:
     """Create a pattern dict for testing."""
@@ -537,7 +537,7 @@ class TestBacktestResult:
     def test_result_computes_sharpe_ratio(self):
         """CONTRACT: sharpe_ratio = mean / std."""
         trades = [make_trade(pnl_pct=5.0) for _ in range(10)]
-        result = BacktestResult(
+        BacktestResult(
             backtest_id="b1",
             pattern_id="p1",
             config=BacktestConfig(),
@@ -784,7 +784,7 @@ class TestPatternMatching:
     def test_evaluate_single_condition_not_met(self):
         """CONTRACT: Single condition not matched."""
         conditions = [{"indicator": "rsi", "min": 20, "max": 40}]
-        matched, confidence = evaluate_conditions(conditions, {"rsi": 50})
+        matched, _confidence = evaluate_conditions(conditions, {"rsi": 50})
         assert matched is False
 
     def test_evaluate_multiple_conditions_all_met(self):
@@ -794,7 +794,7 @@ class TestPatternMatching:
             {"indicator": "macd", "min": 0, "max": 5},
         ]
         indicators = {"rsi": 30, "macd": 2}
-        matched, confidence = evaluate_conditions(conditions, indicators)
+        matched, _confidence = evaluate_conditions(conditions, indicators)
         assert matched is True
 
     def test_evaluate_multiple_conditions_partial(self):
@@ -811,7 +811,7 @@ class TestPatternMatching:
     def test_evaluate_missing_indicator(self):
         """CONTRACT: Missing indicator doesn't count."""
         conditions = [{"indicator": "rsi", "min": 20, "max": 40}]
-        matched, confidence = evaluate_conditions(conditions, {"macd": 0})
+        matched, _confidence = evaluate_conditions(conditions, {"macd": 0})
         assert matched is False
 
     def test_evaluate_operator_less_than(self):
@@ -847,7 +847,7 @@ class TestPatternMatching:
     def test_evaluate_nan_indicator_ignored(self):
         """CONTRACT: NaN indicator values ignored."""
         conditions = [{"indicator": "rsi", "min": 20, "max": 40}]
-        matched, confidence = evaluate_conditions(conditions, {"rsi": float("nan")})
+        matched, _confidence = evaluate_conditions(conditions, {"rsi": float("nan")})
         assert matched is False
 
     def test_evaluate_confidence_proportional(self):
@@ -859,7 +859,7 @@ class TestPatternMatching:
             {"indicator": "d", "min": 0, "max": 10},
         ]
         indicators = {"a": 5, "b": 5, "c": 5, "d": 50}  # 3/4 met
-        matched, confidence = evaluate_conditions(conditions, indicators)
+        _matched, confidence = evaluate_conditions(conditions, indicators)
         assert confidence == 0.75
 
     def test_evaluate_boundary_value_included(self):
@@ -1019,7 +1019,7 @@ class TestMfeMae:
 
     def test_mfe_long_positive(self):
         """CONTRACT: MFE is positive for profitable long move."""
-        mfe, mae = calculate_mfe_mae(
+        mfe, _mae = calculate_mfe_mae(
             entry_price=50000,
             price_history=[50000, 52500, 51000],  # Peak at 52500 = +5%
             direction="long",
@@ -1028,7 +1028,7 @@ class TestMfeMae:
 
     def test_mae_long_negative(self):
         """CONTRACT: MAE is negative for adverse long move."""
-        mfe, mae = calculate_mfe_mae(
+        _mfe, mae = calculate_mfe_mae(
             entry_price=50000,
             price_history=[50000, 47500, 49000],  # Low at 47500 = -5%
             direction="long",
@@ -1037,7 +1037,7 @@ class TestMfeMae:
 
     def test_mfe_short_positive(self):
         """CONTRACT: MFE is positive for profitable short move."""
-        mfe, mae = calculate_mfe_mae(
+        mfe, _mae = calculate_mfe_mae(
             entry_price=50000,
             price_history=[50000, 47500, 48000],  # Low at 47500 = +5% for short
             direction="short",
@@ -1046,7 +1046,7 @@ class TestMfeMae:
 
     def test_mae_short_negative(self):
         """CONTRACT: MAE is negative for adverse short move."""
-        mfe, mae = calculate_mfe_mae(
+        _mfe, mae = calculate_mfe_mae(
             entry_price=50000,
             price_history=[50000, 52500, 51000],  # High at 52500 = -5% for short
             direction="short",
@@ -1061,7 +1061,7 @@ class TestMfeMae:
 
     def test_mfe_always_positive_or_zero(self):
         """CONTRACT: MFE is always >= 0."""
-        mfe, mae = calculate_mfe_mae(
+        mfe, _mae = calculate_mfe_mae(
             entry_price=50000,
             price_history=[45000, 46000, 47000],  # All below entry
             direction="long",
@@ -1070,7 +1070,7 @@ class TestMfeMae:
 
     def test_mae_always_negative_or_zero(self):
         """CONTRACT: MAE is always <= 0 for long trades that went up."""
-        mfe, mae = calculate_mfe_mae(
+        _mfe, mae = calculate_mfe_mae(
             entry_price=50000,
             price_history=[51000, 52000, 53000],  # All above entry
             direction="long",
@@ -1216,7 +1216,7 @@ class TestFullBacktest:
 
         # Ensure at least one trade closed with reason 'condition' and not 'trailing_stop'
         condition_trades = [t for t in result.trades if t.exit_reason == "condition"]
-        trailing_trades = [t for t in result.trades if t.exit_reason == "trailing_stop"]
+        [t for t in result.trades if t.exit_reason == "trailing_stop"]
         assert len(condition_trades) >= 1
         # There may be trailing_stop trades elsewhere, but the test entry should have used condition when both apply
         assert not all(t.exit_reason == "trailing_stop" for t in result.trades)
@@ -1227,7 +1227,7 @@ class TestFullBacktest:
         candles = make_candles(60)  # Just past warmup
         config = BacktestConfig(max_hold_candles=1000)  # Won't trigger
         result = run_backtest(pattern, candles, config)
-        end_of_data_trades = [t for t in result.trades if t.exit_reason == "end_of_data"]
+        [t for t in result.trades if t.exit_reason == "end_of_data"]
         # Last trade should be closed at end of data
         if result.trades:
             assert result.trades[-1].exit_reason in ["end_of_data", "stop_loss", "take_profit"]

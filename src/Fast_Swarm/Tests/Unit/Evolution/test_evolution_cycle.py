@@ -244,7 +244,6 @@ class TestTraitMutation:
         import random
 
         random.seed(42)
-        traits = {"risk_tolerance": 0.5}
 
         low_mutation = 0.05
         high_mutation = 0.20
@@ -513,7 +512,7 @@ class TestConcurrencyProtection:
 # ============================================================================
 
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -757,7 +756,7 @@ class TestCloneActual:
         mutation_rate = 0.1
 
         for _ in range(500):
-            for key, value in parent_traits.items():
+            for _key, value in parent_traits.items():
                 mutation = (random.random() - 0.5) * 2 * mutation_rate
                 result = max(0, min(1, value + mutation))
                 assert 0.0 <= result <= 1.0

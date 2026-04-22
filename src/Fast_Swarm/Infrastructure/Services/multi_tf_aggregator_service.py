@@ -13,8 +13,7 @@ This service fetches the latest data from each timeframe and combines them.
 """
 
 import logging
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 import polars as pl
 from sqlalchemy import text
@@ -38,8 +37,8 @@ async def get_multi_tf_indicators(
     session: AsyncSession,
     symbol: str,
     exchange: str,
-    as_of_time: Optional[datetime] = None,
-    timeframes: list[str] = None,
+    as_of_time: datetime | None = None,
+    timeframes: list[str] | None = None,
 ) -> dict[str, float]:
     """
     Fetch and aggregate indicators from multiple timeframes.
@@ -61,7 +60,7 @@ async def get_multi_tf_indicators(
         }
     """
     timeframes = timeframes or BEAR_PROTECTION_TIMEFRAMES
-    as_of_time = as_of_time or datetime.now(timezone.utc)
+    as_of_time = as_of_time or datetime.now(UTC)
 
     aggregated = {}
 
@@ -83,12 +82,15 @@ async def get_multi_tf_indicators(
             LIMIT 1
         """)
 
-        result = await session.execute(query, {
-            "symbol": symbol,
-            "exchange": exchange,
-            "timeframe": tf,
-            "as_of_time": as_of_time,
-        })
+        result = await session.execute(
+            query,
+            {
+                "symbol": symbol,
+                "exchange": exchange,
+                "timeframe": tf,
+                "as_of_time": as_of_time,
+            },
+        )
         row = result.fetchone()
 
         if row:
@@ -109,8 +111,8 @@ async def get_multi_tf_indicators(
 def aggregate_from_parquet(
     data_dir,
     symbol: str,
-    timeframes: list[str] = None,
-    as_of_time: Optional[datetime] = None,
+    timeframes: list[str] | None = None,
+    as_of_time: datetime | None = None,
 ) -> dict[str, float]:
     """
     Aggregate indicators from parquet files (for backtesting).
@@ -199,22 +201,21 @@ class MultiTFAggregator:
         multi_tf_indicators = aggregator.get_combined()
     """
 
-    def __init__(self, timeframes: list[str] = None):
+    def __init__(self, timeframes: list[str] | None = None):
         self.timeframes = timeframes or BEAR_PROTECTION_TIMEFRAMES
         self._latest_indicators: dict[str, dict] = {tf: {} for tf in self.timeframes}
         self._last_update: dict[str, datetime] = {}
 
-    def update_timeframe(self, tf: str, indicators: dict, timestamp: datetime = None):
+    def update_timeframe(self, tf: str, indicators: dict, timestamp: datetime | None = None):
         """Update indicators for a specific timeframe."""
         if tf not in self.timeframes:
             return
 
         # Store the motion derivative indicators
         self._latest_indicators[tf] = {
-            col: indicators.get(col) for col in MOTION_DERIVATIVE_COLUMNS
-            if col in indicators
+            col: indicators.get(col) for col in MOTION_DERIVATIVE_COLUMNS if col in indicators
         }
-        self._last_update[tf] = timestamp or datetime.now(timezone.utc)
+        self._last_update[tf] = timestamp or datetime.now(UTC)
 
     def get_combined(self) -> dict[str, float]:
         """
@@ -239,7 +240,7 @@ class MultiTFAggregator:
 
     def get_staleness(self) -> dict[str, float]:
         """Get staleness of each timeframe's data in seconds."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         staleness = {}
 
         for tf in self.timeframes:
@@ -247,7 +248,7 @@ class MultiTFAggregator:
             if last:
                 staleness[tf] = (now - last).total_seconds()
             else:
-                staleness[tf] = float('inf')
+                staleness[tf] = float("inf")
 
         return staleness
 
@@ -261,15 +262,15 @@ class MultiTFAggregator:
         """
         if max_staleness_seconds is None:
             max_staleness_seconds = {
-                "1h": 3700,    # 1h + 100s buffer
-                "4h": 14500,   # 4h + 100s buffer
-                "1d": 90000,   # 1d + 3600s buffer
+                "1h": 3700,  # 1h + 100s buffer
+                "4h": 14500,  # 4h + 100s buffer
+                "1d": 90000,  # 1d + 3600s buffer
             }
 
         staleness = self.get_staleness()
         for tf in self.timeframes:
             max_stale = max_staleness_seconds.get(tf, 3700)
-            if staleness.get(tf, float('inf')) > max_stale:
+            if staleness.get(tf, float("inf")) > max_stale:
                 return False
 
         return True
@@ -282,9 +283,9 @@ class MultiTFAggregator:
 
 def build_market_state_indicators(
     symbol: str,
-    tf_1h_row: dict = None,
-    tf_4h_row: dict = None,
-    tf_1d_row: dict = None,
+    tf_1h_row: dict | None = None,
+    tf_4h_row: dict | None = None,
+    tf_1d_row: dict | None = None,
 ) -> dict[str, float]:
     """
     Build indicator dict for BearProtectionService from separate TF candle rows.

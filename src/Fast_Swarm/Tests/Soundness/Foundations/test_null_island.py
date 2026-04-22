@@ -9,21 +9,20 @@ import json
 import math
 
 import pytest
+from pydantic import ValidationError
 
-from Fast_Swarm.Agents.Models.memory_models import WEIGHT_BOUNDS, MemoryType
+from Fast_Swarm.Agents.Models.agent_models import Agent
+from Fast_Swarm.Agents.Models.memory_models import WEIGHT_BOUNDS, MemoryCreateRequest, MemoryType
 from Fast_Swarm.Agents.Services.fitness_service import (
     TradeData,
     _filter_valid_trades,
     _is_valid_number,
     calculate_ev,
     calculate_fitness,
-    calculate_max_drawdown,
     calculate_sortino,
-    calculate_win_rate,
 )
 from Fast_Swarm.Agents.Services.trait_service import (
     validate_all_traits,
-    validate_trait_value,
 )
 from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
 
@@ -156,7 +155,11 @@ class TestNullPatternFields:
 
         # Direct None should be detectable
         raw_conditions = None
-        is_valid = raw_conditions is not None and len(raw_conditions) > 0 if isinstance(raw_conditions, (list, dict)) else raw_conditions is not None
+        is_valid = (
+            raw_conditions is not None and len(raw_conditions) > 0
+            if isinstance(raw_conditions, (list, dict))
+            else raw_conditions is not None
+        )
         assert not is_valid, "None entry_conditions should be rejected"
 
     def test_null_tier_default(self):
@@ -175,7 +178,7 @@ class TestNullMemoryFields:
     def test_null_content_rejected(self):
         """CONTRACT: Null memory content is invalid."""
         # MemoryCreateRequest requires content as str
-        with pytest.raises(Exception):
+        with pytest.raises((ValueError, TypeError)):
             MemoryCreateRequest(
                 agent_id="test-agent",
                 memory_type=MemoryType.OBSERVATION,
@@ -252,9 +255,7 @@ class TestNullInMetricsCalculation:
             TradeFactory.create(pnl_pct=7.0),
         ]
         sortino = calculate_sortino(trades)
-        assert math.isfinite(sortino) or sortino == 0.0, (
-            f"Sortino with null trades should be finite, got {sortino}"
-        )
+        assert math.isfinite(sortino) or sortino == 0.0, f"Sortino with null trades should be finite, got {sortino}"
 
     def test_all_null_trades_returns_zero(self):
         """CONTRACT: All null trades returns zero metrics."""
@@ -285,7 +286,7 @@ class TestNullDatabaseHandling:
         agent_data = AgentFactory.create(generation=1)
         # Gen-1 agents have no parents
         parent_a = agent_data.get("parent_a_id")
-        parent_b = agent_data.get("parent_b_id")
+        agent_data.get("parent_b_id")
         # Both should be None or not present for first-gen agents
         assert parent_a is None or "parent_a_id" not in agent_data
 
@@ -337,12 +338,10 @@ class TestNullCoalescing:
 
     def test_coalesce_weight_to_type_min(self):
         """CONTRACT: Null weight coalesces to type minimum."""
-        for mem_type, (min_w, max_w) in WEIGHT_BOUNDS.items():
+        for mem_type, (min_w, _max_w) in WEIGHT_BOUNDS.items():
             weight = None
             coalesced = weight if weight is not None else min_w
-            assert coalesced == min_w, (
-                f"Null weight for {mem_type.value} should coalesce to {min_w}"
-            )
+            assert coalesced == min_w, f"Null weight for {mem_type.value} should coalesce to {min_w}"
 
     def test_coalesce_count_to_zero(self):
         """CONTRACT: Null count coalesces to 0."""

@@ -12,19 +12,17 @@ For each stock individually, run ALL strategies:
 Goal: Learn which TYPE of stocks benefit from which strategy.
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DATA_DIR = PROJECT_ROOT / "data" / "test_data" / "SP50_DOW30"
 CAPITAL_PER_ASSET = 1000
@@ -32,38 +30,82 @@ CAPITAL_PER_ASSET = 1000
 # Stock categories (rough classification)
 CATEGORIES = {
     # Tech - Growth
-    "AAPL": "Tech", "MSFT": "Tech", "NVDA": "Tech", "GOOGL": "Tech", "META": "Tech",
-    "AMZN": "Tech", "TSLA": "Tech", "NFLX": "Tech", "AMD": "Tech", "INTC": "Tech",
-    "ORCL": "Tech", "CRM": "Tech", "ADBE": "Tech", "NOW": "Tech", "QCOM": "Tech",
-    "TXN": "Tech", "AVGO": "Tech", "CSCO": "Tech", "IBM": "Tech", "INTU": "Tech",
-
+    "AAPL": "Tech",
+    "MSFT": "Tech",
+    "NVDA": "Tech",
+    "GOOGL": "Tech",
+    "META": "Tech",
+    "AMZN": "Tech",
+    "TSLA": "Tech",
+    "NFLX": "Tech",
+    "AMD": "Tech",
+    "INTC": "Tech",
+    "ORCL": "Tech",
+    "CRM": "Tech",
+    "ADBE": "Tech",
+    "NOW": "Tech",
+    "QCOM": "Tech",
+    "TXN": "Tech",
+    "AVGO": "Tech",
+    "CSCO": "Tech",
+    "IBM": "Tech",
+    "INTU": "Tech",
     # Financials
-    "JPM": "Financial", "BAC": "Financial", "WFC": "Financial", "GS": "Financial",
-    "V": "Financial", "MA": "Financial", "AXP": "Financial",
-
+    "JPM": "Financial",
+    "BAC": "Financial",
+    "WFC": "Financial",
+    "GS": "Financial",
+    "V": "Financial",
+    "MA": "Financial",
+    "AXP": "Financial",
     # Healthcare
-    "UNH": "Healthcare", "JNJ": "Healthcare", "LLY": "Healthcare", "ABBV": "Healthcare",
-    "MRK": "Healthcare", "PFE": "Healthcare", "TMO": "Healthcare", "ABT": "Healthcare",
-    "DHR": "Healthcare", "AMGN": "Healthcare", "ISRG": "Healthcare",
-
+    "UNH": "Healthcare",
+    "JNJ": "Healthcare",
+    "LLY": "Healthcare",
+    "ABBV": "Healthcare",
+    "MRK": "Healthcare",
+    "PFE": "Healthcare",
+    "TMO": "Healthcare",
+    "ABT": "Healthcare",
+    "DHR": "Healthcare",
+    "AMGN": "Healthcare",
+    "ISRG": "Healthcare",
     # Consumer
-    "WMT": "Consumer", "COST": "Consumer", "HD": "Consumer", "PG": "Consumer",
-    "KO": "Consumer", "PEP": "Consumer", "MCD": "Consumer", "NKE": "Consumer",
-    "DIS": "Consumer", "CMCSA": "Consumer",
-
+    "WMT": "Consumer",
+    "COST": "Consumer",
+    "HD": "Consumer",
+    "PG": "Consumer",
+    "KO": "Consumer",
+    "PEP": "Consumer",
+    "MCD": "Consumer",
+    "NKE": "Consumer",
+    "DIS": "Consumer",
+    "CMCSA": "Consumer",
     # Energy
-    "XOM": "Energy", "CVX": "Energy",
-
+    "XOM": "Energy",
+    "CVX": "Energy",
     # Industrial
-    "CAT": "Industrial", "GE": "Industrial", "HON": "Industrial", "BA": "Industrial",
-    "MMM": "Industrial", "UPS": "Industrial", "LIN": "Industrial", "ACN": "Industrial",
-
+    "CAT": "Industrial",
+    "GE": "Industrial",
+    "HON": "Industrial",
+    "BA": "Industrial",
+    "MMM": "Industrial",
+    "UPS": "Industrial",
+    "LIN": "Industrial",
+    "ACN": "Industrial",
     # Other
-    "BRK-B": "Conglomerate", "PM": "Consumer", "VZ": "Telecom", "T": "Telecom",
-    "DOW": "Materials", "TRV": "Insurance", "WBA": "Retail",
-
+    "BRK-B": "Conglomerate",
+    "PM": "Consumer",
+    "VZ": "Telecom",
+    "T": "Telecom",
+    "DOW": "Materials",
+    "TRV": "Insurance",
+    "WBA": "Retail",
     # ETFs
-    "SPY": "ETF-SP500", "QQQ": "ETF-Nasdaq", "DIA": "ETF-Dow", "IWM": "ETF-Russell",
+    "SPY": "ETF-SP500",
+    "QQQ": "ETF-Nasdaq",
+    "DIA": "ETF-Dow",
+    "IWM": "ETF-Russell",
 }
 
 
@@ -75,7 +117,7 @@ def compute_sortino(returns: list) -> float:
     downside_std = (sum(downside) / len(downside)) ** 0.5
     if downside_std == 0:
         return 0.0
-    return (mean_ret / downside_std) * (252 ** 0.5)
+    return (mean_ret / downside_std) * (252**0.5)
 
 
 def compute_max_drawdown(equity_curve: list) -> float:
@@ -94,7 +136,7 @@ def compute_max_drawdown(equity_curve: list) -> float:
 def compute_volatility(returns: list) -> float:
     if len(returns) < 10:
         return 0.0
-    return statistics.stdev(returns) * (252 ** 0.5)  # Annualized
+    return statistics.stdev(returns) * (252**0.5)  # Annualized
 
 
 def compute_sma(prices: list, period: int) -> float:
@@ -112,7 +154,7 @@ def compute_rsi(prices: list, period: int = 14) -> float:
     gains = []
     losses = []
     for i in range(-period, 0):
-        change = prices[i] - prices[i-1]
+        change = prices[i] - prices[i - 1]
         if change > 0:
             gains.append(change)
             losses.append(0)
@@ -136,29 +178,40 @@ def load_all_symbols() -> dict:
         symbol = f.stem.replace("_1d", "")
         try:
             df = pl.read_parquet(f).sort("timestamp")
-            deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                          "close_jerk_zscore", "ADX_14_jerk_zscore"]
+            deriv_cols = [
+                "close_velocity_zscore",
+                "close_acceleration_zscore",
+                "close_jerk_zscore",
+                "ADX_14_jerk_zscore",
+            ]
             actual = [c for c in deriv_cols if c in df.columns or c.lower() in df.columns]
             data[symbol] = {"df": df, "rows": df.to_dicts(), "deriv_cols": actual}
-        except:
+        except Exception:
             pass
     return data
 
 
 def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState:
     ts = row.get("timestamp", datetime.now())
+
     def get_val(target):
         for c in deriv_cols:
             if target.lower() in c.lower() and c in row:
                 return row[c]
         return None
+
     return MarketState(
-        time=ts, symbol=symbol,
-        tf_1h_vel=get_val("velocity"), tf_1h_acc=get_val("acceleration"),
+        time=ts,
+        symbol=symbol,
+        tf_1h_vel=get_val("velocity"),
+        tf_1h_acc=get_val("acceleration"),
         tf_1h_adx_jerk=get_val("adx"),
-        tf_4h_vel=get_val("velocity"), tf_4h_acc=get_val("acceleration"),
+        tf_4h_vel=get_val("velocity"),
+        tf_4h_acc=get_val("acceleration"),
         tf_4h_adx_jerk=get_val("adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
@@ -219,7 +272,7 @@ def backtest_single_stock(symbol: str, prices: list, rows_by_ts: dict, deriv_col
         if prev_ctc > 0:
             ctc_returns.append((ctc_value - prev_ctc) / prev_ctc)
 
-    years = len(common_ts) / 252
+    len(common_ts) / 252
 
     bh_roi = (bh_equity[-1] / CAPITAL_PER_ASSET - 1) * 100
     bh_maxdd = compute_max_drawdown(bh_equity)
@@ -253,13 +306,13 @@ def backtest_single_stock(symbol: str, prices: list, rows_by_ts: dict, deriv_col
 
 
 def run_analysis():
-    print("="*100)
+    print("=" * 100)
     print("PER-STOCK ANALYSIS: Which Stocks Benefit from Crash-to-Cash?")
-    print("="*100)
+    print("=" * 100)
     print()
 
     if not DATA_DIR.exists():
-        print(f"ERROR: Run download_sp50_dow30.py first")
+        print("ERROR: Run download_sp50_dow30.py first")
         return
 
     print("Loading data...")
@@ -270,7 +323,7 @@ def run_analysis():
     # Common timestamps
     all_ts = None
     for sym in symbols:
-        ts_set = set(row["timestamp"] for row in data[sym]["rows"])
+        ts_set = {row["timestamp"] for row in data[sym]["rows"]}
         all_ts = ts_set if all_ts is None else all_ts & ts_set
     common_ts = sorted(all_ts)
     years = len(common_ts) / 252
@@ -290,45 +343,50 @@ def run_analysis():
     print("Running per-stock backtests...")
     results = []
     for sym in symbols:
-        r = backtest_single_stock(
-            sym, prices[sym], rows_by_ts[sym],
-            data[sym]["deriv_cols"], common_ts
-        )
+        r = backtest_single_stock(sym, prices[sym], rows_by_ts[sym], data[sym]["deriv_cols"], common_ts)
         results.append(r)
 
     # ==========================================================================
     # WINNERS: CTC beats B&H on ROI
     # ==========================================================================
     print()
-    print("="*100)
+    print("=" * 100)
     print("STOCKS WHERE CTC BEATS BUY & HOLD (by ROI)")
-    print("="*100)
+    print("=" * 100)
     winners = [r for r in results if r["ctc_wins_roi"]]
     winners.sort(key=lambda x: -x["roi_diff"])
 
     print()
-    print(f"{'Symbol':<8} {'Category':<12} {'B&H ROI':>10} {'CTC ROI':>10} {'Diff':>10} {'B&H DD':>10} {'CTC DD':>10} {'Def%':>8}")
-    print("-"*90)
+    print(
+        f"{'Symbol':<8} {'Category':<12} {'B&H ROI':>10} {'CTC ROI':>10} {'Diff':>10} {'B&H DD':>10} {'CTC DD':>10} {'Def%':>8}"
+    )
+    print("-" * 90)
     for r in winners:
-        print(f"{r['symbol']:<8} {r['category']:<12} {r['bh_roi']:>+9.1f}% {r['ctc_roi']:>+9.1f}% {r['roi_diff']:>+9.1f}% {r['bh_maxdd']:>9.1f}% {r['ctc_maxdd']:>9.1f}% {r['defensive_pct']:>7.1f}%")
+        print(
+            f"{r['symbol']:<8} {r['category']:<12} {r['bh_roi']:>+9.1f}% {r['ctc_roi']:>+9.1f}% {r['roi_diff']:>+9.1f}% {r['bh_maxdd']:>9.1f}% {r['ctc_maxdd']:>9.1f}% {r['defensive_pct']:>7.1f}%"
+        )
 
-    print(f"\nTotal winners: {len(winners)}/{len(results)} ({len(winners)/len(results)*100:.0f}%)")
+    print(f"\nTotal winners: {len(winners)}/{len(results)} ({len(winners) / len(results) * 100:.0f}%)")
 
     # ==========================================================================
     # LOSERS: B&H beats CTC on ROI
     # ==========================================================================
     print()
-    print("="*100)
+    print("=" * 100)
     print("STOCKS WHERE BUY & HOLD WINS (by ROI)")
-    print("="*100)
+    print("=" * 100)
     losers = [r for r in results if not r["ctc_wins_roi"]]
     losers.sort(key=lambda x: x["roi_diff"])
 
     print()
-    print(f"{'Symbol':<8} {'Category':<12} {'B&H ROI':>10} {'CTC ROI':>10} {'Diff':>10} {'B&H DD':>10} {'CTC DD':>10} {'Def%':>8}")
-    print("-"*90)
+    print(
+        f"{'Symbol':<8} {'Category':<12} {'B&H ROI':>10} {'CTC ROI':>10} {'Diff':>10} {'B&H DD':>10} {'CTC DD':>10} {'Def%':>8}"
+    )
+    print("-" * 90)
     for r in losers[:20]:  # Show worst 20
-        print(f"{r['symbol']:<8} {r['category']:<12} {r['bh_roi']:>+9.1f}% {r['ctc_roi']:>+9.1f}% {r['roi_diff']:>+9.1f}% {r['bh_maxdd']:>9.1f}% {r['ctc_maxdd']:>9.1f}% {r['defensive_pct']:>7.1f}%")
+        print(
+            f"{r['symbol']:<8} {r['category']:<12} {r['bh_roi']:>+9.1f}% {r['ctc_roi']:>+9.1f}% {r['roi_diff']:>+9.1f}% {r['bh_maxdd']:>9.1f}% {r['ctc_maxdd']:>9.1f}% {r['defensive_pct']:>7.1f}%"
+        )
 
     if len(losers) > 20:
         print(f"  ... and {len(losers) - 20} more")
@@ -337,9 +395,9 @@ def run_analysis():
     # ANALYSIS BY CATEGORY
     # ==========================================================================
     print()
-    print("="*100)
+    print("=" * 100)
     print("ANALYSIS BY SECTOR")
-    print("="*100)
+    print("=" * 100)
 
     categories = {}
     for r in results:
@@ -355,7 +413,7 @@ def run_analysis():
 
     print()
     print(f"{'Category':<15} {'Win%':>8} {'Wins':>6} {'Avg ROI Diff':>14} {'Avg DD Diff':>14} {'Avg Vol':>10}")
-    print("-"*75)
+    print("-" * 75)
     cat_summary = []
     for cat, stats in categories.items():
         win_pct = stats["wins"] / stats["total"] * 100
@@ -372,18 +430,18 @@ def run_analysis():
     # ANALYSIS BY VOLATILITY
     # ==========================================================================
     print()
-    print("="*100)
+    print("=" * 100)
     print("ANALYSIS BY VOLATILITY (B&H)")
-    print("="*100)
+    print("=" * 100)
 
     # Sort by volatility
     results.sort(key=lambda x: x["bh_volatility"])
 
     # Split into terciles
     n = len(results)
-    low_vol = results[:n//3]
-    mid_vol = results[n//3:2*n//3]
-    high_vol = results[2*n//3:]
+    low_vol = results[: n // 3]
+    mid_vol = results[n // 3 : 2 * n // 3]
+    high_vol = results[2 * n // 3 :]
 
     for label, group in [("Low Volatility", low_vol), ("Medium Volatility", mid_vol), ("High Volatility", high_vol)]:
         wins = sum(1 for r in group if r["ctc_wins_roi"])
@@ -394,7 +452,7 @@ def run_analysis():
 
         print()
         print(f"{label} (avg vol: {avg_vol:.1f}%):")
-        print(f"  CTC wins: {wins}/{len(group)} ({wins/len(group)*100:.0f}%)")
+        print(f"  CTC wins: {wins}/{len(group)} ({wins / len(group) * 100:.0f}%)")
         print(f"  Avg ROI diff: {avg_roi_diff:+.1f}%")
         print(f"  Avg DD diff: {avg_dd_diff:+.1f}%")
         print(f"  Stocks: {', '.join(symbols_in_group[:10])}{'...' if len(symbols_in_group) > 10 else ''}")
@@ -403,19 +461,23 @@ def run_analysis():
     # ANALYSIS BY DEFENSIVE FREQUENCY
     # ==========================================================================
     print()
-    print("="*100)
+    print("=" * 100)
     print("ANALYSIS BY DEFENSIVE SIGNAL FREQUENCY")
-    print("="*100)
+    print("=" * 100)
 
     # Sort by defensive %
     results.sort(key=lambda x: x["defensive_pct"])
 
     # Split into terciles
-    low_def = results[:n//3]
-    mid_def = results[n//3:2*n//3]
-    high_def = results[2*n//3:]
+    low_def = results[: n // 3]
+    mid_def = results[n // 3 : 2 * n // 3]
+    high_def = results[2 * n // 3 :]
 
-    for label, group in [("Rarely Defensive", low_def), ("Sometimes Defensive", mid_def), ("Often Defensive", high_def)]:
+    for label, group in [
+        ("Rarely Defensive", low_def),
+        ("Sometimes Defensive", mid_def),
+        ("Often Defensive", high_def),
+    ]:
         wins = sum(1 for r in group if r["ctc_wins_roi"])
         avg_roi_diff = statistics.mean([r["roi_diff"] for r in group])
         avg_dd_diff = statistics.mean([r["dd_diff"] for r in group])
@@ -423,7 +485,7 @@ def run_analysis():
 
         print()
         print(f"{label} (avg {avg_def:.1f}% days in DEFENSIVE):")
-        print(f"  CTC wins: {wins}/{len(group)} ({wins/len(group)*100:.0f}%)")
+        print(f"  CTC wins: {wins}/{len(group)} ({wins / len(group) * 100:.0f}%)")
         print(f"  Avg ROI diff: {avg_roi_diff:+.1f}%")
         print(f"  Avg DD diff: {avg_dd_diff:+.1f}%")
 
@@ -431,27 +493,33 @@ def run_analysis():
     # KEY INSIGHTS
     # ==========================================================================
     print()
-    print("="*100)
+    print("=" * 100)
     print("KEY INSIGHTS")
-    print("="*100)
+    print("=" * 100)
 
     # Best candidates for CTC
     results.sort(key=lambda x: -x["roi_diff"])
     print()
     print("TOP 10 CANDIDATES FOR CRASH-TO-CASH:")
     for r in results[:10]:
-        print(f"  {r['symbol']:<6} ({r['category']:<12}): +{r['roi_diff']:.1f}% ROI, {r['dd_diff']:+.1f}% DD, {r['bh_volatility']*100:.1f}% vol")
+        print(
+            f"  {r['symbol']:<6} ({r['category']:<12}): +{r['roi_diff']:.1f}% ROI, {r['dd_diff']:+.1f}% DD, {r['bh_volatility'] * 100:.1f}% vol"
+        )
 
     # Worst candidates
     print()
     print("BOTTOM 10 (AVOID CTC, JUST B&H):")
     for r in results[-10:]:
-        print(f"  {r['symbol']:<6} ({r['category']:<12}): {r['roi_diff']:.1f}% ROI, {r['dd_diff']:+.1f}% DD, {r['bh_volatility']*100:.1f}% vol")
+        print(
+            f"  {r['symbol']:<6} ({r['category']:<12}): {r['roi_diff']:.1f}% ROI, {r['dd_diff']:+.1f}% DD, {r['bh_volatility'] * 100:.1f}% vol"
+        )
 
     # Drawdown winners (even if ROI is lower)
     dd_winners = [r for r in results if r["ctc_wins_dd"]]
     print()
-    print(f"DRAWDOWN PROTECTION: CTC reduced MaxDD for {len(dd_winners)}/{len(results)} stocks ({len(dd_winners)/len(results)*100:.0f}%)")
+    print(
+        f"DRAWDOWN PROTECTION: CTC reduced MaxDD for {len(dd_winners)}/{len(results)} stocks ({len(dd_winners) / len(results) * 100:.0f}%)"
+    )
 
     best_dd_protection = sorted(results, key=lambda x: x["dd_diff"])[:10]
     print("Best DD protection:")

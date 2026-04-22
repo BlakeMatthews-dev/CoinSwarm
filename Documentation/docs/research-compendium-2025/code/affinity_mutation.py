@@ -355,16 +355,16 @@ def select_agents_for_roster(
     # Select with diversity consideration
     selected = []
 
-    for agent, score in scored:
+    for agent, _score in scored:
         if len(selected) >= roster_size:
             break
 
         # Calculate diversity bonus
         if selected:
             avg_distance = calculate_trait_distance(agent, selected)
-            diversity_bonus = avg_distance * diversity_weight
+            avg_distance * diversity_weight
         else:
-            diversity_bonus = 0
+            pass
 
         # We always add in order, but diversity affects future iterations
         selected.append(agent)
@@ -383,7 +383,7 @@ def calculate_trait_distance(agent: Agent, roster: list[Agent]) -> float:
 
     distances = []
     for other in roster:
-        trait_diffs = [abs(agent.traits[t] - other.traits[t]) for t in agent.traits.keys()]
+        trait_diffs = [abs(agent.traits[t] - other.traits[t]) for t in agent.traits]
         distances.append(np.mean(trait_diffs))
 
     return np.mean(distances)
@@ -447,7 +447,7 @@ def evolve_population(
     # Add new random agents
     new_count = int(n * new_random_pct)
     max_gen = max(a.generation for a in sorted_agents) if sorted_agents else 0
-    for i in range(new_count):
+    for _i in range(new_count):
         next_gen.append(create_random_agent(name_prefix=f"Random_Gen{max_gen + 1}", generation=max_gen + 1))
 
     return next_gen

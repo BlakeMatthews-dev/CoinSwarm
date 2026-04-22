@@ -11,13 +11,14 @@ import math
 import os
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pandas as pd
 from sqlalchemy import create_engine, func, text
 from sqlmodel import select
-
 
 # === Global Enrichment Locks ===
 # Prevents concurrent enrichment of the same symbol/timeframe
@@ -40,6 +41,7 @@ def _update_enrichment_progress():
     """Update the global progress timestamp (called after each batch persist)."""
     global _enrichment_last_progress
     import time
+
     with _enrichment_progress_lock:
         _enrichment_last_progress = time.time()
 
@@ -52,12 +54,41 @@ def _get_enrichment_lock(symbol: str, timeframe: str) -> threading.Lock:
             _enrichment_locks[key] = threading.Lock()
         return _enrichment_locks[key]
 
+
+# DR 2026-04-08: bare `with lock:` had no acquisition timeout. If a previous
+# enrichment thread died holding the lock (or hung indefinitely), every
+# subsequent enrichment for that (symbol, timeframe) waited forever. This
+# context manager replaces the bare `with lock:` with a timeout-bounded
+# acquire that raises TimeoutError on miss, so the orchestrator's outer
+# timeouts can do their job and the failure is loud + observable.
+ENRICHMENT_LOCK_TIMEOUT_SECONDS = 90.0
+
+
+@contextmanager
+def _locked_or_timeout(lock: threading.Lock, what: str, timeout: float = ENRICHMENT_LOCK_TIMEOUT_SECONDS):
+    """
+    Acquire a lock with a timeout. Raises TimeoutError if not acquired.
+
+    Drop-in replacement for `with lock:` — same indentation, same body.
+    Use when the work inside the lock could legitimately be slow but the
+    OS-level lock should never be held by a dead/stuck thread for longer
+    than the timeout.
+    """
+    acquired = lock.acquire(timeout=timeout)
+    if not acquired:
+        raise TimeoutError(
+            f"[Enrichment] Failed to acquire enrichment lock for {what} "
+            f"after {timeout:.0f}s — likely a stuck or dead enrichment thread "
+            f"holding the lock. Skipping enrichment for this call."
+        )
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 from Fast_Swarm.Database import async_session_maker
 from Fast_Swarm.Infrastructure.Models.market_data_models import EnhancedCandle
-from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import (
-    compute_derived_for_candle,
-    enrich_candle_dict,
-)
 from Fast_Swarm.Infrastructure.Services.indicator_calculation_service import calculate_indicators_fast
 
 
@@ -74,7 +105,7 @@ def _vectorized_enrich(df: pd.DataFrame) -> pd.DataFrame:
     if "ema_21" in df.columns and "sma_50" in df.columns:
         ema_21 = df["ema_21"].astype(float)
         sma_50 = df["sma_50"].astype(float)
-        df["ma_cross_20_50"] = ((ema_21 > sma_50).astype(int) - (ema_21 < sma_50).astype(int))
+        df["ma_cross_20_50"] = (ema_21 > sma_50).astype(int) - (ema_21 < sma_50).astype(int)
 
     if "sma_50" in df.columns and "sma_200" in df.columns:
         sma_50 = df["sma_50"].astype(float)
@@ -86,7 +117,7 @@ def _vectorized_enrich(df: pd.DataFrame) -> pd.DataFrame:
     if "macd_line" in df.columns and "macd_signal" in df.columns:
         macd_line = df["macd_line"].astype(float)
         macd_signal = df["macd_signal"].astype(float)
-        df["macd_cross"] = ((macd_line > macd_signal).astype(int) - (macd_line < macd_signal).astype(int))
+        df["macd_cross"] = (macd_line > macd_signal).astype(int) - (macd_line < macd_signal).astype(int)
 
     # Price vs MA percentages
     if "ema_9" in df.columns:
@@ -248,8 +279,9 @@ class LazyCandleCache:
         # Candles loaded only when first accessed
     """
 
-    def __init__(self, windows: list = None, loader: "OHLCVLoader" = None):
+    def __init__(self, windows: list | None = None, loader: "OHLCVLoader" = None):
         import threading
+
         self._loader = loader or OHLCVLoader()
         self._cache: dict[str, pd.DataFrame] = {}
         self._ranges: dict[tuple, dict] = {}
@@ -560,68 +592,7 @@ class OHLCVLoader:
     """
 
     # Indicator columns available in EnhancedCandle (60+ columns)
-    INDICATOR_COLUMNS = [
-        # Moving Averages
-        "sma_20",
-        "sma_50",
-        "sma_200",
-        "ema_9",
-        "ema_12",
-        "ema_21",
-        "ema_26",
-        # RSI
-        "rsi_7",
-        "rsi_14",
-        "rsi_21",
-        # MACD
-        "macd_line",
-        "macd_signal",
-        "macd_histogram",
-        # Bollinger Bands
-        "bb_upper",
-        "bb_middle",
-        "bb_lower",
-        "bb_width",
-        "bb_pct",
-        # ATR/Volatility
-        "atr_7",
-        "atr_14",
-        "natr_14",
-        "true_range",
-        # Stochastic
-        "stoch_k",
-        "stoch_d",
-        "stochrsi_k",
-        "stochrsi_d",
-        # ADX/Trend
-        "adx_14",
-        "plus_di",
-        "minus_di",
-        # Volume indicators
-        "obv",
-        "volume_sma_20",
-        "cmf_20",
-        "mfi_14",
-        # Sentiment/Regime
-        "fear_greed_value",
-        "fear_greed_class",
-        "regime",
-        "regime_encoded",
-        # Tick aggregates
-        "tick_cvd_ratio",
-        "tick_trade_imbalance",
-        "tick_buy_volume_pct",
-        "tick_volatility",
-        "tick_momentum",
-        # Order book aggregates
-        "book_avg_spread_bps",
-        "book_avg_imbalance",
-        "book_depth_ratio",
-        # Cross-asset metrics
-        "btc_eth_correlation_14d",
-        "eth_btc_ratio",
-        "alt_dominance_pct",
-    ]
+    INDICATOR_COLUMNS: list = None
 
     def __init__(
         self,
@@ -636,10 +607,70 @@ class OHLCVLoader:
         Note: db_path, enhanced_db_path, ohlcv_db parameters are ignored.
         All data comes from PostgreSQL enhanced_candles table.
         These parameters exist only for backward compatibility.
+
+        DR 2026-04-08: removed a duplicate __init__ method that lived right
+        above this one. Both had identical signatures + bodies except for
+        the INDICATOR_COLUMNS list — the dead version had 35 columns while
+        this one has 47 (it's a strict superset including sma_*, ema_*,
+        rsi_*, macd_*, and bb_upper). Python silently used this one because
+        it was defined second; the dead version had been shadow-shipped for
+        months. Single source of truth now.
         """
         # Parameters kept for backward compatibility but ignored
         # All data comes from PostgreSQL
         self._assets_cache: list[str] | None = None
+
+        # Initialize mutable class attribute
+        self.__class__.INDICATOR_COLUMNS = [
+            "sma_20",
+            "sma_50",
+            "sma_200",
+            "ema_9",
+            "ema_12",
+            "ema_21",
+            "ema_26",
+            "rsi_7",
+            "rsi_14",
+            "rsi_21",
+            "macd_line",
+            "macd_signal",
+            "macd_histogram",
+            "bb_upper",
+            "bb_middle",
+            "bb_lower",
+            "bb_width",
+            "bb_pct",
+            "atr_7",
+            "atr_14",
+            "natr_14",
+            "true_range",
+            "stoch_k",
+            "stoch_d",
+            "stochrsi_k",
+            "stochrsi_d",
+            "adx_14",
+            "plus_di",
+            "minus_di",
+            "obv",
+            "volume_sma_20",
+            "cmf_20",
+            "mfi_14",
+            "fear_greed_value",
+            "fear_greed_class",
+            "regime",
+            "regime_encoded",
+            "tick_cvd_ratio",
+            "tick_trade_imbalance",
+            "tick_buy_volume_pct",
+            "tick_volatility",
+            "tick_momentum",
+            "book_avg_spread_bps",
+            "book_avg_imbalance",
+            "book_depth_ratio",
+            "btc_eth_correlation_14d",
+            "eth_btc_ratio",
+            "alt_dominance_pct",
+        ]
 
     def get_available_assets(self, timeframe: str = "1h") -> list[str]:
         """Get list of available assets in the database."""
@@ -719,7 +750,17 @@ class OHLCVLoader:
         if not rows:
             # Debug: log why no data found
             print(f"    [Loader] No data for {asset}/{timeframe} ts={start_ts}-{end_ts}")
-            return pd.DataFrame()
+            # 2026-04-08: return an empty dataframe WITH the expected schema
+            # so downstream callers (engine, cache) don't KeyError on column
+            # access. Previously this returned `pd.DataFrame()` with zero
+            # columns, which silently broke the engine when the cache had
+            # stored an empty result and the engine then tried to filter
+            # by `candles_df["timestamp"] >= warmup_start`.
+            return pd.DataFrame(columns=[
+                "time", "exchange", "symbol", "timeframe",
+                "open", "high", "low", "close", "volume",
+                "timestamp", "asset",
+            ])
 
         # Convert to DataFrame
         df = pd.DataFrame(rows, columns=columns)
@@ -749,14 +790,8 @@ class OHLCVLoader:
 
         # Quick check if enrichment needed - use .any() to catch partial gaps
         # .all() was too permissive - only triggered when ALL rows null
-        base_missing = any(
-            col not in df.columns or df[col].isna().any()
-            for col in core_base_indicators
-        )
-        derived_missing = any(
-            col not in df.columns or df[col].isna().any()
-            for col in core_derived_cols
-        )
+        base_missing = any(col not in df.columns or df[col].isna().any() for col in core_base_indicators)
+        derived_missing = any(col not in df.columns or df[col].isna().any() for col in core_derived_cols)
 
         needs_enrichment = (base_missing or derived_missing) and len(df) >= 200
 
@@ -765,7 +800,13 @@ class OHLCVLoader:
             lock = _get_enrichment_lock(asset, timeframe)
             print(f"    [Enrichment] {asset}/{timeframe} needs enrichment - acquiring lock...")
 
-            with lock:
+            # DR 2026-04-08: bounded acquire (90s via _locked_or_timeout) —
+            # was a bare `with lock:` which deadlocked indefinitely if a
+            # previous thread died holding the lock. On timeout the helper
+            # raises TimeoutError and the caller's outer try/except (or the
+            # orchestrator's phase-level wait_for) catches it; this call
+            # returns the un-enriched DataFrame instead of wedging.
+            with _locked_or_timeout(lock, f"{asset}/{timeframe}"):
                 # Re-check after acquiring lock (another thread may have enriched)
                 # Reload from DB to see if data is now enriched
                 with engine.connect() as conn2:
@@ -778,7 +819,7 @@ class OHLCVLoader:
                             WHERE symbol = :symbol AND timeframe = :timeframe
                             LIMIT 1000
                         """),
-                        {"symbol": asset, "timeframe": timeframe}
+                        {"symbol": asset, "timeframe": timeframe},
                     )
                     check_row = check_result.fetchone()
 
@@ -856,11 +897,21 @@ class OHLCVLoader:
                             "mom_10": "mom_10",
                             "uo_7_14_28": "uo",
                             "dpo_14": "dpo",
+                            # DR 2026-04-09 (Step 41): SMI + supertrend_direction.
+                            # The compute logic was added to calculate_indicators_fast
+                            # in the same DR — these are the renames from the
+                            # pandas-ta-style column names (lowercased upstream
+                            # by line 850) to the canonical DB column names.
+                            # Note: SUPERT_7_3.0 (the trailing band value itself)
+                            # is intentionally NOT renamed/persisted — the DB
+                            # only has supertrend_direction.
+                            "smi_13_25_13": "smi",
+                            "supertd_7_3.0": "supertrend_direction",
                         }
                         df.rename(columns={k: v for k, v in col_renames.items() if k in df.columns}, inplace=True)
                         # NOW dedup - after rename creates duplicates (e.g. DB's atr_14 +
                         # computed atrr_14 renamed to atr_14). Keep LAST = computed values.
-                        df = df.loc[:, ~df.columns.duplicated(keep='last')]
+                        df = df.loc[:, ~df.columns.duplicated(keep="last")]
                         print(f"    [Enrichment] Computed base indicators for {len(df)} candles")
                     except Exception as e:
                         print(f"    [Enrichment] WARNING: Failed to compute base indicators: {e}")
@@ -868,10 +919,10 @@ class OHLCVLoader:
                 # 2. Compute DERIVED indicators
                 if derived_missing or base_missing:
                     df = _vectorized_enrich(df)
-                    print(f"    [Enrichment] Computed derived indicators")
+                    print("    [Enrichment] Computed derived indicators")
 
                 # 3. PERSIST to DB so other threads get enriched data
-                print(f"    [Enrichment] Persisting to DB...")
+                print("    [Enrichment] Persisting to DB...")
                 persisted = persist_enriched_candles_sync(df)
                 print(f"    [Enrichment] Persisted {persisted} rows - releasing lock")
 
@@ -1063,6 +1114,7 @@ class AsyncOHLCVLoader:
             # Delegate to sync loader which has proper locking for enrichment
             # This ensures all enrichment goes through the same lock mechanism
             import asyncio
+
             print(f"    [AsyncLoader] {asset}/{timeframe} needs enrichment - delegating to sync loader...")
             sync_loader = OHLCVLoader()
             df = await asyncio.to_thread(
@@ -1121,7 +1173,6 @@ def _log_failed_enrichment(row_data: dict, error: str):
         error: Error message
     """
     import json
-    from pathlib import Path
 
     log_path = Path(FAILED_ENRICHMENT_LOG)
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1138,18 +1189,38 @@ def _log_failed_enrichment(row_data: dict, error: str):
 
     # Add derived values that were computed
     derived_cols = [
-        "ma_cross_20_50", "golden_cross", "death_cross", "macd_cross",
-        "price_vs_ema_9_pct", "price_vs_ema_20_pct", "price_vs_ema_21_pct",
-        "price_vs_sma_50_pct", "price_vs_sma_200_pct",
-        "price_above_ema_9", "price_above_ema_20", "price_above_ema_21",
-        "price_above_sma_50", "price_above_sma_200",
-        "rsi_oversold", "rsi_overbought", "rsi_neutral",
-        "stoch_oversold", "stoch_overbought",
-        "strong_trend", "weak_trend",
-        "volatility_regime", "trend_regime",
-        "is_asian_session", "is_london_session", "is_us_session", "is_us_market_hours",
-        "price_at_bb_upper", "price_at_bb_lower", "bb_squeeze",
-        "high_volume", "low_volume",
+        "ma_cross_20_50",
+        "golden_cross",
+        "death_cross",
+        "macd_cross",
+        "price_vs_ema_9_pct",
+        "price_vs_ema_20_pct",
+        "price_vs_ema_21_pct",
+        "price_vs_sma_50_pct",
+        "price_vs_sma_200_pct",
+        "price_above_ema_9",
+        "price_above_ema_20",
+        "price_above_ema_21",
+        "price_above_sma_50",
+        "price_above_sma_200",
+        "rsi_oversold",
+        "rsi_overbought",
+        "rsi_neutral",
+        "stoch_oversold",
+        "stoch_overbought",
+        "strong_trend",
+        "weak_trend",
+        "volatility_regime",
+        "trend_regime",
+        "is_asian_session",
+        "is_london_session",
+        "is_us_session",
+        "is_us_market_hours",
+        "price_at_bb_upper",
+        "price_at_bb_lower",
+        "bb_squeeze",
+        "high_volume",
+        "low_volume",
     ]
 
     derived = {}
@@ -1159,7 +1230,7 @@ def _log_failed_enrichment(row_data: dict, error: str):
             derived[col] = val
     record["derived"] = derived
 
-    with open(log_path, "a", encoding="utf-8") as f:
+    with Path(log_path).open("a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
 
 
@@ -1199,40 +1270,114 @@ def persist_enriched_candles_sync(
 
     # BASE indicator columns (from calculate_indicators_fast)
     base_cols = [
-        "sma_20", "sma_50", "sma_200",
-        "ema_9", "ema_12", "ema_21", "ema_26",
-        "rsi_7", "rsi_14", "rsi_21",
-        "macd_line", "macd_signal", "macd_histogram",
-        "bb_upper", "bb_middle", "bb_lower", "bb_bandwidth", "bb_percent",
-        "atr_7", "atr_14", "natr_14", "true_range",
-        "stoch_k", "stoch_d", "stochrsi_k", "stochrsi_d",
-        "adx_14", "plus_di", "minus_di",
-        "obv", "volume_sma_20", "cmf_20", "mfi_14",
-        "aroon_up", "aroon_down", "aroon_osc",
-        "cci_14", "willr_14", "roc_10",
-        "emv", "emv_14",
+        "sma_20",
+        "sma_50",
+        "sma_200",
+        "ema_9",
+        "ema_12",
+        "ema_21",
+        "ema_26",
+        "rsi_7",
+        "rsi_14",
+        "rsi_21",
+        "macd_line",
+        "macd_signal",
+        "macd_histogram",
+        "bb_upper",
+        "bb_middle",
+        "bb_lower",
+        "bb_bandwidth",
+        "bb_percent",
+        "atr_7",
+        "atr_14",
+        "natr_14",
+        "true_range",
+        "stoch_k",
+        "stoch_d",
+        "stochrsi_k",
+        "stochrsi_d",
+        "adx_14",
+        "plus_di",
+        "minus_di",
+        "obv",
+        "volume_sma_20",
+        "cmf_20",
+        "mfi_14",
+        "aroon_up",
+        "aroon_down",
+        "aroon_osc",
+        "cci_14",
+        "willr_14",
+        "roc_10",
+        "emv",
+        "emv_14",
         # VHF and motion derivatives (critical for chaos-generated patterns)
         "vhf_28",
-        "close_velocity", "close_acceleration", "close_jerk",
-        "close_velocity_zscore", "close_acceleration_zscore", "close_jerk_zscore",
+        "close_velocity",
+        "close_acceleration",
+        "close_jerk",
+        "close_velocity_zscore",
+        "close_acceleration_zscore",
+        "close_jerk_zscore",
+        # DR 2026-04-09 (Step 23): added the indicators that calculate_indicators_fast
+        # was already computing but the persist allowlist was dropping. The
+        # corresponding enhanced_candles columns existed but were 0% populated,
+        # which is why 217 active patterns referencing cmo / tsi / trix / mom /
+        # fisher / dpo / uo were stuck in a 0-trades state silently.
+        "cmo_14",
+        "tsi",
+        "trix_14",
+        "mom_10",
+        "fisher",
+        "fisher_signal",
+        "dpo_14",
+        "uo",
+        # DR 2026-04-09 (Step 41): SMI + supertrend_direction. The compute
+        # logic for both was added to calculate_indicators_fast in the same
+        # DR — they were the only "computation does not exist" gap in the
+        # phantom-indicator set. Affects ~28 active patterns (8 SMI + 20
+        # supertrend) that were silently in a 0-trades state.
+        "smi",
+        "supertrend_direction",
     ]
 
     # DERIVED indicator columns (from _vectorized_enrich)
     derived_cols = [
-        "ma_cross_20_50", "golden_cross", "death_cross", "macd_cross",
-        "price_vs_ema_9_pct", "price_vs_ema_20_pct", "price_vs_ema_21_pct",
-        "price_vs_sma_50_pct", "price_vs_sma_200_pct",
-        "price_above_ema_9", "price_above_ema_20", "price_above_ema_21",
-        "price_above_sma_50", "price_above_sma_200",
-        "rsi_oversold", "rsi_overbought", "rsi_neutral",
-        "stoch_oversold", "stoch_overbought",
-        "strong_trend", "weak_trend",
-        "volatility_regime", "trend_regime",
-        "price_at_bb_upper", "price_at_bb_lower", "bb_squeeze",
-        "high_volume", "low_volume",
+        "ma_cross_20_50",
+        "golden_cross",
+        "death_cross",
+        "macd_cross",
+        "price_vs_ema_9_pct",
+        "price_vs_ema_20_pct",
+        "price_vs_ema_21_pct",
+        "price_vs_sma_50_pct",
+        "price_vs_sma_200_pct",
+        "price_above_ema_9",
+        "price_above_ema_20",
+        "price_above_ema_21",
+        "price_above_sma_50",
+        "price_above_sma_200",
+        "rsi_oversold",
+        "rsi_overbought",
+        "rsi_neutral",
+        "stoch_oversold",
+        "stoch_overbought",
+        "strong_trend",
+        "weak_trend",
+        "volatility_regime",
+        "trend_regime",
+        "price_at_bb_upper",
+        "price_at_bb_lower",
+        "bb_squeeze",
+        "high_volume",
+        "low_volume",
         # Session/day columns - DataFrame uses camelCase, mapped to DB snake_case below
-        "isAsianSession", "isLondonSession", "isNYSession",
-        "isWeekend", "hourOfDay", "dayOfWeek",
+        "isAsianSession",
+        "isLondonSession",
+        "isNYSession",
+        "isWeekend",
+        "hourOfDay",
+        "dayOfWeek",
     ]
 
     # Map DataFrame column names (camelCase) to DB column names (snake_case)
@@ -1259,9 +1404,9 @@ def persist_enriched_candles_sync(
     # Filter to columns that actually exist in the DB table (avoid UndefinedColumn errors)
     try:
         with engine.connect() as conn:
-            result = conn.execute(text(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = 'enhanced_candles'"
-            ))
+            result = conn.execute(
+                text("SELECT column_name FROM information_schema.columns WHERE table_name = 'enhanced_candles'")
+            )
             db_columns = {row[0] for row in result}
             before_count = len(available_cols)
             available_cols = [c for c in available_cols if col_name_map.get(c, c) in db_columns]
@@ -1290,7 +1435,8 @@ def persist_enriched_candles_sync(
         with engine.begin() as conn:
             # Find compressed chunks covering our time range
             try:
-                chunk_result = conn.execute(text("""
+                chunk_result = conn.execute(
+                    text("""
                     SELECT chunk_schema || '.' || chunk_name as chunk_id,
                            is_compressed, range_start, range_end
                     FROM timescaledb_information.chunks
@@ -1298,7 +1444,9 @@ def persist_enriched_candles_sync(
                       AND is_compressed = true
                       AND range_start <= :max_time
                       AND range_end >= :min_time
-                """), {"min_time": min_time, "max_time": max_time})
+                """),
+                    {"min_time": min_time, "max_time": max_time},
+                )
                 compressed_chunks = chunk_result.fetchall()
 
                 if compressed_chunks:
@@ -1306,16 +1454,14 @@ def persist_enriched_candles_sync(
                     for chunk in compressed_chunks:
                         chunk_id = chunk[0]
                         try:
-                            conn.execute(text(
-                                f"SELECT decompress_chunk('{chunk_id}'::regclass)"
-                            ))
+                            conn.execute(text(f"SELECT decompress_chunk('{chunk_id}'::regclass)"))
                             decompressed_chunks.append(chunk_id)
                         except Exception as e:
                             print(f"    [Enrichment] Failed to decompress {chunk_id}: {e}")
                     if decompressed_chunks:
                         print(f"    [Enrichment] Decompressed {len(decompressed_chunks)} chunks")
                 else:
-                    print(f"    [Enrichment] No compressed chunks in time range (all uncompressed)")
+                    print("    [Enrichment] No compressed chunks in time range (all uncompressed)")
 
             except Exception as e:
                 print(f"    [Enrichment] Chunk query failed (not TimescaleDB?): {e}")
@@ -1348,7 +1494,7 @@ def persist_enriched_candles_sync(
                                 val = row.get(col)
                                 if val is not None and not (isinstance(val, float) and math.isnan(val)):
                                     # Cast numpy scalars to Python natives for psycopg2
-                                    if hasattr(val, 'item'):
+                                    if hasattr(val, "item"):
                                         val = val.item()
                                     db_col = col_name_map.get(col, col)
                                     param_name = f"val_{db_col}"
@@ -1386,7 +1532,7 @@ def persist_enriched_candles_sync(
 
                 # After first batch, check if decompression helped
                 if batch_num == 1 and updated == 0 and failed >= len(batch) * 0.8:
-                    print(f"    [Enrichment] Decompression didn't help - aborting persist")
+                    print("    [Enrichment] Decompression didn't help - aborting persist")
                     failed = total_rows
                     break
 
@@ -1414,9 +1560,7 @@ def persist_enriched_candles_sync(
             with engine.begin() as conn:
                 for chunk_id in decompressed_chunks:
                     try:
-                        conn.execute(text(
-                            f"SELECT compress_chunk('{chunk_id}'::regclass)"
-                        ))
+                        conn.execute(text(f"SELECT compress_chunk('{chunk_id}'::regclass)"))
                     except Exception as e:
                         print(f"    [Enrichment] Failed to recompress {chunk_id}: {e}")
                 print(f"    [Enrichment] Recompressed {len(decompressed_chunks)} chunks")

@@ -202,13 +202,13 @@ class TestQuintileBasedTierSystem:
 
     def test_get_tiers_by_quintile_function_exists(self):
         """A function to calculate quintile-based tiers must exist."""
-        from Patterns.Services.pattern_service import get_tiers_by_quintile
+        from Fast_Swarm.Patterns.Services.pattern_service import get_tiers_by_quintile
 
         assert callable(get_tiers_by_quintile), "get_tiers_by_quintile must be callable"
 
     def test_top_quintile_is_tier_1(self):
         """Top 20% of patterns by fitness should be Tier 1."""
-        from Patterns.Services.pattern_service import get_tiers_by_quintile
+        from Fast_Swarm.Patterns.Services.pattern_service import get_tiers_by_quintile
 
         # Create patterns with various fitness scores
         patterns = [
@@ -224,7 +224,7 @@ class TestQuintileBasedTierSystem:
 
     def test_bottom_quintile_is_tier_5_cull(self):
         """Bottom 20% of patterns should be Tier 5 (CULL)."""
-        from Patterns.Services.pattern_service import get_tiers_by_quintile
+        from Fast_Swarm.Patterns.Services.pattern_service import get_tiers_by_quintile
 
         patterns = [{"pattern_id": f"p{i}", "fitness_score": 50 + i * 5} for i in range(10)]
 
@@ -236,7 +236,7 @@ class TestQuintileBasedTierSystem:
 
     def test_middle_quintiles_assigned_correctly(self):
         """Middle quintiles should be assigned tiers 2-4."""
-        from Patterns.Services.pattern_service import get_tiers_by_quintile
+        from Fast_Swarm.Patterns.Services.pattern_service import get_tiers_by_quintile
 
         patterns = [
             {"pattern_id": f"p{i}", "fitness_score": 50 + i * 5}
@@ -261,7 +261,7 @@ class TestQuintileBasedTierSystem:
 
     def test_only_tier_1_and_2_are_spawn_eligible(self):
         """Only Tier 1 and 2 patterns can be shown to agents for spawn."""
-        from Patterns.Services.pattern_service import is_spawn_eligible
+        from Fast_Swarm.Patterns.Services.pattern_service import is_spawn_eligible
 
         assert is_spawn_eligible(tier=1) is True, "Tier 1 should be spawn eligible"
         assert is_spawn_eligible(tier=2) is True, "Tier 2 should be spawn eligible"
@@ -456,7 +456,7 @@ class TestSpawnEligibilityRequirements:
 
     def test_minimum_backtest_windows_required(self):
         """Pattern needs 100+ backtest windows before spawn eligibility."""
-        from Patterns.Services.pattern_service import is_spawn_eligible
+        from Fast_Swarm.Patterns.Services.pattern_service import is_spawn_eligible
 
         pattern_few_tests = {
             "backtest_count": 50,
@@ -480,7 +480,7 @@ class TestSpawnEligibilityRequirements:
 
     def test_minimum_assets_required(self):
         """Pattern needs to be tested on 3+ assets."""
-        from Patterns.Services.pattern_service import is_spawn_eligible
+        from Fast_Swarm.Patterns.Services.pattern_service import is_spawn_eligible
 
         pattern_few_assets = {
             "backtest_count": 100,
@@ -502,7 +502,7 @@ class TestSpawnEligibilityRequirements:
 
     def test_all_timeframes_required(self):
         """Pattern needs to be tested on all 4 timeframes: 1m, 15m, 1h, 1d."""
-        from Patterns.Services.pattern_service import is_spawn_eligible
+        from Fast_Swarm.Patterns.Services.pattern_service import is_spawn_eligible
 
         pattern_partial = {
             "backtest_count": 100,
@@ -522,7 +522,7 @@ class TestSpawnEligibilityRequirements:
 
     def test_cull_requires_same_eligibility(self):
         """Patterns cannot be culled until they meet the same eligibility requirements."""
-        from Patterns.Services.pattern_service import is_cull_eligible
+        from Fast_Swarm.Patterns.Services.pattern_service import is_cull_eligible
 
         # Pattern with low fitness but not enough testing
         pattern_undertested = {

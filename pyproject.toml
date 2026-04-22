@@ -101,7 +101,7 @@ reportUnusedVariable = true
 # BANDIT Configuration
 # ===========================================
 [tool.bandit]
-exclude_dirs = [".git", "venv", ".venv", "tmpclaude-*", ".hypothesis", "Tests"]
+exclude_dirs = [".git", "venv", ".venv", "tmpclaude-*", ".hypothesis", "src/Fast_Swarm/Tests"]
 skips = [
     "B101",  # assert_used - we use assert in tests
     "B104",  # hardcoded_bind_all_interfaces - dev server binds 0.0.0.0
@@ -123,7 +123,7 @@ test = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["Tests"]
+testpaths = ["src/Fast_Swarm/Tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
@@ -145,7 +145,6 @@ omit = [
     "*/migrations/*",
     "*/__pycache__/*",
     "*/scripts/*",
-    "*/local_agents/*",
 ]
 
 [tool.coverage.paths]

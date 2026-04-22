@@ -443,7 +443,7 @@ class PostgresCriticalEventHandler(logging.Handler):
         """Schedule an async insert (non-blocking)."""
         try:
             # Try to get running event loop
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
         except RuntimeError:
             # No running loop, use asyncio.run
             try:
@@ -783,8 +783,25 @@ def ctx(template: dict, **values) -> dict:
     return result
 
 
-def ctx_exception(e: Exception, function_name: str = None, operation: str = None, recovery: str = None) -> dict:
-    """Create exception context from an Exception object."""
+def ctx_exception(
+    e: Exception,
+    function_name: str = None,
+    operation: str = None,
+    recovery: str = None,
+    **extra,
+) -> dict:
+    """Create exception context from an Exception object.
+
+    Forwards arbitrary keyword arguments (e.g. ``exchange=``, ``reason=``,
+    ``attempt=``) through to ``ctx()`` so callers can attach domain-specific
+    context fields the same way they do with bare ``ctx()`` invocations.
+
+    Prior to 2026-04-06 this function rejected unknown kwargs, which caused
+    the exception handler in ``base_ws._message_loop`` to self-crash with
+    ``TypeError: ctx_exception() got an unexpected keyword argument 'exchange'``
+    on every WebSocket error — see critical_events on 2026-04-01 17:46-17:50
+    (coinbase) and 2026-04-04 07:35 (hyperliquid).
+    """
     return ctx(
         LogContext.EXCEPTION,
         function_name=function_name,
@@ -792,6 +809,7 @@ def ctx_exception(e: Exception, function_name: str = None, operation: str = None
         error_type=type(e).__name__,
         error_msg=str(e),
         recovery=recovery,
+        **extra,
     )
 
 

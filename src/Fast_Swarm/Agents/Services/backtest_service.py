@@ -6,6 +6,7 @@ Updates agent stats (fitness, sharpe, etc.) in the database.
 All data comes from PostgreSQL enhanced_candles table (5.2M+ rows).
 """
 
+import asyncio
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,8 @@ from sqlmodel import select
 
 # Add local_agents to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "local_agents"))
+
+import contextlib
 
 from Fast_Swarm.local_agents.backtest.data import OHLCVLoader, preload_candles_for_windows
 from Fast_Swarm.local_agents.backtest.engine import BacktestConfig, LocalBacktestEngine
@@ -106,37 +109,14 @@ class AgentBacktestService:
 
     # Regime importance weights for weighted fitness calculation
     # Higher weights = harder market conditions worth more in fitness
-    REGIME_WEIGHTS = {
-        # Benchmark-classified regimes (from window buy-and-hold return)
-        "bull": 0.5,       # >+15% — everyone profits, low signal
-        "mild_bull": 0.8,  # +3% to +15% — moderate, some signal
-        "sideways": 2.0,   # -3% to +3% — hard to profit, high signal
-        "mild_bear": 2.5,  # -15% to -3% — alpha matters most here
-        "bear": 3.0,       # <-15% — survival is critical, highest weight
-        # Legacy canonical names (for pre-classified windows if any)
-        "crash": 3.0,
-        "blowoff": 1.5,
-        "recovery": 1.5,
-        "volatile": 2.0,
-        "winter": 2.0,
-        "transition": 1.5,
-        # Random fallback
-        "random": 1.0,
-    }
+    REGIME_WEIGHTS: dict = None
 
     # Timeframes to test with window sizes (candles per window)
-    TIMEFRAME_CONFIG = {
-        "1m": {"candles": 1440, "label": "1d"},  # 1440 1m = 1 day
-        "5m": {"candles": 576, "label": "2d"},  # 576 5m = 2 days
-        "15m": {"candles": 384, "label": "4d"},  # 384 15m = 4 days
-        "1h": {"candles": 500, "label": "21d"},  # 500 1h = ~21 days
-        "4h": {"candles": 180, "label": "30d"},  # 180 4h = 30 days
-        "1d": {"candles": 90, "label": "90d"},  # 90 1d = 90 days
-    }
+    TIMEFRAME_CONFIG: dict = None
 
     # Default timeframes to use if none specified
     # All timeframes for comprehensive coverage (random_1m, random_5m, etc.)
-    DEFAULT_TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"]
+    DEFAULT_TIMEFRAMES: list = None
 
     def __init__(self):
         """
@@ -148,11 +128,36 @@ class AgentBacktestService:
         # OHLCVLoader now uses PostgreSQL - no file path needed
         self.loader = OHLCVLoader()
 
+        # Initialize mutable class attributes
+        self.__class__.REGIME_WEIGHTS = {
+            "bull": 0.5,
+            "mild_bull": 0.8,
+            "sideways": 2.0,
+            "mild_bear": 2.5,
+            "bear": 3.0,
+            "crash": 3.0,
+            "blowoff": 1.5,
+            "recovery": 1.5,
+            "volatile": 2.0,
+            "winter": 2.0,
+            "transition": 1.5,
+            "random": 1.0,
+        }
+        self.__class__.TIMEFRAME_CONFIG = {
+            "1m": {"candles": 1440, "label": "1d"},
+            "5m": {"candles": 576, "label": "2d"},
+            "15m": {"candles": 384, "label": "4d"},
+            "1h": {"candles": 500, "label": "21d"},
+            "4h": {"candles": 180, "label": "30d"},
+            "1d": {"candles": 90, "label": "90d"},
+        }
+        self.__class__.DEFAULT_TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"]
+
     async def _get_windows_from_pool(
         self,
         session: AsyncSession,
-        agent_id: str = None,
-        count: int = None,
+        agent_id: str | None = None,
+        count: int | None = None,
     ) -> list[dict]:
         """
         Get random windows from the pre-generated pool.
@@ -236,9 +241,9 @@ class AgentBacktestService:
         self,
         session: AsyncSession,
         assets: list[str],
-        timeframes: list[str] = None,
+        timeframes: list[str] | None = None,
         include_canonical: bool = True,
-        agent_id: str = None,
+        agent_id: str | None = None,
     ) -> list[dict]:
         """
         Get test windows from pool + canonical periods.
@@ -312,12 +317,12 @@ class AgentBacktestService:
         self,
         session: AsyncSession,
         agent_ids: list[str],
-        assets: list[str] = None,
+        assets: list[str] | None = None,
         timeframe: str = "1h",
         history_bars: int = 500,
-        canonical_periods: list[dict] = None,
-        min_start_ts: int = None,
-        timeframes_override: list[str] = None,
+        canonical_periods: list[dict] | None = None,
+        min_start_ts: int | None = None,
+        timeframes_override: list[str] | None = None,
     ) -> dict[str, dict]:
         """
         Run backtests for multiple agents.
@@ -351,10 +356,8 @@ class AgentBacktestService:
 
         for agent in agents:
             # Use savepoint so one agent's failure doesn't poison the session
-            try:
+            with contextlib.suppress(Exception):
                 await session.execute(text("SAVEPOINT agent_backtest"))
-            except Exception:
-                pass
 
             # Get FRESH random windows each cycle — don't skip tested windows
             # This ensures evolution sees different market conditions each generation
@@ -363,7 +366,7 @@ class AgentBacktestService:
                 session,
                 assets=clean_assets,
                 timeframes=test_timeframes,
-                include_canonical=True if not min_start_ts else False,
+                include_canonical=bool(not min_start_ts),
                 agent_id=None,  # Don't skip — fresh random windows each run
             )
 
@@ -393,7 +396,16 @@ class AgentBacktestService:
                     for w in all_windows
                 ]
 
-                preloaded_candles = preload_candles_for_windows(window_adapters, self.loader)
+                # DR 2026-04-08: was a bare sync call to preload_candles_for_windows
+                # which blocks the asyncio event loop for the entire candle preload
+                # (multi-row enhanced_candles scans + enrichment lock waits inside).
+                # That blocking was the root cause of the EvolutionCycle Phase 1 hang
+                # we observed every cycle since the Linux migration. Wrapping in
+                # to_thread releases the loop while the sync work runs on a worker
+                # thread.
+                preloaded_candles = await asyncio.to_thread(
+                    preload_candles_for_windows, window_adapters, self.loader
+                )
 
             try:
                 # Extract agent's patterns using hydrate-once pattern:
@@ -656,7 +668,9 @@ class AgentBacktestService:
                             "trades": regime_trades,
                             "win_rate": sum((w["win_rate"] or 0) * w["trades"] for w in regime_windows) / regime_total,
                             "sharpe": sum(w["sharpe"] for w in sharpe_wins) / len(sharpe_wins) if sharpe_wins else None,
-                            "sortino": sum(w["sortino"] for w in sortino_wins) / len(sortino_wins) if sortino_wins else None,
+                            "sortino": sum(w["sortino"] for w in sortino_wins) / len(sortino_wins)
+                            if sortino_wins
+                            else None,
                             "calmar": sum(w["calmar"] for w in calmar_wins) / len(calmar_wins) if calmar_wins else None,
                             "max_drawdown": max((w.get("max_drawdown") or 0) for w in regime_windows),
                             "roi": sum(w["roi"] * w["trades"] for w in regime_windows) / regime_total,
@@ -681,7 +695,7 @@ class AgentBacktestService:
                 else:
                     final_fitness = base_fitness
 
-                # AGGREGATE 2D fitness matrix (regime × timeframe) for heatmap display
+                # AGGREGATE 2D fitness matrix (regime x timeframe) for heatmap display
                 fitness_matrix = {}
                 for regime in unique_regimes:
                     regime_windows = [w for w in window_metrics if w["regime"] == regime]
@@ -718,10 +732,8 @@ class AgentBacktestService:
 
             except Exception as e:
                 # Rollback to savepoint so session stays usable for next agent
-                try:
+                with contextlib.suppress(Exception):
                     await session.execute(text("ROLLBACK TO SAVEPOINT agent_backtest"))
-                except Exception:
-                    pass
 
                 print(f"[Backtest] ERROR for agent {agent.agent_id}: {type(e).__name__}: {e}")
                 results[agent.agent_id] = {"error": str(e), "error_type": type(e).__name__}
@@ -830,43 +842,22 @@ class AgentBacktestService:
         - Sideways markets are where most trading happens - consistency matters
         - Bear markets require actual skill, not just momentum riding
 
-        Args:
-            fitness_by_regime: Dict mapping regime -> {fitness: float, trades: int, ...}
-            fallback_fitness: Fitness to return if no regime data available
-
-        Returns:
-            Weighted average fitness score bounded to [0, 100]
+        DR 2026-04-07: weighting math extracted to ``Metrics.regime_weights`` so
+        the spawn-time pattern selector and the agent fitness aggregator share a
+        single source of truth for REGIME_WEIGHTS. The behavior of this method
+        is unchanged — same coefficients, same dict-vs-flat handling, same
+        [0, 100] clamp.
         """
-        if not fitness_by_regime:
-            return fallback_fitness
+        from Fast_Swarm.Metrics.regime_weights import regime_weighted_fitness
 
-        weighted_sum = 0.0
-        total_weight = 0.0
-
-        for regime, data in fitness_by_regime.items():
-            if not isinstance(data, dict) or "fitness" not in data:
-                continue
-
-            regime_fitness = data["fitness"]
-            weight = self.REGIME_WEIGHTS.get(regime, 1.0)
-
-            weighted_sum += regime_fitness * weight
-            total_weight += weight
-
-        if total_weight == 0:
-            return fallback_fitness
-
-        weighted_fitness = weighted_sum / total_weight
-
-        # Bound to [0, 100]
-        return max(0.0, min(100.0, weighted_fitness))
+        return regime_weighted_fitness(fitness_by_regime, fallback=fallback_fitness)
 
     async def backtest_agent_on_windows(
         self,
         session: AsyncSession,
         agent,
         windows: list[dict],
-        preloaded_candles: dict = None,
+        preloaded_candles: dict | None = None,
     ) -> dict:
         """
         Test a single agent on pre-loaded windows (used by orchestrator).

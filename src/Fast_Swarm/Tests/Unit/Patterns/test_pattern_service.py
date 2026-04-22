@@ -9,28 +9,16 @@ No database required.
 """
 
 import uuid
-from datetime import datetime
-from decimal import Decimal
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 from Fast_Swarm.Patterns.Services.pattern_service import (
-    BOTTOM_PERCENT_CULL,
-    DEMOTION_TIER_1_THRESHOLD,
-    DEMOTION_TIER_2_THRESHOLD,
     FITNESS_CULL_THRESHOLD,
-    FITNESS_TIER_1_THRESHOLD,
-    FITNESS_TIER_2_THRESHOLD,
-    MIN_ASSETS_TESTED,
     MIN_BACKTEST_WINDOWS,
     MIN_TRADES_FOR_PROMOTION,
-    MUTATION_RATE,
-    REQUIRED_TIMEFRAMES,
-    TOP_PERCENT_CLONE,
     VALID_ORIGINS,
     VALID_TIERS,
     apply_selection_pressure_dict,
@@ -45,15 +33,12 @@ from Fast_Swarm.Patterns.Services.pattern_service import (
     mutate_conditions_dict,
     mutate_pattern_dict,
     should_cull_dict,
-    should_demote,
     should_demote_dict,
-    should_promote,
     should_promote_dict,
     validate_conditions,
     validate_origin,
     validate_tier,
 )
-
 
 # =============================================================================
 # Helpers
@@ -81,8 +66,8 @@ def _make_pattern_dict(
         "backtest_count": number_of_runs,
         "status": status,
         "origin": "technical",
-        "entry_conditions": entry_conditions or [{"indicator": "rsi", "min": 20, "max": 30}],
-        "exit_conditions": exit_conditions or [{"indicator": "rsi", "min": 70, "max": 80}],
+        "entry_conditions": entry_conditions if entry_conditions is not None else [{"indicator": "rsi", "min": 20, "max": 30}],
+        "exit_conditions": exit_conditions if exit_conditions is not None else [{"indicator": "rsi", "min": 70, "max": 80}],
         "generation": 1,
         "assets_tested": kwargs.pop("assets_tested", []),
         "timeframes_tested": kwargs.pop("timeframes_tested", []),
@@ -357,14 +342,10 @@ class TestValidation:
         """Well-formed conditions should pass validation."""
         conditions = [{"indicator": "rsi", "min": 20, "max": 30}]
         with patch(
-            "Fast_Swarm.Patterns.Services.pattern_service.INDICATORS",
+            "Fast_Swarm.Patterns.Services.pattern_matching_service.INDICATORS",
             new=["rsi", "macd", "volume_ratio"],
         ):
-            with patch(
-                "Fast_Swarm.Patterns.Services.pattern_matching_service.INDICATORS",
-                new=["rsi", "macd", "volume_ratio"],
-            ):
-                is_valid, error = validate_conditions(conditions)
+            is_valid, _error = validate_conditions(conditions)
         assert is_valid
 
     def test_validate_conditions_not_a_list(self):
@@ -736,7 +717,7 @@ class TestEvolution:
         condition = {"indicator": "rsi", "min": 30.0, "max": 70.0}
 
         with patch(
-            "Fast_Swarm.Patterns.Services.pattern_service.INDICATOR_BOUNDS",
+            "Fast_Swarm.Patterns.Services.pattern_matching_service.INDICATOR_BOUNDS",
             new={"rsi": (0, 100)},
         ):
             mutated = mutate_condition_dict(condition, mutation_rate=0.10)
@@ -752,7 +733,7 @@ class TestEvolution:
         condition = {"indicator": "rsi", "min": 49.0, "max": 51.0}
 
         with patch(
-            "Fast_Swarm.Patterns.Services.pattern_service.INDICATOR_BOUNDS",
+            "Fast_Swarm.Patterns.Services.pattern_matching_service.INDICATOR_BOUNDS",
             new={"rsi": (0, 100)},
         ):
             # Run many times to exercise the swap path

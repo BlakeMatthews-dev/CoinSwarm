@@ -146,10 +146,10 @@ def _calculate_windows_needed(
     # Minimum windows per pair to ensure some coverage
     min_windows = max(3, int(data_days / avg_window_days))
 
-    return max(min_windows, int(math.ceil(n_needed)))
+    return max(min_windows, math.ceil(n_needed))
 
 
-async def refresh_data_ranges(conn_string: str = None) -> dict[tuple[str, str], tuple[datetime, datetime]]:
+async def refresh_data_ranges(conn_string: str | None = None) -> dict[tuple[str, str], tuple[datetime, datetime]]:
     """
     Query DB for actual data ranges per symbol/timeframe.
     Uses SQLAlchemy async session (psycopg3) - works on Windows.
@@ -346,7 +346,7 @@ def generate_pool(seed: int = 42) -> list[Window]:
     return windows
 
 
-def get_windows(count: int = 10, seed: int = None) -> list[Window]:
+def get_windows(count: int = 10, seed: int | None = None) -> list[Window]:
     """
     Get windows from pool.
 
@@ -388,7 +388,7 @@ def get_windows_for_timeframe(timeframe: str, count: int = 5) -> list[Window]:
     return random.sample(candidates, min(count, len(candidates)))
 
 
-def get_training_windows(count: int = 10, oos_days: int = 180, seed: int = None) -> list[Window]:
+def get_training_windows(count: int = 10, oos_days: int = 180, seed: int | None = None) -> list[Window]:
     """
     Get windows from the TRAINING set (older than oos_days).
 
@@ -416,7 +416,7 @@ def get_training_windows(count: int = 10, oos_days: int = 180, seed: int = None)
     return random.sample(candidates, min(count, len(candidates)))
 
 
-def get_oos_windows(count: int = 10, oos_days: int = 180, seed: int = None, timeframes: list[str] = None) -> list[Window]:
+def get_oos_windows(count: int = 10, oos_days: int = 180, seed: int | None = None, timeframes: list[str] | None = None) -> list[Window]:
     """
     Get windows from the OUT-OF-SAMPLE set (within last oos_days).
 
@@ -565,7 +565,7 @@ def verify_coverage(sample_points: int = 500) -> dict:
     return results
 
 
-async def _load_pool_from_db(conn_string: str = None, seed: int = 42, max_data_ts: int | None = None) -> bool:
+async def _load_pool_from_db(conn_string: str | None = None, seed: int = 42, max_data_ts: int | None = None) -> bool:
     """
     Load cached window pool from database if valid.
 
@@ -624,7 +624,7 @@ async def _load_pool_from_db(conn_string: str = None, seed: int = 42, max_data_t
         return False
 
 
-async def _save_pool_to_db(conn_string: str = None, seed: int = 42, max_data_ts: int | None = None):
+async def _save_pool_to_db(conn_string: str | None = None, seed: int = 42, max_data_ts: int | None = None):
     """Save computed window pool to database for future launches."""
     global _POOL
 
@@ -665,7 +665,7 @@ async def _save_pool_to_db(conn_string: str = None, seed: int = 42, max_data_ts:
         print(f"[Cache] Failed to save to DB: {e}")
 
 
-async def _get_max_data_timestamp(conn_string: str = None) -> int:
+async def _get_max_data_timestamp(conn_string: str | None = None) -> int:
     """Get the maximum timestamp of data in the enhanced_candles table."""
     try:
         from Fast_Swarm.Database import async_session_maker
@@ -680,7 +680,7 @@ async def _get_max_data_timestamp(conn_string: str = None) -> int:
         return 0
 
 
-async def initialize(conn_string: str = None, seed: int = 42):
+async def initialize(conn_string: str | None = None, seed: int = 42):
     """
     Initialize the window pool (call at startup).
 
@@ -905,7 +905,7 @@ def _generate_windows_for_pair(
     return new_windows
 
 
-async def refresh_and_extend(conn_string: str = None) -> dict:
+async def refresh_and_extend(conn_string: str | None = None) -> dict:
     """
     Refresh data ranges and extend window pool incrementally.
 
@@ -922,7 +922,7 @@ async def refresh_and_extend(conn_string: str = None) -> dict:
     from collections import defaultdict
 
     # Store old data ranges to detect new data
-    old_ranges = _DATA_RANGES.copy()
+    _DATA_RANGES.copy()
 
     # Refresh data ranges from DB
     await refresh_data_ranges(conn_string)
@@ -948,7 +948,7 @@ async def refresh_and_extend(conn_string: str = None) -> dict:
     new_windows = []
     pairs_fixed = []
 
-    for symbol, tf, curr_cov, curr_depth in failing_pairs:
+    for symbol, tf, _curr_cov, _curr_depth in failing_pairs:
         if (symbol, tf) not in _DATA_RANGES:
             continue
 

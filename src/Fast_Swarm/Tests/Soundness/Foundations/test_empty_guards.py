@@ -10,15 +10,13 @@ import math
 import numpy as np
 import pytest
 
-from Agents.Services.fitness_service import (
-    TradeData,
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_ev,
     calculate_fitness,
     calculate_max_drawdown,
     calculate_sortino,
-    calculate_win_rate,
 )
-from Tests.Fixtures.factories import AgentFactory, PatternFactory, TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import AgentFactory, TradeFactory
 
 
 class TestEmptyTradeList:
@@ -57,12 +55,12 @@ class TestSingleTradeHandling:
     """CONTRACT: Single trade edge case handling."""
 
     def test_calculate_metrics_single_trade(self):
-        """CONTRACT: Single trade produces valid metrics."""
+        """CONTRACT: Single trade is below MINIMUM_TRADE_COUNT=10 and returns DIES with guard breakdown."""
         trades = TradeFactory.single_trade(pnl_pct=5.0)
         result = calculate_fitness(trades)
-        assert math.isfinite(result.fitness_score), "Single trade should produce finite fitness"
-        assert result.metrics.win_rate == 100.0, "Single winning trade should have 100% win rate"
-        assert result.metrics.ev == 5.0, "Single 5% trade should have 5% EV"
+        assert math.isfinite(result.fitness_score), "Guard path must still produce finite fitness"
+        assert result.tier == "DIES"
+        assert result.component_breakdown.get("insufficient_trades") == 1
 
     def test_sharpe_single_trade(self):
         """CONTRACT: Single trade returns sharpe = None (need >= 2)."""
@@ -141,7 +139,7 @@ class TestEmptyAgentList:
         # Cannot breed with fewer than 2 parents
         assert len(parents) < 2, "Empty parents list has fewer than 2"
         # Crossover requires exactly 2 parents
-        from Agents.Services.trait_service import crossover_traits
+        from Fast_Swarm.Agents.Services.trait_service import crossover_traits
         parent_a_traits = AgentFactory.create(seed=1)["traits"]
         parent_b_traits = AgentFactory.create(seed=2)["traits"]
         # Valid crossover should work
@@ -159,11 +157,10 @@ class TestEmptyPatternList:
     def test_pattern_matching_empty_patterns(self):
         """CONTRACT: Empty pattern list returns no matches."""
         patterns = []
-        indicator_values = {"rsi_14": 25, "macd_histogram": 0.5}
         # Match against empty pattern list
         matches = []
         for pattern in patterns:
-            entry = pattern.get("entry_conditions", {})
+            pattern.get("entry_conditions", {})
             # Would check conditions here
             matches.append(pattern)
         assert matches == [], "Empty pattern list should return no matches"

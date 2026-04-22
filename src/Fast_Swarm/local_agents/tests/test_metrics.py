@@ -485,7 +485,7 @@ class TestSharpeRatio:
         volatile = [0.04, -0.02, 0.02, -0.01]  # High variance, mean=0.0075
 
         sharpe_consistent = calculate_sharpe_ratio(consistent, annualization_factor=1.0)
-        sharpe_volatile = calculate_sharpe_ratio(volatile, annualization_factor=1.0)
+        calculate_sharpe_ratio(volatile, annualization_factor=1.0)
 
         # Consistent should have higher Sharpe due to lower volatility
         assert sharpe_consistent > 0

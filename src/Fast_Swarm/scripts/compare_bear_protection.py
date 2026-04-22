@@ -11,20 +11,19 @@ Key: Agent DEFAULTS TO HOLDING BTC (not USD).
 Bear protection forces exits during crashes, then re-enters on opportunity.
 """
 
-import polars as pl
-import numpy as np
-from pathlib import Path
-from datetime import datetime, timezone
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
-
 # Import canonical windows directly to avoid __init__.py import issues
 import importlib.util
+
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
+
 spec = importlib.util.spec_from_file_location(
     "canonical_windows",
     Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
@@ -46,8 +45,8 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     df_1d = pl.read_parquet(base_path / "timeframe=1d").sort("time")
 
     # Filter to period
-    start_tz = start.replace(tzinfo=timezone.utc)
-    end_tz = end.replace(tzinfo=timezone.utc)
+    start_tz = start.replace(tzinfo=UTC)
+    end_tz = end.replace(tzinfo=UTC)
 
     df_1h = df_1h.filter(
         (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
@@ -81,7 +80,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 def row_to_market_state(row: dict, symbol: str) -> MarketState:
     """Convert dataframe row to MarketState."""
     return MarketState(
-        time=row.get("time", datetime.now(timezone.utc)),
+        time=row.get("time", datetime.now(UTC)),
         symbol=symbol,
         tf_1h_vel=row.get("tf_1h_close_velocity_zscore"),
         tf_1h_acc=row.get("tf_1h_close_acceleration_zscore"),
@@ -124,7 +123,7 @@ def simulate_hold_btc(df, use_bear_protection: bool = False):
     trades = []
     last_regime = None
 
-    for i, row in enumerate(rows):
+    for _i, row in enumerate(rows):
         price = row.get("close", 0)
         if price <= 0:
             continue
@@ -258,7 +257,7 @@ def main():
         df = load_mtf_for_period(symbol, window.start, window.end)
 
         if df is None or len(df) == 0:
-            print(f"  No data for period")
+            print("  No data for period")
             continue
 
         print(f"  Loaded {len(df):,} hourly candles")
@@ -328,7 +327,7 @@ def main():
         print(f"{'TOTAL':<25} {'':<10} {'':<10} {'':<10} {total_protection:>+11.1f}% {total_dd_saved:>+9.1f}%")
 
         if crash_count > 0:
-            print(f"\n* = Crash period")
+            print("\n* = Crash period")
             print(f"\nCRASH PERIODS ONLY ({crash_count}):")
             print(f"  Average Protection Value: {crash_protection/crash_count:+.1f}%")
             print(f"  Average DD Reduction: {crash_dd_saved/crash_count:+.1f}%")

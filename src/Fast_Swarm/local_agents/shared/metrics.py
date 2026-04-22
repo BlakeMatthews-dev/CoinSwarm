@@ -9,13 +9,16 @@ Calculates performance metrics used in fitness scoring:
 - Loss Sizing Ratio (avg loss size vs avg win size)
 """
 
-import math
 from dataclasses import dataclass
 
 from Fast_Swarm.Metrics.metrics_engine import (
-    calculate_sortino as _qs_sortino,
     calculate_max_drawdown as _qs_max_drawdown,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
     calculate_sharpe as _qs_sharpe,
+)
+from Fast_Swarm.Metrics.metrics_engine import (
+    calculate_sortino as _qs_sortino,
 )
 
 # =============================================================================
@@ -53,10 +56,20 @@ def calculate_sortino_ratio(returns: list[float], target: float = 0.0, annualiza
         annualization_factor: Ignored (QuantStats handles annualization internally).
 
     Returns:
-        Sortino ratio (capped at reasonable bounds).
+        Sortino ratio (capped at +/- 4.0).
     """
     if not returns or len(returns) < 2:
         return 0.0
+
+    # Special case: no returns below target AND at least one strictly
+    # above — downside deviation is zero, ratio is mathematically +inf.
+    # QuantStats returns NaN which _qs_sortino / _safe_float collapses to
+    # 0.0, incorrectly labeling a strictly-winning period as zero-Sortino.
+    # Promote to the positive cap (semantic "maximum possible Sortino").
+    # An all-zero-returns period is NOT a winning strategy — it has no
+    # activity — so that case falls through to produce 0.0.
+    if all(r >= target for r in returns) and any(r > target for r in returns):
+        return 4.0
 
     sortino = _qs_sortino(returns, target=target)
 

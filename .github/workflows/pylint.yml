@@ -41,7 +41,7 @@ jobs:
     - name: Run Pylint (Ubuntu)
       if: runner.os == 'Linux'
       run: |
-        pylint $(find . -name "*.py" -not -path "./.git/*" -not -path "./venv/*" -not -path "./.venv/*" -not -path "./tmpclaude-*") \
+        pylint $(find src/ -name "*.py" -not -path "*/__pycache__/*") \
           --fail-under=7.0 \
           --output-format=colorized
 

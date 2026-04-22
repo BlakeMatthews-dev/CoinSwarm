@@ -280,7 +280,6 @@ class TestCullLogic:
         """CONTRACT: Dry run shows preview without changes."""
         original_count = len(mock_agents)
         # Dry run just calculates, doesn't modify
-        would_cull = 4
 
         assert len(mock_agents) == original_count  # No change
 
@@ -344,7 +343,7 @@ class TestRegimeFitnessLogic:
             "crash": {"fitness": 20.0, "trades": 10, "win_rate": 0.30},
         }
 
-        for regime, data in regime_fitness.items():
+        for _regime, data in regime_fitness.items():
             assert "fitness" in data
             assert "trades" in data
             assert 0 <= data["fitness"] <= 100

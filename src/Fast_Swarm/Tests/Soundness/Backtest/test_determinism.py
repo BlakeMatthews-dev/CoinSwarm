@@ -10,15 +10,14 @@ import random
 
 import pytest
 
-from Agents.Services.fitness_service import (
-    TradeData,
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_ev,
     calculate_fitness,
     calculate_max_drawdown,
     calculate_sortino,
     calculate_win_rate,
 )
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 # ============================================================================
 # BACKTEST DETERMINISM CONTRACT
@@ -33,7 +32,7 @@ class TestSameSeedSameResults:
         trades_a = TradeFactory.create_batch(50, avg_pnl=2.0, win_rate=0.6, seed=42)
         trades_b = TradeFactory.create_batch(50, avg_pnl=2.0, win_rate=0.6, seed=42)
         assert len(trades_a) == len(trades_b)
-        for a, b in zip(trades_a, trades_b):
+        for a, b in zip(trades_a, trades_b, strict=False):
             assert a.pnl_pct == b.pnl_pct
             assert a.is_win == b.is_win
 
@@ -228,7 +227,7 @@ class TestPatternMatchingDeterminism:
         data = {"rsi": 25}
         match1 = data[pattern["indicator"]] < pattern["value"]
         match2 = data[pattern["indicator"]] < pattern["value"]
-        assert match1 == match2 == True
+        assert match1 == match2 is True
 
     def test_condition_order_independent(self):
         """CONTRACT: Condition order doesn't affect match."""
@@ -364,7 +363,7 @@ class TestStateIsolation:
         result_a = calculate_fitness(trades_a)
 
         trades_b = TradeFactory.create_batch(30, seed=20)
-        result_b = calculate_fitness(trades_b)
+        calculate_fitness(trades_b)
 
         # Re-run backtest A to verify it wasn't affected by B
         trades_a2 = TradeFactory.create_batch(30, seed=10)

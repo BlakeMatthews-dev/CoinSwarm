@@ -7,7 +7,6 @@ Usage:
 
 import asyncio
 import sys
-from datetime import datetime, UTC
 
 import pandas as pd
 from sqlalchemy import text
@@ -16,7 +15,6 @@ sys.path.insert(0, "c:/fast_swarm/src")
 
 from Fast_Swarm.Database import async_session_maker
 from Fast_Swarm.Infrastructure.Services.indicator_calculation_service import calculate_indicators
-
 
 # Mapping from pandas_ta output column names -> DB column names
 # pandas_ta uses uppercase with full parameter specs (e.g. "RSI_14", "MACD_12_26_9")
@@ -194,11 +192,11 @@ async def enrich_timeframe(symbol: str, timeframe: str):
 
     # Need enough candles for indicator warmup (200+)
     if len(df) < 250:
-        print(f"  Not enough candles for indicator warmup (need 250+)")
+        print("  Not enough candles for indicator warmup (need 250+)")
         return 0
 
     # Calculate indicators
-    print(f"  Computing indicators...")
+    print("  Computing indicators...")
     df_enriched = calculate_indicators(df, verbose=False, min_candles=200)
 
     # Rename pandas_ta columns to DB column names
@@ -212,7 +210,7 @@ async def enrich_timeframe(symbol: str, timeframe: str):
     print(f"  Mapped {len(rename_map)} pandas_ta columns to DB names")
 
     # Persist back to DB
-    print(f"  Persisting to database...")
+    print("  Persisting to database...")
     updated = await persist_indicators(df_enriched)
 
     print(f"  Done: {updated} candles enriched")

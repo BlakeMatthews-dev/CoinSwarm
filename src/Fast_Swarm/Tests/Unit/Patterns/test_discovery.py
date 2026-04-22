@@ -17,15 +17,15 @@ from typing import Any
 
 
 def make_chaos_trade(
-    trade_id: str = None,
+    trade_id: str | None = None,
     batch_id: str = "batch-001",
     direction: str = "LONG",
     entry_price: float = 50000.0,
     exit_price: float = 51000.0,
-    entry_time: datetime = None,
-    exit_time: datetime = None,
+    entry_time: datetime | None = None,
+    exit_time: datetime | None = None,
     hold_duration_hours: int = 24,
-    indicators: dict[str, float] = None,
+    indicators: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Create a chaos trade dict for testing."""
     entry = entry_time or datetime.utcnow()
@@ -66,8 +66,8 @@ def make_chaos_trade(
 
 def generate_chaos_batch(
     count: int = 900,
-    batch_id: str = None,
-    seed: int = None,
+    batch_id: str | None = None,
+    seed: int | None = None,
 ) -> list[dict[str, Any]]:
     """Generate a batch of chaos trades."""
     if seed is not None:
@@ -117,7 +117,7 @@ def calculate_percentile(values: list[float], percentile: float) -> float:
 
 def extract_pattern_from_winners(
     winners: list[dict[str, Any]],
-    indicators: list[str] = None,
+    indicators: list[str] | None = None,
     min_winners: int = 5,
 ) -> dict[str, Any]:
     """Extract pattern conditions from winning trades."""
@@ -173,8 +173,8 @@ def pattern_jaccard_similarity(p1: dict[str, Any], p2: dict[str, Any]) -> float:
     if not conds1 or not conds2:
         return 0.0
 
-    indicators1 = set(c.get("indicator") for c in conds1)
-    indicators2 = set(c.get("indicator") for c in conds2)
+    indicators1 = {c.get("indicator") for c in conds1}
+    indicators2 = {c.get("indicator") for c in conds2}
 
     intersection = len(indicators1 & indicators2)
     union = len(indicators1 | indicators2)
@@ -412,7 +412,7 @@ class TestWinnerLoserAnalysis:
 
         losers = classified["losers"]
         if losers:
-            avg_pnl = statistics.mean([l["pnl_pct"] for l in losers])
+            avg_pnl = statistics.mean([loser["pnl_pct"] for loser in losers])
             assert avg_pnl <= 0
 
 

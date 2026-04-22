@@ -21,11 +21,10 @@ Note: ADX jerk fails on hypergrowth assets (SOL, NVDA, AVGO) - consider
 sector-specific overrides for momentum stocks in future versions.
 """
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from enum import Enum
-from typing import Optional
 import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import Enum
 
 logger = logging.getLogger(__name__)
 
@@ -66,19 +65,19 @@ class MarketState:
     symbol: str
 
     # 1h timeframe
-    tf_1h_vel: Optional[float] = None
-    tf_1h_acc: Optional[float] = None
-    tf_1h_adx_jerk: Optional[float] = None
+    tf_1h_vel: float | None = None
+    tf_1h_acc: float | None = None
+    tf_1h_adx_jerk: float | None = None
 
     # 4h timeframe
-    tf_4h_vel: Optional[float] = None
-    tf_4h_acc: Optional[float] = None
-    tf_4h_adx_jerk: Optional[float] = None
+    tf_4h_vel: float | None = None
+    tf_4h_acc: float | None = None
+    tf_4h_adx_jerk: float | None = None
 
     # 1d timeframe
-    tf_1d_vel: Optional[float] = None
-    tf_1d_acc: Optional[float] = None
-    tf_1d_adx_jerk: Optional[float] = None
+    tf_1d_vel: float | None = None
+    tf_1d_acc: float | None = None
+    tf_1d_adx_jerk: float | None = None
 
 
 @dataclass
@@ -114,10 +113,10 @@ class BearProtectionService:
         max_size = state.max_position * capital
     """
 
-    def __init__(self, config: Optional[RegimeConfig] = None):
+    def __init__(self, config: RegimeConfig | None = None):
         self.config = config or RegimeConfig()
         self._current_regime = Regime.NEUTRAL
-        self._regime_since = datetime.now(timezone.utc)
+        self._regime_since = datetime.now(UTC)
         self._last_trigger = "startup"
 
     def _check_exit_signal(self, vel: float, acc: float, adx_jerk: float) -> bool:
@@ -244,12 +243,12 @@ class BearProtectionService:
 
     def get_regime_duration_hours(self) -> float:
         """Get hours in current regime."""
-        delta = datetime.now(timezone.utc) - self._regime_since
+        delta = datetime.now(UTC) - self._regime_since
         return delta.total_seconds() / 3600
 
 
 # Singleton instance
-_bear_protection: Optional[BearProtectionService] = None
+_bear_protection: BearProtectionService | None = None
 
 
 def get_bear_protection() -> BearProtectionService:

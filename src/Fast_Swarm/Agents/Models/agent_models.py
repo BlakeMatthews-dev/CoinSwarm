@@ -15,6 +15,12 @@ class Agent(SQLModel, table=True):
     name: str
     level: int = Field(default=1)
     generation: int = Field(default=1)
+    # Counter that increments every time this agent participates in a spawn
+    # (as parent_a, parent_b, or clone source). Resets to 0 each time the
+    # agent crosses a level-up milestone (every 5 spawns) and re-rolls its
+    # patterns at a new effective generation. See evolution_cycle_service
+    # Phase 3c.
+    spawn_count_since_level: int = Field(default=0)
     # DEPRECATED: Use status instead. is_active is auto-synced from status.
     is_active: bool = Field(default=True)
     # Source of truth: "active", "retired", "culled", "dead"
@@ -30,8 +36,10 @@ class Agent(SQLModel, table=True):
     trading_philosophy: str | None = None
 
     fitness_score: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(18, 8)))
-    fitness_by_regime: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))  # {"regime": {"fitness": float, "trades": int, "win_rate": float}, ...}
-    # 2D fitness matrix: regime × timeframe for heatmap display
+    fitness_by_regime: dict[str, Any] = Field(
+        default={}, sa_column=Column(JSONB)
+    )  # {"regime": {"fitness": float, "trades": int, "win_rate": float}, ...}
+    # 2D fitness matrix: regime x timeframe for heatmap display
     # {"crash": {"1m": 45.2, "1h": 52.1}, "bull": {"1m": 84.0, "15m": 70.0}, ...}
     fitness_matrix: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
     elo_rating: Decimal = Field(default=Decimal("1500"), sa_column=Column(Numeric(12, 4)))

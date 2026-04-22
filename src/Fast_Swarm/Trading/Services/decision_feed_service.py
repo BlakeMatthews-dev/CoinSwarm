@@ -6,10 +6,9 @@ Events are emitted during paper trading candle evaluation and streamed
 to the dashboard via SSE (Server-Sent Events).
 """
 
-from collections import deque
-from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone
 import asyncio
+from collections import deque
+from dataclasses import asdict, dataclass, field
 
 
 @dataclass

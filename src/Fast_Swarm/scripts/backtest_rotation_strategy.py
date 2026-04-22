@@ -10,21 +10,17 @@ Rotation Rule: When bear protection triggers DEFENSIVE, rotate to next best
 
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
-from collections import defaultdict
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
-
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 # =============================================================================
 # CONFIGURATION
@@ -177,8 +173,8 @@ def run_backtest():
 
     # Find common timestamps
     all_timestamps = None
-    for symbol, sdata in data.items():
-        ts_set = set(row["timestamp"] for row in sdata["rows"])
+    for _symbol, sdata in data.items():
+        ts_set = {row["timestamp"] for row in sdata["rows"]}
         if all_timestamps is None:
             all_timestamps = ts_set
         else:
@@ -188,11 +184,11 @@ def run_backtest():
     print(f"Common timestamps: {len(common_ts):,}")
 
     # Build aligned price series
-    prices = {sym: [] for sym in data.keys()}
-    rows_by_ts = {sym: {row["timestamp"]: row for row in data[sym]["rows"]} for sym in data.keys()}
+    prices = {sym: [] for sym in data}
+    rows_by_ts = {sym: {row["timestamp"]: row for row in data[sym]["rows"]} for sym in data}
 
     for ts in common_ts:
-        for sym in data.keys():
+        for sym in data:
             row = rows_by_ts[sym].get(ts)
             if row and row.get("close"):
                 prices[sym].append(row["close"])
@@ -200,12 +196,12 @@ def run_backtest():
                 prices[sym].append(prices[sym][-1] if prices[sym] else 0)
 
     # Initialize bear protection services
-    services = {sym: BearProtectionService() for sym in data.keys()}
+    services = {sym: BearProtectionService() for sym in data}
 
     # =========================================================================
     # BUY & HOLD STRATEGY
     # =========================================================================
-    bh_shares = {sym: BH_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in data.keys()}
+    bh_shares = {sym: BH_PER_ASSET / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in data}
     bh_equity = [TOTAL_CAPITAL]
     bh_returns = []
 
@@ -230,7 +226,7 @@ def run_backtest():
         # ---------------------------------------------------------------------
         # BUY & HOLD: simple equity update
         # ---------------------------------------------------------------------
-        bh_value = sum(bh_shares[sym] * prices[sym][i] for sym in data.keys())
+        bh_value = sum(bh_shares[sym] * prices[sym][i] for sym in data)
         prev_bh = bh_equity[-1]
         bh_equity.append(bh_value)
         if prev_bh > 0:
@@ -242,13 +238,13 @@ def run_backtest():
 
         # 1. Compute momentum for each symbol
         momentum = {}
-        for sym in data.keys():
+        for sym in data:
             mom = compute_momentum(prices[sym][:i+1], MOMENTUM_LOOKBACK)
             momentum[sym] = mom
 
         # 2. Get bear protection regime for each symbol
         regimes = {}
-        for sym in data.keys():
+        for sym in data:
             row = rows_by_ts[sym].get(ts, {})
             state = row_to_market_state(row, sym, data[sym]["tf1_cols"], data[sym]["tf2_cols"])
             result = services[sym].evaluate(state)
@@ -263,7 +259,7 @@ def run_backtest():
         # If not enough non-defensive assets, include neutrals
         if len(ranked) < ROTATION_SLOTS:
             # Add any remaining assets
-            remaining = [sym for sym in data.keys() if sym not in [r[0] for r in ranked]]
+            remaining = [sym for sym in data if sym not in [r[0] for r in ranked]]
             for sym in remaining:
                 ranked.append((sym, momentum[sym]))
 

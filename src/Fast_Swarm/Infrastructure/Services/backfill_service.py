@@ -265,7 +265,7 @@ class BackfillService:
 
         # Get current coverage
         coverage = await self.get_data_coverage([symbol], timeframe)
-        earliest, latest, count = coverage.get(symbol, (None, None, 0))
+        earliest, latest, _ = coverage.get(symbol, (None, None, 0))
 
         now = datetime.now(UTC)
 
@@ -370,7 +370,7 @@ class BackfillService:
                     break
 
                 for candle in ohlcv:
-                    ts, o, h, l, c, v = candle
+                    ts, o, h, low_price, c, v = candle
                     if ts >= task.end_ts:
                         break
                     all_candles.append(
@@ -381,7 +381,7 @@ class BackfillService:
                             "exchange": task.exchange,
                             "open": o,
                             "high": h,
-                            "low": l,
+                            "low": low_price,
                             "close": c,
                             "volume": v,
                         }
@@ -586,10 +586,7 @@ class BackfillService:
 
         # Process each symbol/timeframe combo one at a time
         # Priority order: TRIO first, then by timeframe importance
-        priority_symbols = (
-            [s for s in symbols if s in TRIO_ASSETS]
-            + [s for s in symbols if s not in TRIO_ASSETS]
-        )
+        priority_symbols = [s for s in symbols if s in TRIO_ASSETS] + [s for s in symbols if s not in TRIO_ASSETS]
 
         for symbol in priority_symbols:
             if not self._running:
@@ -621,8 +618,7 @@ class BackfillService:
 
                         if inserted > 0:
                             logger.info(
-                                f"✓ [{task.symbol}] {task.timeframe}: "
-                                f"+{inserted:,} candles ({skipped} skipped)"
+                                f"✓ [{task.symbol}] {task.timeframe}: +{inserted:,} candles ({skipped} skipped)"
                             )
 
                     except Exception as e:
@@ -695,6 +691,6 @@ async def startup_backfill(
         logger.info(f"Backfill complete: {total:,} total candles inserted")
 
     if background:
-        asyncio.create_task(_run())
+        asyncio.create_task(_run())  # noqa: RUF006
     else:
         await _run()

@@ -434,6 +434,16 @@ INDICATOR_ALIASES = {
 # Reverse mapping: PostgreSQL columns → canonical short names
 INDICATOR_CANONICAL = {v: k for k, v in INDICATOR_ALIASES.items()}
 
+# Alternate column names the producer pipelines may use for a given canonical.
+# resolve_indicator consults this when the canonical alias target is absent
+# from the available set — e.g. patterns reference `bollingerPercentB` which
+# aliases to `bb_pct`, but the legacy in-memory pipeline produces `bb_percent`.
+# Keep the synonym list tight: only alternates that have been observed in
+# real candle dicts, not every imaginable variant.
+_ALIAS_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "bb_pct": ("bb_percent", "PERCENT_B"),
+}
+
 
 # =============================================================================
 # Computed/Derived Indicators (need special handling via compute_derived_indicator)
@@ -1060,6 +1070,15 @@ def resolve_indicator(name: str, available: set[str]) -> str | None:
         alias = INDICATOR_ALIASES[name]
         if alias in available:
             return alias
+        # DR 2026-04-19: the canonical alias target (e.g. `bb_pct`) may not
+        # be present if the producer pipeline still uses the legacy column
+        # name (e.g. `bb_percent`). Try a small set of known synonyms for
+        # each canonical before falling through. This lets patterns
+        # written against the canonical column name match candles produced
+        # by either the modern or legacy indicator pipeline.
+        for synonym in _ALIAS_SYNONYMS.get(alias, ()):
+            if synonym in available:
+                return synonym
 
     # Case-insensitive search
     name_lower = name.lower()
@@ -1171,8 +1190,25 @@ def evaluate_conditions(
             condition_details=[],
         )
 
+    # DR 2026-04-07: defensive type check. Some chaos-discovered patterns
+    # store entry_conditions / exit_conditions as a raw string (e.g.
+    # "rsi < 30 (RSI in oversold territory)") instead of a structured
+    # list/dict. Iterating .items() on those crashed the orchestrator and
+    # the pattern test path with `AttributeError: 'str' object has no
+    # attribute 'items'` for every agent that owned such a pattern.
+    # Treat any non-list / non-dict conditions value as "no evaluable
+    # conditions" so the agent can keep running.
+    if not isinstance(conditions, (list, dict)):
+        return MatchResult(
+            matched=False,
+            confidence=0.0,
+            conditions_met=0,
+            conditions_total=0,
+            condition_details=[],
+        )
+
     # Convert list format to dict format if needed, but keep original conditions for params
-    original_conditions_list = conditions if isinstance(conditions, list) else None
+    conditions if isinstance(conditions, list) else None
     if isinstance(conditions, list):
         conditions_dict = {}
         for cond in conditions:
@@ -1265,12 +1301,17 @@ def evaluate_conditions(
                 )
             continue
 
-        # Handle list thresholds (e.g., ["sideways", "uptrend"]) for 'in' operator
-        if isinstance(threshold, list) and operator == "in":
-            if isinstance(current_value, str):
+        # Handle list thresholds (e.g., ["sideways", "uptrend"]) for 'in' / 'not_in' operators.
+        # DR 2026-04-07: previously only 'in' was handled. Chaos patterns generated with
+        # operator='not_in' (e.g. trendRegime not_in ['downtrend']) fell through to the
+        # numeric branch and crashed evaluate_condition_confidence with
+        # "TypeError: must be real number, not str", spamming the orchestrator and
+        # paper-trading loops on every cycle for every agent that owned such a pattern.
+        if isinstance(threshold, list) and operator in ("in", "not_in"):
+            if operator == "in":
                 is_met = current_value in threshold
-            else:
-                is_met = current_value in threshold
+            else:  # not_in
+                is_met = current_value not in threshold
             details.append(
                 {
                     "indicator": indicator_name,
@@ -1287,8 +1328,8 @@ def evaluate_conditions(
                 confidences.append(1.0)
             continue
 
-        # Handle 'between' operator
-        if operator == "between" and isinstance(threshold, (list, tuple)) and len(threshold) == 2:
+        # Handle 'between' / 'not_between' operators
+        if operator in ("between", "not_between") and isinstance(threshold, (list, tuple)) and len(threshold) == 2:
             threshold_tuple = (float(threshold[0]), float(threshold[1]))
         else:
             threshold_tuple = threshold
@@ -1343,7 +1384,15 @@ def evaluate_conditions(
             conf = d.get("confidence")
             if conf is not None and conf > 0:
                 overall_confidence += conf * weight_per_condition
-        matched = overall_confidence >= match_threshold and met_count >= 1
+        # match_threshold is the FRACTION of evaluable conditions that must
+        # be met (not a confidence threshold). Default 1.0 = all must match
+        # ("legacy behavior" per docstring). 0.6 relaxes to 60% for paper
+        # trading. Previous implementation compared overall_confidence to
+        # match_threshold, which meant a pattern with all conditions
+        # shallowly-met (confidence 0.3 each) was flagged unmatched even
+        # though every condition was satisfied.
+        required_met = max(1, math.ceil(evaluable * match_threshold))
+        matched = met_count >= required_met
     else:
         overall_confidence = 0.0
         matched = False

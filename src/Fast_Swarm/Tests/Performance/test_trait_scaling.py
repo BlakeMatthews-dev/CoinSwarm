@@ -17,7 +17,7 @@ import random
 # =============================================================================
 
 
-def generate_trait_set(seed: int = None) -> dict[str, float]:
+def generate_trait_set(seed: int | None = None) -> dict[str, float]:
     """Generate a random trait set."""
     if seed is not None:
         random.seed(seed)
@@ -61,7 +61,7 @@ class TestTraitGenerationPerformance:
     def test_single_trait_set_generation(self, benchmark_runner):
         """CONTRACT: Single trait set generation < 1ms."""
         try:
-            from Agents.Services.trait_service import generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import generate_all_traits
 
             generate_func = generate_all_traits
         except ImportError:
@@ -80,7 +80,7 @@ class TestTraitGenerationPerformance:
     def test_batch_trait_generation_100(self, benchmark_runner):
         """Test generating 100 trait sets."""
         try:
-            from Agents.Services.trait_service import generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import generate_all_traits
 
             generate_func = generate_all_traits
         except ImportError:
@@ -102,7 +102,7 @@ class TestTraitGenerationPerformance:
     def test_batch_trait_generation_1000(self, benchmark_runner):
         """Test generating 1,000 trait sets."""
         try:
-            from Agents.Services.trait_service import generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import generate_all_traits
 
             generate_func = generate_all_traits
         except ImportError:
@@ -133,9 +133,10 @@ class TestTraitMutationPerformance:
     def test_single_trait_mutation(self, benchmark_runner):
         """Test mutating a single trait value."""
         try:
-            from Agents.Services.trait_service import mutate_trait
+            from Fast_Swarm.Agents.Services.trait_service import mutate_trait
 
-            mutate_func = lambda v: mutate_trait(v, mutation_rate=0.1)
+            def mutate_func(v):
+                return mutate_trait(v, mutation_rate=0.1)
         except ImportError:
 
             def mutate_func(value):
@@ -161,10 +162,12 @@ class TestTraitMutationPerformance:
     def test_full_trait_set_mutation(self, benchmark_runner):
         """Test mutating all 22 traits."""
         try:
-            from Agents.Services.trait_service import generate_all_traits, mutate_traits
+            from Fast_Swarm.Agents.Services.trait_service import generate_all_traits, mutate_traits
 
             traits = generate_all_traits()
-            mutate_func = lambda: mutate_traits(traits.copy(), mutation_rate=0.1)
+
+            def mutate_func():
+                return mutate_traits(traits.copy(), mutation_rate=0.1)
         except ImportError:
             traits = generate_trait_set(42)
 
@@ -189,10 +192,12 @@ class TestTraitMutationPerformance:
     def test_batch_mutation_100(self, benchmark_runner):
         """CONTRACT: Mutate 100 trait sets < 10ms."""
         try:
-            from Agents.Services.trait_service import generate_all_traits, mutate_traits
+            from Fast_Swarm.Agents.Services.trait_service import generate_all_traits, mutate_traits
 
             trait_sets = [generate_all_traits() for _ in range(100)]
-            mutate_func = lambda ts: [mutate_traits(t.copy(), mutation_rate=0.1) for t in ts]
+
+            def mutate_func(ts):
+                return [mutate_traits(t.copy(), mutation_rate=0.1) for t in ts]
         except ImportError:
             trait_sets = [generate_trait_set(i) for i in range(100)]
 
@@ -229,11 +234,13 @@ class TestTraitCrossoverPerformance:
     def test_single_crossover(self, benchmark_runner):
         """CONTRACT: Single crossover < 1ms."""
         try:
-            from Agents.Services.trait_service import crossover_traits, generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import crossover_traits, generate_all_traits
 
             parent1 = generate_all_traits()
             parent2 = generate_all_traits()
-            crossover_func = lambda: crossover_traits(parent1, parent2)
+
+            def crossover_func():
+                return crossover_traits(parent1, parent2)
         except ImportError:
             parent1 = generate_trait_set(1)
             parent2 = generate_trait_set(2)
@@ -257,10 +264,12 @@ class TestTraitCrossoverPerformance:
     def test_batch_crossover_100(self, benchmark_runner):
         """Test 100 crossover operations."""
         try:
-            from Agents.Services.trait_service import crossover_traits, generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import crossover_traits, generate_all_traits
 
             parents = [(generate_all_traits(), generate_all_traits()) for _ in range(100)]
-            crossover_func = lambda: [crossover_traits(p1, p2) for p1, p2 in parents]
+
+            def crossover_func():
+                return [crossover_traits(p1, p2) for p1, p2 in parents]
         except ImportError:
             parents = [(generate_trait_set(i), generate_trait_set(i + 100)) for i in range(100)]
 
@@ -284,11 +293,13 @@ class TestTraitCrossoverPerformance:
     def test_crossover_and_mutate(self, benchmark_runner):
         """Test combined crossover + mutation (typical breeding)."""
         try:
-            from Agents.Services.trait_service import crossover_and_mutate, generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import crossover_and_mutate, generate_all_traits
 
             parent1 = generate_all_traits()
             parent2 = generate_all_traits()
-            breed_func = lambda: crossover_and_mutate(parent1, parent2, mutation_rate=0.1)
+
+            def breed_func():
+                return crossover_and_mutate(parent1, parent2, mutation_rate=0.1)
         except ImportError:
             parent1 = generate_trait_set(1)
             parent2 = generate_trait_set(2)
@@ -325,7 +336,7 @@ class TestTraitValidationPerformance:
     def test_validate_single_value(self, benchmark_runner):
         """Test validating a single trait value."""
         try:
-            from Agents.Services.trait_service import validate_trait_value
+            from Fast_Swarm.Agents.Services.trait_service import validate_trait_value
 
             validate_func = validate_trait_value
         except ImportError:
@@ -350,7 +361,7 @@ class TestTraitValidationPerformance:
     def test_validate_full_trait_set(self, benchmark_runner):
         """Test validating all traits in a set."""
         try:
-            from Agents.Services.trait_service import validate_trait_value
+            from Fast_Swarm.Agents.Services.trait_service import validate_trait_value
 
             validate_func = validate_trait_value
         except ImportError:
@@ -376,7 +387,7 @@ class TestTraitValidationPerformance:
     def test_clamp_traits(self, benchmark_runner):
         """Test clamping out-of-bounds trait values."""
         try:
-            from Agents.Services.trait_service import clamp_traits
+            from Fast_Swarm.Agents.Services.trait_service import clamp_traits
 
             clamp_func = clamp_traits
         except ImportError:
@@ -523,7 +534,7 @@ class TestTraitEdgeCases:
         with timer() as t:
             for _ in range(100):
                 # Crossover with extremes
-                child = {k: extreme[k] if random.random() < 0.5 else extreme[k] for k in extreme}
+                child = extreme.copy()
                 # Mutate
                 for key in child:
                     if random.random() < 0.1:

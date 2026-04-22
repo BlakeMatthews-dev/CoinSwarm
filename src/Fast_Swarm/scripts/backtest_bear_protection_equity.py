@@ -13,20 +13,17 @@ Strategy Rules:
   - DEFENSIVE: 0% invested (cash)
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
-
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 # =============================================================================
 # CONFIGURATION
@@ -256,7 +253,7 @@ def main():
     print("BEAR PROTECTION BACKTEST - EQUITY BASKET")
     print("="*80)
     print()
-    print(f"Strategy: AGGRESSIVE=100%, NEUTRAL=50%, DEFENSIVE=0%")
+    print("Strategy: AGGRESSIVE=100%, NEUTRAL=50%, DEFENSIVE=0%")
     print(f"Timeframes: TF1={TF1}, TF2={TF2}")
     print(f"Symbols: {', '.join(SYMBOLS)}")
     print()

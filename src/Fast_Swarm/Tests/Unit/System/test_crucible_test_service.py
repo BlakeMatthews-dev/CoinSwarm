@@ -9,14 +9,14 @@ Tests the Crucible mass walk-forward validation service:
 All tests are async and fully mocked -- no real DB or backtest engine needed.
 """
 
-import pytest
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from Fast_Swarm.System.Services.crucible_test_service import CrucibleTestService
+import pytest
 
+from Fast_Swarm.System.Services.crucible_test_service import CrucibleTestService
 
 # ============================================================================
 # Helpers
@@ -278,7 +278,10 @@ class TestRunCrucibleTest:
             result = await service.run_crucible_test(session, entry_id=1)
 
         assert result["status"] == "completed"
-        assert result["total_trades"] == 5
+        # 2026-04-08: Crucible runs the engine across 6 timeframes
+        # (crucible_timeframes in crucible_test_service.py), so 5 mocked
+        # trades per engine.run() call × 6 timeframes = 30 total trades.
+        assert result["total_trades"] == 5 * 6
         assert result["overall_fitness"] is not None
         assert entry.regime_scores is not None
 

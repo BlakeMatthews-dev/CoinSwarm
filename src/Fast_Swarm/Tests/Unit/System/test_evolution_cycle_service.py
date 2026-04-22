@@ -14,7 +14,6 @@ Coverage:
 - Crucible eligibility & testing
 """
 
-import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -214,7 +213,7 @@ class TestPhaseOrchestration:
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
-            result = await svc.run_evolution_cycle(session, rapid_evolution=True)
+            await svc.run_evolution_cycle(session, rapid_evolution=True)
 
         # With rapid_evolution, cull_percentile = 1.0 - 0.55 = 0.45
         cull_call = mocks["agent_cull"].cull_agents
@@ -233,7 +232,7 @@ class TestPhaseOrchestration:
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
-            result = await svc.run_evolution_cycle(
+            await svc.run_evolution_cycle(
                 session, breeding_count=6, mutation_rate=0.30,
             )
 
@@ -255,7 +254,7 @@ class TestPhaseOrchestration:
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
-            result = await svc.run_evolution_cycle(session, backtest_assets=assets)
+            await svc.run_evolution_cycle(session, backtest_assets=assets)
 
         _, kwargs = mocks["agent_backtest"].backtest_agents.call_args
         assert kwargs["assets"] == assets
@@ -278,11 +277,15 @@ class TestPopulationExtinction:
 
     @pytest.mark.asyncio
     async def test_zero_agents_triggers_emergency_spawn(self):
-        """No active agents triggers emergency spawn."""
+        """No active agents triggers emergency spawn.
+
+        2026-04-08: production calls ``spawn_new_agents`` (renamed from
+        ``spawn_agents_batch``); test was lagging behind the rename.
+        """
         svc, mocks = _build_service_with_mocks(0)
         session = _mock_session([])  # zero agents
 
-        mocks["agent_spawn"].spawn_agents_batch = AsyncMock(return_value=[f"emergency-{i}" for i in range(10)])
+        mocks["agent_spawn"].spawn_new_agents = AsyncMock(return_value=[f"emergency-{i}" for i in range(10)])
         # After emergency spawn, backtest will use the emergency agent ids
         mocks["agent_backtest"].backtest_agents = AsyncMock(return_value={
             f"emergency-{i}": {"sharpe": 1.0} for i in range(10)
@@ -301,11 +304,14 @@ class TestPopulationExtinction:
 
     @pytest.mark.asyncio
     async def test_spawn_failure_returns_error(self):
-        """Emergency spawn failure returns error in result."""
+        """Emergency spawn failure returns error in result.
+
+        2026-04-08: spawn method renamed to ``spawn_new_agents``.
+        """
         svc, mocks = _build_service_with_mocks(0)
         session = _mock_session([])
 
-        mocks["agent_spawn"].spawn_agents_batch = AsyncMock(side_effect=RuntimeError("DB down"))
+        mocks["agent_spawn"].spawn_new_agents = AsyncMock(side_effect=RuntimeError("DB down"))
 
         result = await svc.run_evolution_cycle(session)
 
@@ -332,11 +338,17 @@ class TestPopulationExtinction:
 
     @pytest.mark.asyncio
     async def test_empty_db_emergency(self):
-        """Completely empty database triggers emergency spawn."""
+        """Completely empty database triggers emergency spawn.
+
+        2026-04-08: production calls ``spawn_new_agents`` (rename) without
+        a ``strategy`` kwarg (the previous ``strategy="genesis"`` was removed
+        when the SpawnService signature was tightened — see backlog item #26
+        which is now closed).
+        """
         svc, mocks = _build_service_with_mocks(0)
         session = _mock_session([])
 
-        mocks["agent_spawn"].spawn_agents_batch = AsyncMock(return_value=["e-1", "e-2"])
+        mocks["agent_spawn"].spawn_new_agents = AsyncMock(return_value=["e-1", "e-2"])
         mocks["agent_backtest"].backtest_agents = AsyncMock(return_value={
             "e-1": {"sharpe": 0.5}, "e-2": {"sharpe": 0.6},
         })
@@ -349,10 +361,11 @@ class TestPopulationExtinction:
             result = await svc.run_evolution_cycle(session, target_agent_population=2)
 
         assert result["emergency_spawn"]["triggered"] is True
-        # spawn_agents_batch called with count=target_agent_population and strategy="genesis"
-        call_kwargs = mocks["agent_spawn"].spawn_agents_batch.call_args.kwargs
-        assert call_kwargs["count"] == 2
-        assert call_kwargs["strategy"] == "genesis"
+        # The first call is the emergency spawn, with count=target_agent_population and generation=1.
+        first_call_kwargs = mocks["agent_spawn"].spawn_new_agents.call_args_list[0].kwargs
+        assert first_call_kwargs["count"] == 2
+        assert first_call_kwargs["generation"] == 1
+        assert "strategy" not in first_call_kwargs
 
     @pytest.mark.asyncio
     async def test_post_emergency_continues(self):
@@ -405,9 +418,14 @@ class TestEmergencySpawn:
 
             await svc.run_evolution_cycle(session, target_agent_population=5)
 
-        call_kwargs = mocks["agent_spawn"].spawn_new_agents.call_args.kwargs
-        assert call_kwargs["generation"] == 1
-        assert call_kwargs["count"] == 5
+        # The pipeline calls spawn_new_agents TWICE: once for emergency
+        # spawn (Phase 1's extinction guard, count=target_agent_population)
+        # and again at Phase 5 (fresh-spawn for diversity, count capped at
+        # MAX_SPAWN_PER_CYCLE). This test asserts the EMERGENCY call —
+        # the first one — so use call_args_list[0] not call_args.
+        first_call_kwargs = mocks["agent_spawn"].spawn_new_agents.call_args_list[0].kwargs
+        assert first_call_kwargs["generation"] == 1
+        assert first_call_kwargs["count"] == 5
 
     @pytest.mark.asyncio
     async def test_spawn_cap_at_10(self):
@@ -426,7 +444,7 @@ class TestEmergencySpawn:
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
-            result = await svc.run_evolution_cycle(session, target_agent_population=500)
+            await svc.run_evolution_cycle(session, target_agent_population=500)
 
         # The final spawn_new_agents call (phase 5) should have count <= 10
         # Find the spawn call from phase 5 (last call to spawn_new_agents)
@@ -603,7 +621,7 @@ class TestPatternFallback:
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
-            result = await svc.run_evolution_cycle(session, target_agent_population=500)
+            await svc.run_evolution_cycle(session, target_agent_population=500)
 
         # spawn_new_agents still called, just with empty pattern list
         spawn_calls = mocks["agent_spawn"].spawn_new_agents.call_args_list
@@ -645,7 +663,16 @@ class TestErrorRecovery:
 
     @pytest.mark.asyncio
     async def test_backtest_failure_handled(self):
-        """Backtest service raising an exception propagates (not silently eaten)."""
+        """Backtest service raising an exception is caught and the cycle continues.
+
+        2026-04-08: production code at evolution_cycle_service.py catches the
+        backtest exception (line 167-171) and stores the error in
+        ``results["phases"]["backtest"]`` instead of letting it propagate.
+        This is intentional resilience — the DR session showed how a single
+        flaky backtest cascading to the orchestrator level breaks every
+        downstream phase. The test was written under the older fail-fast
+        contract; updated to match the resilient behavior.
+        """
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
@@ -658,8 +685,12 @@ class TestErrorRecovery:
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
-            with pytest.raises(RuntimeError, match="backtest crash"):
-                await svc.run_evolution_cycle(session)
+            result = await svc.run_evolution_cycle(session)
+
+        # Backtest error is captured in the phase results, not raised
+        assert "backtest" in result["phases"]
+        assert "error" in result["phases"]["backtest"]
+        assert "backtest crash" in result["phases"]["backtest"]["error"]
 
     @pytest.mark.asyncio
     async def test_ranking_failure_handled(self):
@@ -801,7 +832,7 @@ class TestCruciblePhase:
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
-            result = await svc.run_evolution_cycle(session)
+            await svc.run_evolution_cycle(session)
 
         mock_crucible.check_agents_batch.assert_awaited_once()
         # Should have checked the 10 leveled agents

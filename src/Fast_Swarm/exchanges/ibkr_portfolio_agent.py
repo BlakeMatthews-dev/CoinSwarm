@@ -9,9 +9,9 @@ Subclass of PortfolioAgent with IBKR-specific features:
 """
 
 from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
-    PortfolioAgent,
-    AssetClass,
     AccountType,
+    AssetClass,
+    PortfolioAgent,
 )
 from Fast_Swarm.exchanges.ibkr_client import IBKRExchangeClient
 

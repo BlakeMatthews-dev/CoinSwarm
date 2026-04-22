@@ -11,18 +11,16 @@ Tests cover:
 import uuid
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from utilities.pattern_priority import (
+from Fast_Swarm.utilities.pattern_priority import (
     PERIODS_THRESHOLD,
     Priority,
     calculate_priority_buckets,
     calculate_single_priority,
     get_prioritized_patterns,
 )
-
 
 # ============================================================================
 # TestCalculateSinglePriority - Pure function tests (synchronous)
@@ -179,33 +177,42 @@ class TestRankPercentile:
     """
     Tests for the rank percentile logic used in update_priority_after_backtest.
 
-    The key expression is: is_in_top_fitness = (rank / total) <= 0.5
-    This means rank (count of patterns with fitness <= current) being in the
-    lower half means the pattern is in the TOP fitness tier.
+    The key expression is: is_in_top_fitness = (rank / total) >= 0.5
+
+    The SQL counts patterns whose `fitness_score <= :our_fitness`, so `rank`
+    increases as fitness increases:
+        rank=total → best  pattern (everyone is ≤ ours)
+        rank=0     → worst pattern (only ours qualifies)
+    "Top half by fitness" therefore means rank/total >= 0.5.
+
+    DR 2026-04-09: previously this used `<= 0.5` (inverted), which demoted
+    high-fitness patterns to Priority.LOW. Discovered during the dead-mirror
+    cleanup walk — the legacy top-level mirror had the correct comparison;
+    src never received the fix.
     """
 
-    def test_rank_lte_half_is_top_fitness(self):
-        """rank/total <= 0.5 should indicate top fitness."""
-        # rank=2, total=10 -> 0.2 <= 0.5 -> top fitness
+    def test_rank_lte_half_is_bottom_fitness(self):
+        """rank/total < 0.5 should indicate BOTTOM fitness (few patterns ≤ ours)."""
+        # rank=2, total=10 -> 0.2 -> only 2 patterns ≤ ours -> bottom 20%
         rank = 2
         total = 10
-        is_in_top_fitness = (rank / total) <= 0.5
-        assert is_in_top_fitness is True
-
-    def test_rank_gt_half_not_top_fitness(self):
-        """rank/total > 0.5 should NOT be top fitness."""
-        # rank=8, total=10 -> 0.8 > 0.5 -> not top fitness
-        rank = 8
-        total = 10
-        is_in_top_fitness = (rank / total) <= 0.5
+        is_in_top_fitness = (rank / total) >= 0.5
         assert is_in_top_fitness is False
 
+    def test_rank_gt_half_is_top_fitness(self):
+        """rank/total > 0.5 should indicate TOP fitness (many patterns ≤ ours)."""
+        # rank=8, total=10 -> 0.8 -> 8 patterns ≤ ours -> top 20%
+        rank = 8
+        total = 10
+        is_in_top_fitness = (rank / total) >= 0.5
+        assert is_in_top_fitness is True
+
     def test_boundary_exactly_half(self):
-        """rank/total == 0.5 should be top fitness (uses <= not <)."""
-        # rank=5, total=10 -> 0.5 <= 0.5 -> top fitness
+        """rank/total == 0.5 should be top fitness (uses >= not >)."""
+        # rank=5, total=10 -> 0.5 >= 0.5 -> top fitness (median)
         rank = 5
         total = 10
-        is_in_top_fitness = (rank / total) <= 0.5
+        is_in_top_fitness = (rank / total) >= 0.5
         assert is_in_top_fitness is True
 
 
@@ -226,12 +233,12 @@ class TestGetPrioritizedPatterns:
                 text("""
                     INSERT INTO patterns (
                         pattern_id, name, entry_conditions, exit_conditions,
-                        origin, fitness_score, total_runs, periods_tested,
-                        priority, is_active, created_at
+                        origin, status, fitness_score, total_runs, periods_tested,
+                        priority, is_active, tier, exit_strategy, created_at, updated_at
                     ) VALUES (
                         :pattern_id, :name, :entry_conditions, :exit_conditions,
-                        :origin, :fitness_score, :total_runs, :periods_tested,
-                        :priority, :is_active, NOW()
+                        :origin, :status, :fitness_score, :total_runs, :periods_tested,
+                        :priority, :is_active, :tier, :exit_strategy, NOW(), NOW()
                     )
                 """),
                 {
@@ -240,11 +247,14 @@ class TestGetPrioritizedPatterns:
                     "entry_conditions": p.get("entry_conditions", '[{"indicator":"rsi","operator":"<","value":30}]'),
                     "exit_conditions": p.get("exit_conditions", '[{"indicator":"rsi","operator":">","value":70}]'),
                     "origin": p.get("origin", "manual"),
+                    "status": p.get("status", "untested"),
                     "fitness_score": p.get("fitness_score", 0.5),
                     "total_runs": p.get("total_runs", 10),
                     "periods_tested": p.get("periods_tested", 50),
                     "priority": p.get("priority", 2),
                     "is_active": p.get("is_active", True),
+                    "tier": p.get("tier", 3),
+                    "exit_strategy": p.get("exit_strategy", "scaled_out"),
                 },
             )
         await session.flush()

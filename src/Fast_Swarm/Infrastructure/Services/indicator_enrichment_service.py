@@ -10,7 +10,7 @@ The indicators computed here match what patterns expect from COMPUTED_INDICATORS
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,13 +36,15 @@ async def check_db_activity(session) -> tuple[bool, int]:
     """
     try:
         # Check for active queries (excluding our own and idle connections)
-        result = await session.execute(text("""
+        result = await session.execute(
+            text("""
             SELECT COUNT(*) FROM pg_stat_activity
             WHERE state = 'active'
             AND query NOT LIKE '%pg_stat_activity%'
             AND query NOT LIKE '%derived_computed_at%'
             AND datname = current_database()
-        """))
+        """)
+        )
         active_count = result.scalar() or 0
 
         # If more than 2 active queries, consider DB busy
@@ -64,6 +66,7 @@ async def wait_for_db_idle(session, max_wait: int = 300, check_interval: int = 1
         True if DB became idle, False if timed out
     """
     import time
+
     start = time.time()
 
     while time.time() - start < max_wait:
@@ -292,6 +295,7 @@ async def run_enrichment(
         skip_symbols = DEFAULT_SKIP_SYMBOLS
     results = {}
     import time
+
     global_start = time.time()
 
     async with async_session_maker() as session:
@@ -310,9 +314,21 @@ async def run_enrichment(
 
         # Priority ordering for symbols (majors first)
         SYMBOL_PRIORITY = {
-            "BTC": 0, "ETH": 1, "SOL": 2, "BNB": 3, "XRP": 4,
-            "ADA": 5, "AVAX": 6, "DOGE": 7, "DOT": 8, "MATIC": 9,
-            "LINK": 10, "UNI": 11, "ATOM": 12, "LTC": 13, "ETC": 14,
+            "BTC": 0,
+            "ETH": 1,
+            "SOL": 2,
+            "BNB": 3,
+            "XRP": 4,
+            "ADA": 5,
+            "AVAX": 6,
+            "DOGE": 7,
+            "DOT": 8,
+            "MATIC": 9,
+            "LINK": 10,
+            "UNI": 11,
+            "ATOM": 12,
+            "LTC": 13,
+            "ETC": 14,
         }
         DEFAULT_SYMBOL_PRIORITY = 100  # Unknown symbols go last
 
@@ -329,7 +345,7 @@ async def run_enrichment(
 
             # Sort by: timeframe priority (longest first), then symbol priority (majors first)
             def sort_key(row):
-                symbol, timeframe, count = row
+                symbol, timeframe, _ = row
                 tf_priority = TIMEFRAME_PRIORITY.get(timeframe, 10)
                 sym_priority = SYMBOL_PRIORITY.get(symbol, DEFAULT_SYMBOL_PRIORITY)
                 return (tf_priority, sym_priority, symbol)
@@ -355,14 +371,17 @@ async def run_enrichment(
         total_pairs = len(pairs)
 
         print("=" * 70, flush=True)
-        print(f"[Enrichment] STARTING INDICATOR ENRICHMENT (LOW PRIORITY MODE)", flush=True)
-        print(f"[Enrichment] Total pending: {total_pending:,} rows across {total_pairs} symbol/timeframe pairs", flush=True)
-        print(f"[Enrichment] Priority: 1d -> 4h -> 1h -> 15m -> 5m -> 1m", flush=True)
+        print("[Enrichment] STARTING INDICATOR ENRICHMENT (LOW PRIORITY MODE)", flush=True)
+        print(
+            f"[Enrichment] Total pending: {total_pending:,} rows across {total_pairs} symbol/timeframe pairs",
+            flush=True,
+        )
+        print("[Enrichment] Priority: 1d -> 4h -> 1h -> 15m -> 5m -> 1m", flush=True)
         if skip_symbols:
             print(f"[Enrichment] SKIPPING: {', '.join(sorted(skip_symbols))} (run these during off-hours)", flush=True)
         print(f"[Enrichment] Throttle: {batch_delay}s between batches, {pair_delay}s between pairs", flush=True)
         if yield_to_other_queries:
-            print(f"[Enrichment] Auto-yield: Will pause when DB is busy", flush=True)
+            print("[Enrichment] Auto-yield: Will pause when DB is busy", flush=True)
         print("=" * 70, flush=True)
 
         for idx, (symbol, timeframe) in enumerate(pairs):
@@ -373,7 +392,7 @@ async def run_enrichment(
             pct_pairs = ((idx) / total_pairs * 100) if total_pairs > 0 else 0
             pct_rows = (total_updated / total_pending * 100) if total_pending > 0 else 0
 
-            print(f"\n[{idx+1}/{total_pairs}] {symbol}/{timeframe} (~{pair_pending:,} rows)", flush=True)
+            print(f"\n[{idx + 1}/{total_pairs}] {symbol}/{timeframe} (~{pair_pending:,} rows)", flush=True)
             print(f"    Progress: {pct_rows:.1f}% rows | {pct_pairs:.1f}% pairs", flush=True)
 
             # ETA calculation (accounts for throttling)
@@ -384,9 +403,14 @@ async def run_enrichment(
                 eta_seconds = remaining / rate if rate > 0 else 0
                 eta_minutes = eta_seconds / 60
                 if eta_minutes > 60:
-                    print(f"    ETA: {eta_minutes/60:.1f} hours remaining at {rate:,.0f} rows/sec (throttled)", flush=True)
+                    print(
+                        f"    ETA: {eta_minutes / 60:.1f} hours remaining at {rate:,.0f} rows/sec (throttled)",
+                        flush=True,
+                    )
                 else:
-                    print(f"    ETA: {eta_minutes:.1f} minutes remaining at {rate:,.0f} rows/sec (throttled)", flush=True)
+                    print(
+                        f"    ETA: {eta_minutes:.1f} minutes remaining at {rate:,.0f} rows/sec (throttled)", flush=True
+                    )
 
             updated = 0
             batch_num = 0
@@ -416,7 +440,10 @@ async def run_enrichment(
                 pct_complete = (total_updated / total_pending * 100) if total_pending > 0 else 0
 
                 # Compact batch progress
-                print(f"    Batch {batch_num}: +{batch_updated:,} | {symbol}: {updated:,} | Total: {total_updated:,} ({pct_complete:.2f}%) | {rate:,.0f}/s", flush=True)
+                print(
+                    f"    Batch {batch_num}: +{batch_updated:,} | {symbol}: {updated:,} | Total: {total_updated:,} ({pct_complete:.2f}%) | {rate:,.0f}/s",
+                    flush=True,
+                )
 
                 # Throttle: sleep between batches to reduce DB contention
                 if batch_delay > 0:
@@ -427,7 +454,7 @@ async def run_enrichment(
                 results[f"{symbol}_{timeframe}"] = updated
                 print(f"    DONE: {updated:,} rows in {pair_elapsed:.1f}s", flush=True)
             else:
-                print(f"    SKIP: No pending rows", flush=True)
+                print("    SKIP: No pending rows", flush=True)
 
             # Throttle: sleep between pairs to let other queries run
             if pair_delay > 0 and idx < len(pairs) - 1:
@@ -435,10 +462,10 @@ async def run_enrichment(
 
         total_elapsed = time.time() - global_start
         print("\n" + "=" * 70, flush=True)
-        print(f"[Enrichment] COMPLETE!", flush=True)
+        print("[Enrichment] COMPLETE!", flush=True)
         print(f"[Enrichment] Total: {total_updated:,} rows enriched", flush=True)
-        print(f"[Enrichment] Time: {total_elapsed/60:.1f} minutes ({total_elapsed:.0f}s)", flush=True)
-        print(f"[Enrichment] Rate: {total_updated/total_elapsed:,.0f} rows/sec average", flush=True)
+        print(f"[Enrichment] Time: {total_elapsed / 60:.1f} minutes ({total_elapsed:.0f}s)", flush=True)
+        print(f"[Enrichment] Rate: {total_updated / total_elapsed:,.0f} rows/sec average", flush=True)
         print("=" * 70, flush=True)
 
     return results
@@ -525,10 +552,12 @@ async def add_derived_columns_if_missing():
     async with async_session_maker() as session:
         for col_name, col_type in columns:
             try:
-                await session.execute(text(f"""
+                await session.execute(
+                    text(f"""
                     ALTER TABLE enhanced_candles
                     ADD COLUMN IF NOT EXISTS {col_name} {col_type}
-                """))
+                """)
+                )
             except Exception as e:
                 logger.warning(f"Column {col_name} may already exist: {e}")
 
@@ -631,19 +660,22 @@ async def compute_motion_derivatives_batch(
           AND ec.timeframe = z.timeframe
     """)
 
-    result = await session.execute(update_sql, {
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "batch_size": batch_size,
-    })
+    result = await session.execute(
+        update_sql,
+        {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "batch_size": batch_size,
+        },
+    )
     await session.commit()
 
     return result.rowcount
 
 
 async def run_motion_derivative_enrichment(
-    symbols: list[str] = None,
-    timeframes: list[str] = None,
+    symbols: list[str] | None = None,
+    timeframes: list[str] | None = None,
 ) -> dict[str, int]:
     """
     Run motion derivative enrichment for Bear Protection.
@@ -697,9 +729,7 @@ async def run_motion_derivative_enrichment(
 
                 # Process in batches
                 while True:
-                    batch_updated = await compute_motion_derivatives_batch(
-                        session, symbol, tf, batch_size=5000
-                    )
+                    batch_updated = await compute_motion_derivatives_batch(session, symbol, tf, batch_size=5000)
                     if batch_updated == 0:
                         break
                     updated += batch_updated
@@ -726,22 +756,25 @@ async def startup_enrichment(background: bool = True):
     Args:
         background: Run in background task (default: True)
     """
+
     async def _run():
         # First ensure columns exist
         await add_derived_columns_if_missing()
 
         # Check status
         status = await get_enrichment_status()
-        logger.info(f"[Enrichment] Status: {status['enriched']:,}/{status['total_candles']:,} enriched ({status['percent_complete']}%)")
+        logger.info(
+            f"[Enrichment] Status: {status['enriched']:,}/{status['total_candles']:,} enriched ({status['percent_complete']}%)"
+        )
 
-        if status['pending'] > 0:
+        if status["pending"] > 0:
             logger.info(f"[Enrichment] Starting enrichment of {status['pending']:,} pending candles...")
             await run_enrichment()
         else:
             logger.info("[Enrichment] All candles already enriched!")
 
     if background:
-        asyncio.create_task(_run())
+        asyncio.create_task(_run())  # noqa: RUF006
     else:
         await _run()
 
@@ -749,6 +782,7 @@ async def startup_enrichment(background: bool = True):
 # =============================================================================
 # On-Demand Single Candle Enrichment
 # =============================================================================
+
 
 def compute_derived_for_candle(candle: dict) -> dict:
     """
@@ -865,8 +899,9 @@ def compute_derived_for_candle(candle: dict) -> dict:
             else:
                 # Assume Unix timestamp in seconds or milliseconds
                 ts = timestamp if timestamp < 1e12 else timestamp / 1000
-                from datetime import datetime, timezone
-                dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+                from datetime import datetime
+
+                dt = datetime.fromtimestamp(ts, tz=UTC)
                 hour = dt.hour
 
             derived["is_asian_session"] = 1 if 0 <= hour < 8 else 0

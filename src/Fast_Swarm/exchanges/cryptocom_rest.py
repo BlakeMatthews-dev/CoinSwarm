@@ -103,7 +103,7 @@ class CryptoComRESTClient:
         # HMAC-SHA256 is the industry standard for API authentication (used by AWS, Stripe, all exchanges).
         # CodeQL py/weak-sensitive-data-hashing is a false positive here - api_secret is a
         # pre-shared signing key, not a password being stored.
-        signature = hmac.new(  # noqa: S324
+        signature = hmac.new(
             self.api_secret.encode("utf-8"),
             sig_payload.encode("utf-8"),
             hashlib.sha256,

@@ -400,12 +400,12 @@ class TestPatternConditions:
 
     def test_condition_invalid_indicator_rejected(self):
         """CONTRACT: Unknown indicator name raises ValueError."""
-        is_valid, error = validate_conditions([{"indicator": "fake_indicator", "min": 0, "max": 100}])
+        is_valid, _error = validate_conditions([{"indicator": "fake_indicator", "min": 0, "max": 100}])
         assert is_valid is False
 
     def test_condition_invalid_bounds_rejected(self):
         """CONTRACT: min > max raises ValueError."""
-        is_valid, error = validate_conditions([{"indicator": "rsi", "min": 50, "max": 30}])
+        is_valid, _error = validate_conditions([{"indicator": "rsi", "min": 50, "max": 30}])
         assert is_valid is False
 
 
@@ -424,7 +424,7 @@ class TestPatternOrigin:
 
     def test_invalid_origin_rejected(self):
         """CONTRACT: Unknown origin raises ValueError."""
-        is_valid, error = validate_origin("invalid_origin")
+        is_valid, _error = validate_origin("invalid_origin")
         assert is_valid is False
 
 

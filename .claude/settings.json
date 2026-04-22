@@ -20,16 +20,6 @@
         ]
       }
     ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "prompt",
-            "prompt": "Session ending.\n\nINTER-CLAUDE HANDOFF:\n1. Log to .claude/activity.jsonl: {\"event\":\"SESSION_END\",\"session_id\":\"...\",\"timestamp\":\"...\",\"summary\":\"...\"}\n2. Append to .claude/interclaude-chat.md:\n   - What was accomplished\n   - What's left to do\n   - Any warnings for the next Claude\n3. If you have incomplete todos, add them to .claude/shared-todos.md for the next session\n\nMEMORY SAVE:\n4. Use mcp__memory__add_observations to save key decisions and learnings\n5. If significant new concepts were introduced, use mcp__memory__create_entities\n\nKeep it concise - focus on what the NEXT Claude needs to know."
-          }
-        ]
-      }
-    ],
     "SubagentStop": [
       {
         "hooks": [

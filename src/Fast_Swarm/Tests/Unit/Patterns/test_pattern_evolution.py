@@ -33,8 +33,8 @@ def make_pattern(
     fitness_score: float = 50.0,
     tier: int = 3,
     origin: str = "chaos",
-    entry_conditions: list[dict[str, Any]] = None,
-    exit_conditions: list[dict[str, Any]] = None,
+    entry_conditions: list[dict[str, Any]] | None = None,
+    exit_conditions: list[dict[str, Any]] | None = None,
     number_of_runs: int = 25,
     total_roi_pct: float = 10.0,
     sharpe_ratio: float = 1.0,
@@ -42,7 +42,7 @@ def make_pattern(
     max_drawdown_pct: float = 15.0,
     profit_factor: float = 1.5,
     generation: int = 1,
-    parent_id: str = None,
+    parent_id: str | None = None,
     status: str = "active",
 ) -> dict[str, Any]:
     """Create a pattern dict for testing."""
@@ -446,7 +446,7 @@ class TestPatternBacktesting:
     def test_backtest_on_real_ohlcv(self):
         """CONTRACT: Backtest uses REAL historical OHLCV."""
         # This is a contract test - the backtest engine must use real data
-        pattern = make_pattern()
+        make_pattern()
 
         # Backtest config should specify real data source
         backtest_config = {
@@ -575,7 +575,7 @@ class TestPatternAgentAssignment:
 
     def test_initial_weight_1_0(self):
         """CONTRACT: Initial assignment weight = 1.0."""
-        pattern = make_pattern(tier=2)
+        make_pattern(tier=2)
 
         initial_weight = 1.0  # Default weight on assignment
 
@@ -825,8 +825,8 @@ class TestPatternEvolutionDeterminism:
         result2 = apply_selection_pressure(patterns)
 
         # Same input should give same culled patterns
-        culled_ids_1 = set(p["pattern_id"] for p in result1["culled"])
-        culled_ids_2 = set(p["pattern_id"] for p in result2["culled"])
+        culled_ids_1 = {p["pattern_id"] for p in result1["culled"]}
+        culled_ids_2 = {p["pattern_id"] for p in result2["culled"]}
 
         assert culled_ids_1 == culled_ids_2
 

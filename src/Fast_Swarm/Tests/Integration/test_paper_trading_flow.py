@@ -8,9 +8,6 @@ Uses mocked DB sessions but real AgentPaperTradingService logic.
 """
 
 import uuid
-from datetime import datetime, timezone
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
@@ -20,7 +17,6 @@ from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Trading.Services.agent_paper_trading_service import (
     AgentPaperTradingService,
 )
-
 
 # ============================================================================
 # FIXTURES
@@ -109,7 +105,7 @@ async def test_start_evaluate_open_close(
     assert close_result["pnl_pct"] > 0  # Price went up on long
 
     # Stop trading
-    stop_result = await trading_service.stop_paper_trading(paper_agent.agent_id)
+    stop_result = await trading_service.stop_paper_trading(db_session, paper_agent.agent_id)
     assert stop_result["status"] == "stopped"
     assert stop_result["trades_count"] == 1
     assert stop_result["total_pnl"] > 0
@@ -232,7 +228,7 @@ async def test_stop_closes_all(
     assert close_result["positions_closed"] == 2
 
     # Now stop
-    stop_result = await trading_service.stop_paper_trading(paper_agent.agent_id)
+    stop_result = await trading_service.stop_paper_trading(db_session, paper_agent.agent_id)
     assert stop_result["status"] == "stopped"
 
 

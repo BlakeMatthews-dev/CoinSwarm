@@ -448,10 +448,10 @@ def run_evolution_cycle(
     # Phase 3: SELECT
     # Get breeding pool (TOP 10 FIXED) and cloning pool (top N%) SEPARATELY
     breeding_pool = select_for_breeding(population)  # TOP 10 FIXED
-    cloning_pool = select_for_cloning(population, config)  # Top N%
+    select_for_cloning(population, config)  # Top N%
 
     # Also get survivors/retired for population management
-    elite, survivors, retired = select_survivors(population, config)
+    _elite, survivors, retired = select_survivors(population, config)
 
     # Mark retired agents
     for agent in retired:

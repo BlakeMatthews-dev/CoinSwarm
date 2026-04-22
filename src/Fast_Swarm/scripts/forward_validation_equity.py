@@ -12,18 +12,15 @@ Symbols:
 """
 
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
-
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 # =============================================================================
 # CONFIGURATION
@@ -61,7 +58,7 @@ def load_symbol_mtf(symbol: str) -> pl.DataFrame:
     ]
 
     # Map to lowercase for consistency
-    deriv_cols_lower = [c.lower() for c in deriv_cols]
+    [c.lower() for c in deriv_cols]
 
     # Find available columns (case-insensitive)
     tf1_cols = []
@@ -79,7 +76,7 @@ def load_symbol_mtf(symbol: str) -> pl.DataFrame:
             tf2_cols.append(c.lower())
 
     # Prepare TF2 for join
-    tf2_select = [pl.col("timestamp").alias(f"tf2_time")]
+    tf2_select = [pl.col("timestamp").alias("tf2_time")]
     for c in tf2_cols:
         tf2_select.append(pl.col(c).alias(f"tf2_{c}"))
 
@@ -98,7 +95,7 @@ def load_symbol_mtf(symbol: str) -> pl.DataFrame:
 
 def row_to_market_state(row: dict, symbol: str, tf1_cols: list, tf2_cols: list) -> MarketState:
     """Convert row to MarketState."""
-    ts = row.get("timestamp", datetime.now(timezone.utc))
+    ts = row.get("timestamp", datetime.now(UTC))
 
     # Try to get values with case-insensitive matching
     def get_val(prefix, col_list, target):

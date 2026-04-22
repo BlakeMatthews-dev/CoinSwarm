@@ -5,13 +5,12 @@ Covers queue/approve/reject flow, timeout/expiry, priority ordering,
 duplicate prevention, queue limits, and mode routing.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from Fast_Swarm.Trading.Models.trading_models import (
-    ApprovalStatus,
     PendingTrade,
     SignalType,
     TradingConfig,
@@ -21,7 +20,6 @@ from Fast_Swarm.Trading.Services.approval_queue_service import (
     ApprovalQueueService,
     get_approval_queue_service,
 )
-
 
 # =============================================================================
 # Fixtures
@@ -241,7 +239,7 @@ class TestExpiry:
 
         # Force expire the trade
         trade = service._find_trade(trade_id)
-        trade.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        trade.expires_at = datetime.now(UTC) - timedelta(minutes=1)
 
         result = await service.approve_trade(mock_session, trade_id)
         assert "error" in result
@@ -256,7 +254,7 @@ class TestExpiry:
         # Force expire all trades
         for trades in service.pending_queues.values():
             for trade in trades:
-                trade.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+                trade.expires_at = datetime.now(UTC) - timedelta(minutes=1)
 
         count = await service._cleanup_expired()
         assert count >= 1
@@ -443,7 +441,7 @@ class TestPendingTradeModel:
             size=0.01,
             size_usd=500.0,
             reason="test",
-            expires_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+            expires_at=datetime.now(UTC) - timedelta(minutes=5),
         )
         assert trade.is_expired() is True
 
@@ -460,7 +458,7 @@ class TestPendingTradeModel:
             size=0.01,
             size_usd=500.0,
             reason="test",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
         )
         assert trade.is_expired() is False
 

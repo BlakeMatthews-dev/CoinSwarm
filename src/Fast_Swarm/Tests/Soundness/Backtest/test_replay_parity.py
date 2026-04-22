@@ -13,15 +13,13 @@ import math
 
 import pytest
 
-from Agents.Services.fitness_service import (
-    TradeData,
-    calculate_ev,
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_fitness,
     calculate_max_drawdown,
     calculate_sortino,
     calculate_win_rate,
 )
-from Tests.Fixtures.factories import TradeFactory
+from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 
 
 class TestMetricsCalculation:
@@ -36,12 +34,12 @@ class TestMetricsCalculation:
         assert result.tier == "DIES"
 
     def test_single_winning_trade(self):
-        """CONTRACT: Single winning trade should produce positive metrics."""
+        """CONTRACT: Single trade hits the MINIMUM_TRADE_COUNT=10 guard and returns DIES."""
         trades = TradeFactory.single_trade(pnl_pct=5.0)
         result = calculate_fitness(trades)
-        assert result.metrics.ev > 0
-        assert result.metrics.win_rate == 100.0
-        assert result.fitness_score >= 0.0
+        assert result.tier == "DIES"
+        assert result.fitness_score == 0.0
+        assert result.component_breakdown.get("insufficient_trades") == 1
 
     def test_single_losing_trade(self):
         """CONTRACT: Single losing trade should produce appropriate metrics."""
@@ -175,7 +173,7 @@ class TestTraitParameterIntegration:
 
     def test_trait_params_passed_to_config(self):
         """CONTRACT: Trait parameters are calculated and applied."""
-        from Tests.Fixtures.factories import AgentFactory
+        from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 
         agent = AgentFactory.create(seed=42)
         traits = agent["traits"]

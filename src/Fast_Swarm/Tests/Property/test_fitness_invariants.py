@@ -11,16 +11,16 @@ JUST KEEP TESTING, JUST KEEP TESTING!
 """
 
 import math
-import os
 
 # Import custom strategies
 import sys
 from datetime import timedelta
+from pathlib import Path
 
 from hypothesis import Phase, assume, given, settings
 from hypothesis import strategies as st
 
-from Agents.Services.fitness_service import (
+from Fast_Swarm.Agents.Services.fitness_service import (
     calculate_ev,
     calculate_ev_multiplier,
     calculate_fitness,
@@ -30,7 +30,7 @@ from Agents.Services.fitness_service import (
     get_tier,
 )
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, str(Path(__file__).parent))
 from strategies import (
     ev_value,
     fitness_score,
@@ -80,7 +80,11 @@ settings.load_profile("dev")
 FITNESS_MIN = 0.0
 FITNESS_MAX = 100.0
 
-EV_MULTIPLIER_MIN = 0.35
+# V4 hard-gate: EV<=0 produces multiplier=0.0, not 0.35. Property-tests
+# here feed a full range of EV (including negative / zero via Hypothesis
+# strategies), so the floor is 0.0 now. test_ev_gate_consistency.py
+# is the source of truth for the V4 contract.
+EV_MULTIPLIER_MIN = 0.0
 EV_MULTIPLIER_MAX = 1.5
 
 TRAIT_MIN = 0.0

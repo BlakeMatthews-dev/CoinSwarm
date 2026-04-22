@@ -100,7 +100,6 @@ class PatternFitnessByRegimeResponse(SQLModel):
 
 class Pattern(SQLModel, table=True):
     __tablename__ = "patterns"
-    __table_args__ = ({"extend_existing": True},)
 
     id: int | None = Field(default=None, primary_key=True)
     pattern_id: str = Field(unique=True, index=True)
@@ -141,6 +140,31 @@ class Pattern(SQLModel, table=True):
     fitness_by_regime: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
     best_regime: str | None = None  # Regime where pattern performs best
     best_regime_fitness: float | None = None
+
+    # Tier promotion (1 = Elite, 2 = Proven, 3 = Untested/default)
+    # The DB column already exists; the model was missing this field, which
+    # caused discovery_service Phase 0.5 to silently AttributeError on
+    # pattern.tier and skip every cycle. See task #42.
+    tier: int = Field(default=3)
+
+    # Peak historical fitness — bumped on every backtest result. detect_decay
+    # uses this to flag patterns whose CURRENT fitness has dropped a meaningful
+    # amount from their peak (alpha erosion). Previous decay logic tried to
+    # derive peak from fitness_by_regime values but the regime dict stores
+    # nested dicts now (post Step 10 regime aggregation port), so the float
+    # check filtered out everything and decay was silently disabled. With a
+    # dedicated column, peak is unambiguous and writes are atomic.
+    # Migration: migrations/008_patterns_peak_fitness.sql
+    peak_fitness: float | None = None
+
+    # Canonical content hash — SHA256 of the sorted-key JSON of
+    # (entry_conditions, exit_conditions, symbol, timeframe). Unique
+    # constraint enforced at the DB level (patterns_entry_hash_uniq).
+    # Discovery channels (#1 and #4) compute this on insert and use
+    # ON CONFLICT (entry_hash) DO NOTHING so semantic duplicates are
+    # rejected at the SQL layer instead of accumulating with fresh UUIDs.
+    # Migration: migrations/009_pattern_entry_hash.sql
+    entry_hash: str | None = None
 
     # Metadata
     priority: int | None = None

@@ -7,22 +7,16 @@ All numeric values must be within valid ranges.
 
 import math
 
-import pytest
-
-from Fast_Swarm.Agents.Models.agent_models import Agent
-from Fast_Swarm.Agents.Models.memory_models import WEIGHT_BOUNDS, MemoryType
+from Fast_Swarm.Agents.Models.memory_models import WEIGHT_BOUNDS
 from Fast_Swarm.Agents.Services.fitness_service import (
     TradeData,
-    calculate_ev,
     calculate_fitness,
     calculate_max_drawdown,
     calculate_sortino,
     calculate_win_rate,
 )
 from Fast_Swarm.Agents.Services.trait_service import (
-    ALL_22_TRAITS,
     generate_all_traits,
-    validate_all_traits,
     validate_trait_value,
 )
 from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
@@ -305,14 +299,14 @@ class TestMemoryWeightValidation:
 
     def test_memory_weight_minimum(self):
         """CONTRACT: Memory weight >= 0.1 (floor)."""
-        for mem_type, (min_w, max_w) in WEIGHT_BOUNDS.items():
+        for mem_type, (min_w, _max_w) in WEIGHT_BOUNDS.items():
             assert min_w >= 0.1, (
                 f"Memory type {mem_type.value}: min weight ({min_w}) must be >= 0.1"
             )
 
     def test_memory_weight_maximum(self):
         """CONTRACT: Memory weight <= 1.0."""
-        for mem_type, (min_w, max_w) in WEIGHT_BOUNDS.items():
+        for mem_type, (_min_w, max_w) in WEIGHT_BOUNDS.items():
             assert max_w <= 1.0, (
                 f"Memory type {mem_type.value}: max weight ({max_w}) must be <= 1.0"
             )

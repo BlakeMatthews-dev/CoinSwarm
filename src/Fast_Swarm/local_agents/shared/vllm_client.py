@@ -747,7 +747,7 @@ class AsyncVLLMClient:
         pattern_name: str,
         indicators: dict,
         traits: dict,
-        recent_trades: list = None,
+        recent_trades: list | None = None,
         request_id: str = "",
     ) -> dict:
         """Single async decision (for live trading)."""

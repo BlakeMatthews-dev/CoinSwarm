@@ -17,14 +17,14 @@ Division Hotspots Tested:
 """
 
 import math
-import os
 
 # Import factories for edge case generation
 import sys
+from pathlib import Path
 
 import pytest
 
-from Agents.Services.fitness_service import (
+from Fast_Swarm.Agents.Services.fitness_service import (
     TradeData,
     calculate_ev,
     calculate_ev_multiplier,
@@ -35,7 +35,7 @@ from Agents.Services.fitness_service import (
     get_tier,
 )
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from Fixtures.factories import TradeFactory
 
 # =============================================================================
@@ -221,7 +221,7 @@ class TestInfNaNResilience:
 
         # Should not raise any exception
         try:
-            result = calculate_fitness(trades)
+            calculate_fitness(trades)
             assert True  # No crash
         except Exception as e:
             pytest.fail(f"Inf PnL should not crash: {e}")
@@ -237,7 +237,7 @@ class TestInfNaNResilience:
         trades = TradeFactory.with_nan()
 
         try:
-            result = calculate_fitness(trades)
+            calculate_fitness(trades)
             assert True  # No crash
         except Exception as e:
             pytest.fail(f"NaN PnL should not crash: {e}")
@@ -246,17 +246,21 @@ class TestInfNaNResilience:
         """
         CONTRACT: Infinite PnL filtered from metric calculations.
 
-        Scenario: Mix of valid trades and Inf PnL trade.
+        Scenario: Mix of >=10 valid trades (to clear MINIMUM_TRADE_COUNT)
+        and an Inf PnL trade.
         Risk: Inf pollutes averages and sums.
-        Expected: Finite result based on valid trades only.
+        Expected: Finite, positive result based on valid trades only.
         """
-        trades = TradeFactory.with_inf()
+        # 10 valid winning trades + 1 inf. Inf must be filtered before the
+        # trade-count gate, so 10 remain and fitness must be > 0.
+        trades = TradeFactory.all_winners(10, pnl_pct=5.0) + [
+            TradeData(pnl=float("inf"), pnl_pct=float("inf"), is_win=True),
+        ]
         result = calculate_fitness(trades)
 
         assert math.isfinite(result.fitness_score), (
             f"Fitness must be finite when Inf is filtered, got {result.fitness_score}"
         )
-        # With 2 valid winning trades at 5.0 and 3.0 PnL, should pass EV gate
         assert result.fitness_score > 0, "Valid trades should produce positive fitness"
 
     def test_nan_pnl_filtered_from_metrics(self):
@@ -374,14 +378,16 @@ class TestEVMultiplierEdgeCases:
     """CONTRACT: EV multiplier is always bounded."""
 
     def test_ev_multiplier_negative_ev(self):
-        """CONTRACT: Negative EV returns minimum multiplier."""
+        """CONTRACT: Negative EV is hard-gated to 0 (V4 contract — no
+        partial credit for losing strategies). Pinned by
+        test_ev_gate_consistency.py::test_negative_ev_both_hard_gate."""
         mult = calculate_ev_multiplier(-10.0)
-        assert mult == 0.35, f"Negative EV should return 0.35, got {mult}"
+        assert mult == 0.0, f"Negative EV should return 0.0 (hard gate), got {mult}"
 
     def test_ev_multiplier_zero_ev(self):
-        """CONTRACT: Zero EV returns minimum multiplier."""
+        """CONTRACT: Zero EV is hard-gated to 0 (V4 contract)."""
         mult = calculate_ev_multiplier(0.0)
-        assert mult == 0.35, f"Zero EV should return 0.35, got {mult}"
+        assert mult == 0.0, f"Zero EV should return 0.0 (hard gate), got {mult}"
 
     def test_ev_multiplier_extreme_positive_ev(self):
         """CONTRACT: Extreme positive EV is capped at 1.5."""
@@ -389,12 +395,14 @@ class TestEVMultiplierEdgeCases:
         assert mult == 1.5, f"Extreme EV should be capped at 1.5, got {mult}"
 
     def test_ev_multiplier_always_bounded(self):
-        """CONTRACT: EV multiplier is always in [0.35, 1.5]."""
+        """CONTRACT: EV multiplier is always in [0.0, 1.5]. Lower bound is
+        0.0 after the V4 hard-gate landed — losing strategies get zero,
+        not a 0.35 floor."""
         test_values = [-100, -10, -1, 0, 0.5, 1, 2, 3, 5, 9, 10, 100, 1000]
 
         for ev in test_values:
             mult = calculate_ev_multiplier(ev)
-            assert 0.35 <= mult <= 1.5, f"EV={ev}: Multiplier {mult} out of bounds [0.35, 1.5]"
+            assert 0.0 <= mult <= 1.5, f"EV={ev}: Multiplier {mult} out of bounds [0.0, 1.5]"
 
 
 # =============================================================================

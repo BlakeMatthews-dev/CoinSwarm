@@ -6,7 +6,7 @@ They define the exact trading patterns used for regression/snapshot testing.
 Changing these invalidates all golden files.
 
 Usage:
-    from Tests.Fixtures.canonical_patterns import CANONICAL_PATTERNS
+    from Fast_Swarm.Tests.Fixtures.canonical_patterns import CANONICAL_PATTERNS
     pattern = CANONICAL_PATTERNS["rsi_oversold"]
 """
 

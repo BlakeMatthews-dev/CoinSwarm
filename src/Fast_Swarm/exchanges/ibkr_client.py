@@ -10,9 +10,9 @@ import asyncio
 import os
 
 from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
-    ExchangeClient,
-    AssetClass,
     AccountType,
+    AssetClass,
+    ExchangeClient,
 )
 
 
@@ -188,8 +188,9 @@ class IBKRExchangeClient(ExchangeClient):
         """Check if market is open for this asset class."""
         if asset_class == AssetClass.CRYPTO:
             return True
-        from Fast_Swarm.exchanges.assets import MARKET_HOURS
         from datetime import datetime
+
+        from Fast_Swarm.exchanges.assets import MARKET_HOURS
         try:
             import pytz
         except ImportError:
@@ -216,7 +217,8 @@ class IBKRExchangeClient(ExchangeClient):
 
     def _resolve_contract(self, symbol: str):
         """Map symbol to IB contract type."""
-        from ib_insync import Stock, Crypto, Future
+        from ib_insync import Crypto, Future, Stock
+
         from Fast_Swarm.exchanges.assets import BITCOIN_ECOSYSTEM
         if symbol in BITCOIN_ECOSYSTEM.get("crypto", []):
             return Crypto(symbol, "PAXOS", "USD")

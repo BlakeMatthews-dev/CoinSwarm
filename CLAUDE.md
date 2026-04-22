@@ -68,18 +68,38 @@ PostgreSQL
 | `Database.py` | Async PostgreSQL engine, session factory |
 | `Dependencies.py` | Global singletons: StreamManager, DataCollector, RobustnessService |
 
-### Background Loops (Main.py lifespan)
+### Sequential Backtest Orchestrator (Main.py lifespan)
 
-| Loop | Frequency | Purpose |
-|------|-----------|---------|
-| `evolution_loop()` | 5 gen/cycle, 2min cooldown | Evolve agent population |
-| `pattern_discovery_loop()` | Every 6 hours | Create new patterns via chaos analysis |
-| `pattern_backtest_loop()` | Every 10 minutes | Test patterns, promote tiers |
-| `window_pool_refresh_loop()` | Daily at 3am | Maintain backtest coverage |
+The legacy concurrent loops (`evolution_loop`, `pattern_discovery_loop`,
+`pattern_backtest_loop`) were replaced by a single sequential
+**`BacktestOrchestrator`** in `System/Services/orchestrator.py` because the
+concurrent loops caused resource contention on a single AsyncSession and
+the indicator-enrichment lock.
+
+Per outer cycle the orchestrator runs **three independent session lifetimes**
+(per the DR 2026-04-08 hardening) so a poisoned session in one phase cannot
+block the next:
+
+| Phase | What runs | Session |
+|---|---|---|
+| Inner loop (1-3) × `WINDOWS_BEFORE_EVOLUTION=50` | Load 1 window → test 500 patterns → test 100 agents | shared `inner_session` (~25 min) |
+| 4. Evolution | `EvolutionCycleService.run_evolution_cycle` (Phase 0/0.5/1/1b/2/2.5/3/3b/3c/4/5 — agent backtest, OOS, rank, breed, clone, level, cull) | own `evo_session`, wrapped in `asyncio.wait_for(EVOLUTION_TIMEOUT_SECONDS=600)` |
+| 5. Pattern discovery + cull | Channel #1 LLM chaos discovery + Channel #4 ML statistical discovery + adaptive cull (curve: 0% at 150, 10% at 500, 30% at 1000) + decay detection (every 10 cycles) | own `disc_session` |
+
+Plus these standalone background tasks still spawned from the lifespan:
+- `window_pool_refresh_loop()` — daily at 3am, maintains the pre-built window pool
+- `paper_trading_loop()` — every 60s, evaluates active agents
+- `sentiment_collector_loop()` — Fear & Greed backfill + 4h refresh
+
+Discovery channels by status:
+- **#1 — LLM chaos discovery** (`utilities/pattern_discovery.py`, `origin='automated_discovery'`) — wired
+- **#2 — TA knowledge extraction from internet sources** — not built (vNext)
+- **#3 — Academic paper pattern generation** — not yet ported from `legacy/coinswarm-1/local-utilities/generators/academic/`
+- **#4 — ML statistical heatmap discovery** (`utilities/ml_pattern_discovery.py`, `origin='ml_discovery'`) — wired
 
 ### Exchanges (WebSocket Streams)
 
-4 exchange integrations in `exchanges/`:
+4 exchange integrations in `src/Fast_Swarm/exchanges/`:
 - **Binance** - `binance_ws.py`
 - **Coinbase** - `coinbase_ws.py`
 - **dYdX** - `dydx_ws.py`
@@ -87,7 +107,14 @@ PostgreSQL
 
 ### Domain Structure
 
-Each domain follows `Models/ -> Services/ -> Routers/` pattern:
+The package lives entirely under `src/Fast_Swarm/` (canonical, declared in
+`pyproject.toml [tool.setuptools.packages.find] where = ["src"]`). The legacy
+top-level mirror tree (`Agents/`, `Patterns/`, `Tests/`, etc. at the repo root)
+was archived and deleted on 2026-04-09 — see commits 7f83d6b + 7dbc16e. All
+imports use the `Fast_Swarm.*` prefix.
+
+Each domain follows `Models/ -> Services/ -> Routers/` pattern under
+`src/Fast_Swarm/`:
 
 - **Agents/** - Agent CRUD, stats, evolution, spawning, culling
   - `Hivemind/` - Committee governance (partial implementation)

@@ -6,7 +6,6 @@ Fear & Greed API: https://api.alternative.me/fng/ (free, no auth)
 """
 
 import logging
-import time
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession

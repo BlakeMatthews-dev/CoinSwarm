@@ -8,8 +8,8 @@ Subclass of PortfolioAgent with Alpaca-specific features:
 """
 
 from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import (
-    PortfolioAgent,
     AssetClass,
+    PortfolioAgent,
 )
 from Fast_Swarm.exchanges.alpaca_client import AlpacaExchangeClient
 
@@ -22,8 +22,8 @@ class AlpacaPortfolioAgent(PortfolioAgent):
 
     async def place_notional_order(self, symbol: str, side: str, usd_amount: float) -> dict:
         """Place order by dollar amount (Alpaca supports notional for crypto)."""
-        from alpaca.trading.requests import MarketOrderRequest
         from alpaca.trading.enums import OrderSide, TimeInForce
+        from alpaca.trading.requests import MarketOrderRequest
 
         client = self.client._get_client()
         req = MarketOrderRequest(

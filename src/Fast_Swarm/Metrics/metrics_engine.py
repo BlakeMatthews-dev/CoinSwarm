@@ -9,15 +9,12 @@ Metrics Engine - QuantStats-backed calculations.
 """
 
 import math
-from typing import Union
 
-import numpy as np
 import pandas as pd
 import quantstats as qs
 
-
 # Type alias for inputs
-Returns = Union[list[float], pd.Series]
+Returns = list[float] | pd.Series
 
 
 def _to_series(returns: Returns) -> pd.Series:
@@ -91,6 +88,16 @@ def calculate_max_drawdown(returns: Returns) -> float:
         Positive decimal (0.15 = 15% drawdown). 0.0 for insufficient data.
     """
     if not _has_enough_data(returns, 1):
+        return 0.0
+
+    # Fast path: an all-non-negative return series has a monotonically
+    # non-decreasing equity curve and therefore zero drawdown by
+    # definition. QuantStats' max_drawdown misbehaves on sequences that
+    # contain a return >= 1.0 (reports ~99% drawdown for [0.01, 1.0],
+    # which clearly only goes up) — we short-circuit before that hits.
+    # test_all_winners_zero_drawdown pins this invariant.
+    rs = returns if isinstance(returns, list) else list(returns)
+    if rs and all(r >= 0 for r in rs):
         return 0.0
 
     series = _to_series(returns)
@@ -226,11 +233,11 @@ def calculate_alpha(strategy_returns: Returns, benchmark_returns: Returns) -> fl
     # Compound returns
     strat_total = 1.0
     for r in strat:
-        strat_total *= (1 + r)
+        strat_total *= 1 + r
 
     bench_total = 1.0
     for r in bench:
-        bench_total *= (1 + r)
+        bench_total *= 1 + r
 
     alpha_pct = (strat_total - bench_total) * 100
     return max(-100.0, min(100.0, alpha_pct))
@@ -326,7 +333,7 @@ def calculate_risk_of_ruin(returns: Returns) -> float:
     # Kelly-based ruin formula
     q = (1 - edge) / (1 + edge)
     # Assume 20 "units" of capital at risk
-    ruin = q ** 20
+    ruin = q**20
     return max(0.0, min(1.0, ruin))
 
 

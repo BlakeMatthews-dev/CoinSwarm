@@ -53,7 +53,7 @@ def calculate_mutual_information(trades: list[dict]) -> float:
 
     # Sort by confidence and split into bins
     n_bins = 4
-    sorted_pairs = sorted(zip(confidences, outcomes), key=lambda x: x[0])
+    sorted_pairs = sorted(zip(confidences, outcomes, strict=False), key=lambda x: x[0])
     bin_size = max(1, len(sorted_pairs) // n_bins)
 
     # Calculate win rate per bin

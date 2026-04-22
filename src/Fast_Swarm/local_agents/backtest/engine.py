@@ -388,14 +388,17 @@ class OpenTrade:
             trail_pct = calculate_dynamic_trail(current_pnl_pct)
 
         # For BREAKEVEN_TRAIL, check if we should activate breakeven
-        if config.exit_strategy == ExitStrategy.BREAKEVEN_TRAIL:
-            if current_pnl_pct >= config.breakeven_trigger_pct and not self.breakeven_activated:
-                self.breakeven_activated = True
-                # Set stop to entry + tiny buffer
-                if self.direction == "long":
-                    self.trailing_stop_price = self.entry_price * 1.001
-                else:
-                    self.trailing_stop_price = self.entry_price * 0.999
+        if (
+            config.exit_strategy == ExitStrategy.BREAKEVEN_TRAIL
+            and current_pnl_pct >= config.breakeven_trigger_pct
+            and not self.breakeven_activated
+        ):
+            self.breakeven_activated = True
+            # Set stop to entry + tiny buffer
+            if self.direction == "long":
+                self.trailing_stop_price = self.entry_price * 1.001
+            else:
+                self.trailing_stop_price = self.entry_price * 0.999
 
         # Calculate new trailing stop level
         if self.direction == "long":
@@ -840,7 +843,7 @@ class LocalBacktestEngine:
                     "volatility_seeking": traits.volatility_seeking,
                 }
 
-                should_trade, reasoning, ai_consulted = self.ai_zone_handler.decide(
+                should_trade, _reasoning, ai_consulted = self.ai_zone_handler.decide(
                     confidence=best_confidence,
                     pattern_name=pattern_name,
                     indicators=indicators,
@@ -898,14 +901,12 @@ class LocalBacktestEngine:
         )
 
         # Check hard stop loss - SKIP for accumulation assets
-        if not is_accumulation_asset:
-            if pnl_pct <= config.stop_loss_pct:
-                return True, "stop_loss"
+        if not is_accumulation_asset and pnl_pct <= config.stop_loss_pct:
+            return True, "stop_loss"
 
         # Check take profit (for FIXED strategy or as cap for trailing)
-        if config.exit_strategy == ExitStrategy.FIXED:
-            if pnl_pct >= config.take_profit_pct:
-                return True, "take_profit"
+        if config.exit_strategy == ExitStrategy.FIXED and pnl_pct >= config.take_profit_pct:
+            return True, "take_profit"
 
         # Handle trailing stop strategies
         if config.exit_strategy in (

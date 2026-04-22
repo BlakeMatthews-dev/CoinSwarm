@@ -26,8 +26,8 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from enum import Enum
 from decimal import Decimal
+from enum import Enum
 from typing import Any
 
 from Fast_Swarm.Infrastructure.Models.market_data_models import PaperTrade
@@ -1023,8 +1023,15 @@ class PortfolioAgent:
         if self.portfolio.max_daily_loss_hit:
             return "Daily loss limit reached - trading halted"
 
-        # Check position limit would be exceeded
-        # (simplified - would need more complex logic for real impl)
+        # Check max position size as a fraction of equity. command.size_pct is
+        # the requested fraction of total_equity to allocate to a single
+        # position; reject if it exceeds the configured per-position cap.
+        size_pct = getattr(command, "size_pct", None)
+        if size_pct is not None and size_pct > self.risk_limits.max_position_pct:
+            return (
+                f"Position size {size_pct:.2%} exceeds max_position_pct "
+                f"limit of {self.risk_limits.max_position_pct:.2%}"
+            )
 
         return None
 

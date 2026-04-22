@@ -19,13 +19,26 @@ RUN pip install --no-cache-dir \
     pydantic numpy pandas polars \
     yfinance ccxt quantstats \
     pillow pyyaml python-multipart \
+    beautifulsoup4 \
     hypothesis pytest pytest-asyncio
 
-# Copy the full repo
+# Optional: Playwright for the TradingView scraper (channel #2). Off by
+# default to keep image size down (~500MB chromium). Opt in with:
+#   docker build --build-arg INSTALL_PLAYWRIGHT=1 .
+ARG INSTALL_PLAYWRIGHT=0
+RUN if [ "$INSTALL_PLAYWRIGHT" = "1" ]; then \
+        pip install --no-cache-dir playwright && \
+        playwright install --with-deps chromium; \
+    fi
+
+# Copy the full repo (the .dockerignore excludes the dead top-level mirror tree
+# and _archive/ so neither gets baked into the image)
 COPY . .
 
-# The package lives in src/Fast_Swarm, and top-level Main.py etc. also import from it
-ENV PYTHONPATH=/app/src:/app
+# Canonical package lives in src/Fast_Swarm. The legacy /app entry that used
+# to point at the dead top-level mirror is gone — leaving it would let any
+# accidentally reintroduced top-level package shadow the canonical one.
+ENV PYTHONPATH=/app/src
 
 EXPOSE 8080
 

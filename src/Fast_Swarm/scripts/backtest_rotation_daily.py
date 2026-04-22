@@ -8,19 +8,17 @@ Same strategy as hourly but on daily data for longer history:
 Uses 1d timeframe with 1w (weekly) as confirmation TF.
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
 import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
 
 import polars as pl
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
-    BearProtectionService, MarketState, Regime
-)
+from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 DATA_DIR = PROJECT_ROOT / "data" / "test_data" / "EQUITY_DAILY_5Y"
 SYMBOLS = ["AAPL", "NVDA", "TSLA", "PLTR", "JPM", "XOM", "SPY"]
@@ -95,9 +93,8 @@ def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState
 
     def get_val(target):
         for c in deriv_cols:
-            if target.lower() in c.lower():
-                if c in row:
-                    return row[c]
+            if target.lower() in c.lower() and c in row:
+                return row[c]
         return None
 
     # For daily, we use the daily derivatives directly (no MTF for simplicity)
@@ -134,7 +131,7 @@ def run_backtest():
     # Find common timestamps
     all_ts = None
     for sym, sdata in data.items():
-        ts_set = set(row["timestamp"] for row in sdata["rows"])
+        ts_set = {row["timestamp"] for row in sdata["rows"]}
         if all_ts is None:
             all_ts = ts_set
         else:
@@ -144,22 +141,22 @@ def run_backtest():
     print(f"Common trading days: {len(common_ts):,} (~{len(common_ts)/252:.1f} years)")
 
     # Build price series
-    prices = {sym: [] for sym in data.keys()}
-    rows_by_ts = {sym: {row["timestamp"]: row for row in data[sym]["rows"]} for sym in data.keys()}
+    prices = {sym: [] for sym in data}
+    rows_by_ts = {sym: {row["timestamp"]: row for row in data[sym]["rows"]} for sym in data}
 
     for ts in common_ts:
-        for sym in data.keys():
+        for sym in data:
             row = rows_by_ts[sym].get(ts)
             if row and row.get("close"):
                 prices[sym].append(row["close"])
             else:
                 prices[sym].append(prices[sym][-1] if prices[sym] else 0)
 
-    services = {sym: BearProtectionService() for sym in data.keys()}
+    services = {sym: BearProtectionService() for sym in data}
 
     # BUY & HOLD
     bh_per_asset = TOTAL_CAPITAL / len(data)
-    bh_shares = {sym: bh_per_asset / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in data.keys()}
+    bh_shares = {sym: bh_per_asset / prices[sym][0] if prices[sym][0] > 0 else 0 for sym in data}
     bh_equity = [TOTAL_CAPITAL]
     bh_returns = []
 
@@ -177,7 +174,7 @@ def run_backtest():
         ts = common_ts[i]
 
         # BUY & HOLD
-        bh_value = sum(bh_shares[sym] * prices[sym][i] for sym in data.keys())
+        bh_value = sum(bh_shares[sym] * prices[sym][i] for sym in data)
         prev_bh = bh_equity[-1]
         bh_equity.append(bh_value)
         if prev_bh > 0:
@@ -186,7 +183,7 @@ def run_backtest():
         # ROTATION
         momentum = {}
         regimes = {}
-        for sym in data.keys():
+        for sym in data:
             momentum[sym] = compute_momentum(prices[sym][:i+1], MOMENTUM_LOOKBACK)
             row = rows_by_ts[sym].get(ts, {})
             state = row_to_market_state(row, sym, data[sym]["deriv_cols"])
@@ -198,7 +195,7 @@ def run_backtest():
             key=lambda x: -x[1]
         )
         if len(ranked) < ROTATION_SLOTS:
-            remaining = [sym for sym in data.keys() if sym not in [r[0] for r in ranked]]
+            remaining = [sym for sym in data if sym not in [r[0] for r in ranked]]
             for sym in remaining:
                 ranked.append((sym, momentum[sym]))
 
@@ -270,7 +267,7 @@ def run_backtest():
     rot_cagr = ((rotation_equity[-1] / ROTATION_CAPITAL) ** (1/years) - 1) * 100
 
     print()
-    print(f"CAGR (Compound Annual Growth Rate):")
+    print("CAGR (Compound Annual Growth Rate):")
     print(f"  Buy & Hold:  {bh_cagr:+.1f}% per year")
     print(f"  Rotation:    {rot_cagr:+.1f}% per year")
 

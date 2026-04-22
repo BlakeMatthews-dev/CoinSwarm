@@ -134,7 +134,7 @@ class AgentDatabase:
         agent_name: str,
         traits: AgentTraits,
         pattern_ids: list[str],
-        pattern_copies: list[dict] = None,  # Full pattern data (agents own their patterns!)
+        pattern_copies: list[dict] | None = None,  # Full pattern data (agents own their patterns!)
         generation: int = 1,
         parent_a_id: str | None = None,
         parent_b_id: str | None = None,
@@ -341,7 +341,7 @@ class AgentDatabase:
         """Get all active agents."""
         return self.get_agents_by_status("active")
 
-    def update_agent_fitness(self, agent_id: str, fitness: float, backtest_count: int = None):
+    def update_agent_fitness(self, agent_id: str, fitness: float, backtest_count: int | None = None):
         """Update agent fitness score."""
         with get_sync_session() as session:
             session.execute(

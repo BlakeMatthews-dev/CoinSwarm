@@ -7,7 +7,6 @@ fee structures per exchange/asset class, and market hours.
 
 from Fast_Swarm.Agents.Hivemind.Services.portfolio_agent_service import AssetClass
 
-
 BITCOIN_ECOSYSTEM = {
     "crypto": ["BTC", "ETH", "SOL"],
     "btc_etf": ["IBIT", "FBTC", "GBTC", "ARKB", "BITB"],

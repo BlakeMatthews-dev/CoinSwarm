@@ -5,9 +5,7 @@ Source of truth: EDD Rules (No Lookahead, UTC Enforcement)
 All timestamps must be valid and in UTC.
 """
 
-from datetime import datetime, timedelta, timezone
-
-import pytest
+from datetime import UTC, datetime, timedelta
 
 # ============================================================================
 # TIME SANITY CONTRACT
@@ -22,7 +20,7 @@ class TestUTCEnforcement:
         # datetime.utcnow() is used throughout the codebase (agent_models, memory_models)
         now = datetime.utcnow()
         # Verify utcnow produces times near current UTC
-        utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+        utc_now = datetime.now(UTC).replace(tzinfo=None)
         diff = abs((now - utc_now).total_seconds())
         assert diff < 2, f"utcnow() should match UTC clock, diff={diff}s"
 
@@ -30,9 +28,9 @@ class TestUTCEnforcement:
         """CONTRACT: No ambiguous timezone conversions."""
         utc_time = datetime(2024, 6, 15, 12, 0, 0)
         # Adding a timezone should not change the time value
-        utc_aware = utc_time.replace(tzinfo=timezone.utc)
+        utc_aware = utc_time.replace(tzinfo=UTC)
         assert utc_aware.hour == 12, "UTC time should remain 12:00"
-        assert utc_aware.tzinfo == timezone.utc
+        assert utc_aware.tzinfo == UTC
 
         # Naive datetime comparison should work consistently
         t1 = datetime(2024, 1, 1, 0, 0, 0)
@@ -41,13 +39,12 @@ class TestUTCEnforcement:
 
     def test_timestamp_stored_as_utc(self):
         """CONTRACT: Database stores timestamps as UTC."""
-        from Agents.Models.agent_models import Agent
         # Agent model uses datetime.utcnow as default_factory
         # Verify the default factory produces UTC time
         now = datetime.utcnow()
         assert now.tzinfo is None, "utcnow() returns naive UTC (DB convention)"
         # Ensure it's reasonably close to actual UTC
-        utc_reference = datetime.now(timezone.utc).replace(tzinfo=None)
+        utc_reference = datetime.now(UTC).replace(tzinfo=None)
         assert abs((now - utc_reference).total_seconds()) < 2
 
 
@@ -107,7 +104,7 @@ class TestNoLookaheadBias:
         """CONTRACT: Backtest cannot access future candles."""
         # In a backtest, at candle index i, only candles [0..i] should be visible
         for i in range(len(sample_candles)):
-            visible_candles = sample_candles[:i + 1]
+            sample_candles[:i + 1]
             future_candles = sample_candles[i + 1:]
             # Current candle's data should not depend on future candles
             current = sample_candles[i]
@@ -139,7 +136,7 @@ class TestNoLookaheadBias:
             assert decision_price is not None, "Decision price (close) must not be None"
             # Decision should not use the next candle's open
             if i < len(sample_candles) - 1:
-                next_open = sample_candles[i + 1]["open"]
+                sample_candles[i + 1]["open"]
                 # Decision at i uses close[i], not open[i+1]
                 # (they may be equal in some cases, but conceptually different)
 

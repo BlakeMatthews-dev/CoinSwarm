@@ -7,7 +7,6 @@ and factory routing.
 
 import hashlib
 import hmac
-import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -16,7 +15,6 @@ from Fast_Swarm.exchanges.cryptocom_rest import (
     CryptoComRESTClient,
     create_cryptocom_client,
 )
-
 
 # =============================================================================
 # Fixtures
@@ -306,7 +304,6 @@ class TestErrorHandling:
     @pytest.mark.asyncio
     async def test_api_level_error(self, client):
         """Non-zero API code returns error dict."""
-        import httpx
 
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -416,7 +413,7 @@ class TestFactory:
                 "Fast_Swarm.exchanges.ccxt_client.create_exchange_client"
             ) as mock_ccxt:
                 mock_ccxt.return_value = MagicMock()
-                client = create_cryptocom_client(api_key="k", api_secret="s")
+                create_cryptocom_client(api_key="k", api_secret="s")
                 mock_ccxt.assert_called_once()
 
     def test_status(self, client):

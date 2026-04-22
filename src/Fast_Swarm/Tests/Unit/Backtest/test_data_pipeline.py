@@ -9,7 +9,6 @@ Pure pandas functions use synchronous tests. DB-loading functions use async with
 30 tests total.
 """
 
-import math
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
@@ -24,7 +23,6 @@ from Fast_Swarm.local_agents.backtest.data import (
     _vectorized_enrich,
     get_enrichment_last_progress,
 )
-
 
 # =============================================================================
 # Helpers
@@ -189,9 +187,11 @@ class TestDataLoading:
         """load_candles should convert OHLCV columns to numeric types."""
         loader = OHLCVLoader()
 
-        # Simulate DB returning string-typed values
+        # Simulate DB returning string-typed numeric values (prod uses
+        # SQLAlchemy which returns datetime objects for TIMESTAMPTZ columns,
+        # not strings — production code calls .timestamp() on the time field).
         mock_rows = [
-            ("2024-01-01 00:00:00+00", "50000", "50500", "49500", "50200", "1000.5", "BTC", "1h", None, None),
+            (datetime(2024, 1, 1, tzinfo=UTC), "50000", "50500", "49500", "50200", "1000.5", "BTC", "1h", None, None),
         ]
         mock_columns = ["time", "open", "high", "low", "close", "volume", "symbol", "timeframe", "rsi_14", "exchange"]
 

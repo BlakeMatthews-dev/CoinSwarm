@@ -7,17 +7,14 @@ marked with @pytest.mark.requires_db.
 """
 
 import uuid
-from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import pytest_asyncio
 
 from Fast_Swarm.Trading.Services.agent_paper_trading_service import (
     AgentPaperTradingService,
 )
-
 
 # ============================================================================
 # SERVICE FIXTURE

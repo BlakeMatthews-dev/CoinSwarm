@@ -19,6 +19,10 @@ Other agents MUST NOT touch tasks labeled with another agent's ID.
 
 ## Active Todos
 
+### CLAUDE.md audit follow-up (from init-claudemd-audit-2026-04-19)
+
+- [ ] Apply 7 proposed edits to `instance1/repo/CLAUDE.md` — user never answered "want me to apply?" See HANDOFF entry in `.claude/interclaude-chat.md` for the full list. Short version: `Dependencies.py` -> `Dependencies/` pkg, `Main.Py` -> `Main.py`, dead `cd ../local-utilities`, pytest paths need `src/` prefix, note host port 5440 vs container 5432, strip emoji status markers (violates own rule), list missing `docs/` files. Also fix same issues in `instance1/repo/.claude/CLAUDE.md` (Tests path + emoji).
+
 ### Efficiency Improvements: N+1 Fixes and Eager Enrichment
 
 **Source Plan:** C:\Users\Admin\.claude\plans\generic-tumbling-sun.md

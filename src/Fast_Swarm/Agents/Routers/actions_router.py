@@ -1,5 +1,4 @@
 import asyncio
-from typing import Union
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,7 +52,7 @@ async def spawn_exit_strategy_comparison():
     return await action_service.spawn_exit_strategy_comparison()
 
 
-@router.post("/cull", response_model=Union[CullDryRunResponse, CullAgentsResponse])
+@router.post("/cull", response_model=CullDryRunResponse | CullAgentsResponse)
 async def cull_agents(
     survival_rate: float = 0.6, dry_run: bool = False, session: AsyncSession = Depends(get_session)
 ) -> CullDryRunResponse | CullAgentsResponse:
@@ -89,7 +88,7 @@ async def cull_agents(
 async def trigger_backtest(
     background_tasks: BackgroundTasks,
     agent_ids: list[str] | None = Body(default=None, description="List of agent IDs to backtest"),
-    limit: int = None,
+    limit: int | None = None,
     sync: bool = False,
 ):
     """
@@ -119,7 +118,10 @@ async def trigger_backtest(
             result = await asyncio.to_thread(action_service.perform_backtest_sync, agent_ids, limit)
             return result
         else:
-            start_func = lambda: action_service.perform_backtest_sync(agent_ids, limit)
+
+            def start_func():
+                return action_service.perform_backtest_sync(agent_ids, limit)
+
             background_tasks.add_task(start_func)
             return {"message": "Full backtest started in background", "check_status": "/actions/backtest/status"}
     except Exception as e:
@@ -133,7 +135,7 @@ async def trigger_backtest_canonical(
     regimes: list[str] | None = Body(
         default=None, description="Specific regimes to test: crash, bull, bear, sideways, etc."
     ),
-    limit: int = None,
+    limit: int | None = None,
     sync: bool = False,
     session: AsyncSession = Depends(get_session),
 ):
@@ -166,7 +168,10 @@ async def trigger_backtest_canonical(
             result = await asyncio.to_thread(action_service.perform_backtest_canonical_sync, agent_ids, regimes, limit)
             return result
         else:
-            start_func = lambda: action_service.perform_backtest_canonical_sync(agent_ids, regimes, limit)
+
+            def start_func():
+                return action_service.perform_backtest_canonical_sync(agent_ids, regimes, limit)
+
             background_tasks.add_task(start_func)
             return {
                 "message": "Canonical backtest started in background",
@@ -183,7 +188,7 @@ async def trigger_backtest_random(
     agent_ids: list[str] | None = Body(default=None),
     timeframes: list[str] | None = Body(default=None, description="Timeframes: 1m, 5m, 15m, 1h, 4h, 1d"),
     windows_per_asset: int = Body(default=20, description="Random windows per asset per timeframe"),
-    limit: int = None,
+    limit: int | None = None,
     sync: bool = False,
     session: AsyncSession = Depends(get_session),
 ):
@@ -198,7 +203,7 @@ async def trigger_backtest_random(
     - 4h: 180 candles (~30 days)
     - 1d: 90 candles (~90 days)
 
-    With 8 assets × 4 timeframes × 20 windows = 640+ windows per agent.
+    With 8 assets x 4 timeframes x 20 windows = 640+ windows per agent.
 
     Args:
         agent_ids: Specific agent IDs to test (None = all active)
@@ -219,9 +224,10 @@ async def trigger_backtest_random(
             )
             return result
         else:
-            start_func = lambda: action_service.perform_backtest_random_sync(
-                agent_ids, timeframes, windows_per_asset, limit
-            )
+
+            def start_func():
+                return action_service.perform_backtest_random_sync(agent_ids, timeframes, windows_per_asset, limit)
+
             background_tasks.add_task(start_func)
             return {
                 "message": "Random window backtest started in background",

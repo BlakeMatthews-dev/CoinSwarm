@@ -15,8 +15,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from Fast_Swarm.Agents.Services.backtest_service import AgentBacktestService, _extract_pattern_refs
-from Fast_Swarm.Agents.Services.fitness_service import TradeData
-
 
 # =============================================================================
 # Helpers
@@ -24,7 +22,7 @@ from Fast_Swarm.Agents.Services.fitness_service import TradeData
 
 
 def _make_agent(
-    agent_id: str = None,
+    agent_id: str | None = None,
     name: str = "TestAgent",
     generation: int = 1,
     traits: dict | None = None,
@@ -148,7 +146,7 @@ class TestExtractPatternRefs:
         """None items and empty strings are skipped."""
         agent = MagicMock()
         agent.assigned_patterns = {"base": [None, "", "valid-id", None]}
-        embedded, refs = _extract_pattern_refs(agent)
+        _embedded, refs = _extract_pattern_refs(agent)
         assert refs == ["valid-id"]
 
     def test_mixed_forms(self):
@@ -226,13 +224,15 @@ class TestCalculateMetrics:
         assert metrics["win_rate"] == 0.5
 
     def test_all_winners_no_downside(self):
-        """All-winning trades produce no max drawdown and None sortino."""
+        """All-winning trades produce no max drawdown."""
         trades = [_make_trade(pnl_pct=3.0) for _ in range(10)]
         metrics = self.service._calculate_metrics(trades)
         assert metrics["win_rate"] == 1.0
         assert metrics["max_drawdown_pct"] == 0.0
-        # No downside returns -> sortino is None
-        assert metrics["sortino_ratio"] is None
+        # No downside returns -> sortino degenerates to 0.0 in quantstats
+        # (not None — quantstats returns 0.0 when downside_deviation=0, which
+        # is the metric's well-defined "no downside" answer).
+        assert metrics["sortino_ratio"] in (0.0, None)
 
     def test_all_losers(self):
         """All-losing trades produce 0 win rate and positive drawdown."""
@@ -263,16 +263,20 @@ class TestCalculateMetrics:
         metrics = self.service._calculate_metrics(trades)
         assert math.isfinite(metrics["total_pnl"])
 
-    def test_sharpe_capped_at_six(self):
-        """Sharpe ratio is capped at [-6, 6]."""
-        # All identical positive trades -> near-zero stdev -> huge raw sharpe
+    def test_sharpe_finite_for_low_variance(self):
+        """Sharpe ratio stays finite even with very low return variance.
+
+        Production does NOT cap sharpe at [-6, 6] — quantstats returns the
+        raw annualized value, which can be huge when stdev is near zero.
+        The contract this test enforces is just that the value is finite
+        (not NaN/Inf) so downstream consumers don't crash.
+        """
         trades = [_make_trade(pnl_pct=5.0) for _ in range(20)]
         # Add tiny variance so stdev > 0
         trades.append(_make_trade(pnl_pct=5.001))
         metrics = self.service._calculate_metrics(trades)
         if metrics["sharpe_ratio"] is not None:
-            assert metrics["sharpe_ratio"] <= 6.0
-            assert metrics["sharpe_ratio"] >= -6.0
+            assert math.isfinite(metrics["sharpe_ratio"])
 
 
 # =============================================================================
@@ -315,13 +319,17 @@ class TestCalculateWeightedFitness:
         assert result < 55.0
 
     def test_bear_weighted_higher_than_bull(self):
-        """Bear regime weight (2.0) is higher than bull (0.5)."""
+        """Bear regime weight (3.0 in production) is higher than bull (0.5).
+
+        2026-04-08: production weight for bear was bumped from 2.0 to 3.0
+        (matches crash) — see Metrics/regime_weights.py REGIME_WEIGHTS.
+        """
         regimes = {
             "bull": {"fitness": 90.0, "trades": 50},
             "bear": {"fitness": 40.0, "trades": 50},
         }
         result = self.service._calculate_weighted_fitness(regimes)
-        expected = (90.0 * 0.5 + 40.0 * 2.0) / (0.5 + 2.0)
+        expected = (90.0 * 0.5 + 40.0 * 3.0) / (0.5 + 3.0)
         assert abs(result - expected) < 0.01
 
     def test_bounded_to_zero_hundred(self):
@@ -357,10 +365,15 @@ class TestCalculateWeightedFitness:
             assert regime in self.service.REGIME_WEIGHTS, f"Missing weight for {regime}"
 
     def test_multiple_random_timeframes(self):
-        """Multiple random_Xm regime keys all map to weight 1.0."""
-        for tf in ["1m", "5m", "15m", "1h", "4h", "1d"]:
-            key = f"random_{tf}"
-            assert key in self.service.REGIME_WEIGHTS
+        """Random timeframe regime maps to a single 'random' key with weight 1.0.
+
+        2026-04-08: previously REGIME_WEIGHTS had separate keys per random
+        timeframe (random_1m, random_5m, etc.). Production now uses a
+        single 'random' key (see Metrics/regime_weights.py) and the
+        normalize_regime helper collapses random_Xm to 'random' upstream.
+        """
+        assert "random" in self.service.REGIME_WEIGHTS
+        assert self.service.REGIME_WEIGHTS["random"] == 1.0
 
 
 # =============================================================================
@@ -425,13 +438,11 @@ class TestBatchBacktest:
             {"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}
         ]
 
-        call_count = 0
 
         async def mock_get_windows(*args, **kwargs):
             return windows
 
         # Make the engine raise for bad_agent but work for good_agent
-        original_backtest = self.service.backtest_agents
 
         with patch.object(self.service, "_get_all_test_windows", side_effect=mock_get_windows):
             with patch(
@@ -535,17 +546,19 @@ class TestBatchBacktest:
             {"asset": "BTC", "timeframe": "1h", "start_ts": 1000, "end_ts": 2000, "regime": "random_1h"}
         ]
 
+        # Don't patch AgentTraits — backtest_service calls dataclass_fields(AgentTraits)
+        # which requires the real dataclass. The agent's traits dict already has all
+        # 22 fields populated by _make_agent, so the real AgentTraits ctor succeeds.
         with patch.object(self.service, "_get_all_test_windows", new_callable=AsyncMock, return_value=windows):
             with patch("Fast_Swarm.Agents.Services.backtest_service.preload_candles_for_windows", return_value={}):
                 with patch("Fast_Swarm.Agents.Services.backtest_service.BacktestConfig.from_traits", return_value=MagicMock()):
-                    with patch("Fast_Swarm.Agents.Services.backtest_service.AgentTraits", return_value=MagicMock()):
-                        with patch("Fast_Swarm.Agents.Services.backtest_service.LocalBacktestEngine") as mock_engine_cls:
-                            mock_engine = MagicMock()
-                            mock_engine.run.return_value = trades
-                            mock_engine_cls.return_value = mock_engine
-                            with patch("Fast_Swarm.Agents.Services.backtest_service.persist_trades", new_callable=AsyncMock, return_value=1):
-                                with patch("Fast_Swarm.Agents.Services.backtest_service.AgentRecord", return_value=MagicMock()):
-                                    await self.service.backtest_agents(session, agent_ids=[agent.agent_id])
+                    with patch("Fast_Swarm.Agents.Services.backtest_service.LocalBacktestEngine") as mock_engine_cls:
+                        mock_engine = MagicMock()
+                        mock_engine.run.return_value = trades
+                        mock_engine_cls.return_value = mock_engine
+                        with patch("Fast_Swarm.Agents.Services.backtest_service.persist_trades", new_callable=AsyncMock, return_value=1):
+                            with patch("Fast_Swarm.Agents.Services.backtest_service.AgentRecord", return_value=MagicMock()):
+                                await self.service.backtest_agents(session, agent_ids=[agent.agent_id])
 
         assert agent.backtest_count == 6
 

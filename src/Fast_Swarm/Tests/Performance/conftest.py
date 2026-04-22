@@ -82,7 +82,7 @@ class BenchmarkRunner:
         func: Callable,
         iterations: int = 10,
         warmup: int = 2,
-        contract_key: str = None,
+        contract_key: str | None = None,
     ) -> BenchmarkResult:
         """
         Run a benchmark with warmup and multiple iterations.
@@ -185,10 +185,10 @@ def large_trade_list():
 
         random.seed(42)  # Deterministic
 
-        from Tests.Fixtures.factories import create_trade_data
+        from Fast_Swarm.Tests.Fixtures.factories import create_trade_data
 
         trades = []
-        for i in range(count):
+        for _i in range(count):
             pnl_pct = random.gauss(0.5, 3.0)  # Mean 0.5%, std 3%
             trades.append(
                 create_trade_data(
@@ -259,7 +259,7 @@ def timer():
 # =============================================================================
 
 
-def performance_test(contract_key: str = None, max_ms: float = None):
+def performance_test(contract_key: str | None = None, max_ms: float | None = None):
     """
     Decorator to mark a test as a performance test with optional SLO.
 

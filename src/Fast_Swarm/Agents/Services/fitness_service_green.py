@@ -18,11 +18,12 @@ Activated via: FAST_SWARM_FITNESS_VERSION=green
 
 import math
 from dataclasses import dataclass
-from typing import Any
 
 from Fast_Swarm.Metrics.fitness_model import (
     calculate_specialist_fitness,
     classify_specialist_regime,
+)
+from Fast_Swarm.Metrics.fitness_model import (
     ev_multiplier as v4_ev_multiplier,
 )
 from Fast_Swarm.Metrics.metrics_engine import (
@@ -37,14 +38,8 @@ from .fitness_service import (
     FitnessMetrics,
     FitnessResult,
     TradeData,
-    calculate_ev,
-    calculate_ev_multiplier,
     get_tier,
-    fitness_below_threshold,
-    fitness_survives,
-    fitness_promoted,
 )
-
 
 # =============================================================================
 # V4 Specialist Metrics Adapter
@@ -109,7 +104,7 @@ def _build_specialist_metrics(trades: list[TradeData], returns: list[float]) -> 
 
     sortino = calculate_sortino(returns)
     max_dd = calculate_max_drawdown(returns) * 100  # V4 expects percentage
-    win_rate = calculate_win_rate(returns)
+    calculate_win_rate(returns)
     expectancy = calculate_expectancy(returns) * 100  # V4 expects percentage
 
     return _SpecialistMetrics(

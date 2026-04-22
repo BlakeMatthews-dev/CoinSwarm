@@ -204,7 +204,7 @@ def generate_report(results: list[dict], config: ValidationConfig) -> str:
 **Generated**: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
 **Source**: {config.evolution_db}
 **Agents Tested**: {len(results)}
-**Test Windows**: {config.windows_per_asset} per asset × {len(config.assets or [])} assets
+**Test Windows**: {config.windows_per_asset} per asset x {len(config.assets or [])} assets
 
 ---
 
@@ -371,7 +371,7 @@ def main():
     print("\nGenerating validation report...")
     report = generate_report(results, config)
 
-    with open(config.output_report, "w") as f:
+    with Path(config.output_report).open("w") as f:
         f.write(report)
 
     print(f"\nReport saved to: {config.output_report}")

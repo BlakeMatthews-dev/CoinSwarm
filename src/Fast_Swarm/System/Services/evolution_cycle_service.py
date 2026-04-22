@@ -9,6 +9,7 @@ Set USE_DEV_BACKTEST=1 to use non-blocking dev backtest service.
 Default (unset or 0) uses production backtest service.
 """
 
+import asyncio
 import os
 from datetime import datetime
 
@@ -30,7 +31,11 @@ else:
 
 from ...Agents.Services.cull_service import AgentCullService
 from ...Agents.Services.ranking_service import AgentRankingService
-from ...Patterns.Services.backtest_service import PatternBacktestService
+# DR 2026-04-08: removed `from ...Patterns.Services.backtest_service import
+# PatternBacktestService` — that file is now deleted. Its only caller was
+# the run_pattern_cycle method below (which had zero callers in production)
+# and the regime-aware aggregation it implemented has been ported into
+# Patterns/Services/discovery_service.py at module level.
 from ...Patterns.Services.cull_service import PatternCullService
 from ...Patterns.Services.discovery_service import PatternDiscoveryService
 from ...Patterns.Services.pattern_service import get_tiers_by_quintile, is_spawn_eligible
@@ -40,12 +45,30 @@ from .state_cache_service import StateCacheService
 class EvolutionCycleService:
     """Service for running complete evolution cycles."""
 
+    # Hard ceiling on Phase 0.5's quick pattern batch test. If indicator
+    # enrichment locks or stale candle guards stall the inner loop, the
+    # evolution cycle (and downstream pattern discovery in orchestrator
+    # Phase 5) gets wedged. 120s is plenty for 10 patterns x 30 windows
+    # under healthy conditions; anything beyond that means we'd rather
+    # skip and let the next cycle try again.
+    PATTERN_BATCH_TIMEOUT_SECONDS = 120
+
+    # Phase 1 agent backtest batch size — DR 2026-04-08 (Step 25 follow-up).
+    # Previously Phase 1 tested ALL ~100 active agents per cycle (3400+
+    # backtests including the regime windows), which exceeded the
+    # orchestrator's 600s Phase 4 timeout every cycle. Capping to 30 with
+    # last_backtest_at-rotated selection means each cycle finishes well
+    # within budget AND every agent still gets tested every ~3 cycles.
+    PHASE_1_AGENT_BATCH_SIZE = 30
+
     def __init__(self):
         self.agent_spawn = AgentSpawnService()
         self.agent_backtest = AgentBacktestService()
         self.agent_cull = AgentCullService()
         self.agent_ranking = AgentRankingService()
-        self.pattern_backtest = PatternBacktestService()
+        # DR 2026-04-08: removed self.pattern_backtest = PatternBacktestService()
+        # along with the import. The dead run_pattern_cycle method that was its
+        # only consumer has also been removed below.
         self.pattern_cull = PatternCullService()
         self.pattern_discovery = PatternDiscoveryService()
         self.state_cache = StateCacheService()
@@ -101,12 +124,33 @@ class EvolutionCycleService:
         results["cache_stats"] = cache_stats
 
         # Phase 0.5: Quick pattern batch test (small batch — full testing done by separate loop)
-        print("[EvolutionCycle] Phase 0.5: Quick pattern batch test (10 patterns)...")
+        # Wrapped in asyncio.wait_for so a stall (e.g. stale candle guard refusing
+        # BTC/ETH/SOL data, indicator enrichment lock contention) cannot wedge the
+        # whole evolution cycle and prevent orchestrator Phase 5 (pattern discovery)
+        # from ever running. On timeout we log + skip; the next orchestrator tick
+        # will try again.
+        print(
+            f"[EvolutionCycle] Phase 0.5: Quick pattern batch test "
+            f"(10 patterns, timeout {self.PATTERN_BATCH_TIMEOUT_SECONDS}s)..."
+        )
         try:
-            discovery_result = await self.pattern_discovery.run_batch_backtest(
-                session=session,
-                batch_size=10,
+            discovery_result = await asyncio.wait_for(
+                self.pattern_discovery.run_batch_backtest(
+                    session=session,
+                    batch_size=10,
+                ),
+                timeout=self.PATTERN_BATCH_TIMEOUT_SECONDS,
             )
+        except asyncio.TimeoutError:
+            print(
+                f"[EvolutionCycle] Phase 0.5 TIMEOUT after {self.PATTERN_BATCH_TIMEOUT_SECONDS}s "
+                f"- skipping batch test, evolution + Phase 5 will continue"
+            )
+            await session.rollback()
+            discovery_result = {
+                "skipped": True,
+                "reason": f"timeout_after_{self.PATTERN_BATCH_TIMEOUT_SECONDS}s",
+            }
         except Exception as e:
             print(f"[EvolutionCycle] Pattern backtest skipped: {e}")
             # CRITICAL: Rollback the failed transaction so subsequent queries can proceed
@@ -118,13 +162,37 @@ class EvolutionCycleService:
         self.state_cache.invalidate_pattern_cache()
         await self.state_cache.load_pattern_cache(session, force_reload=True)
 
-        # Phase 1: Backtest all active agents
-        print("[EvolutionCycle] Phase 1: Backtesting agents...")
+        # Phase 1: Backtest a rotated batch of active agents.
+        #
+        # DR 2026-04-08 (Step 25 follow-up): previously this passed ALL ~100
+        # active agents to backtest_agents. With 34 windows per agent
+        # (10 sampled + 24 canonical regime windows) that's 3400 backtests
+        # per call, which exceeded the orchestrator's 600s Phase 4 timeout
+        # every cycle and Phase 1 of EvolutionCycle never naturally
+        # completed. The to_thread fix from Phase 1A unblocks the event
+        # loop but doesn't speed up the underlying serial work.
+        #
+        # Fix: cap to PHASE_1_AGENT_BATCH_SIZE per cycle, ordered by
+        # last_backtest_at ASC NULLS FIRST so each cycle rotates to a
+        # different subset. With BATCH_SIZE=30 and 100 active agents,
+        # every agent gets tested every ~3 cycles (~1 hour at default
+        # cadence). Smaller scope per cycle = Phase 1 completes within
+        # the timeout = Phase 4 actually finishes evolution and Phase 5
+        # cleanly transitions.
+        print(
+            f"[EvolutionCycle] Phase 1: Backtesting agents "
+            f"(rotated batch of {self.PHASE_1_AGENT_BATCH_SIZE})..."
+        )
         from sqlmodel import select
 
         from ...Agents.Models.agent_models import Agent
 
-        agent_result = await session.execute(select(Agent).where(Agent.status == "active"))
+        agent_result = await session.execute(
+            select(Agent)
+            .where(Agent.status == "active")
+            .order_by(Agent.last_backtest_at.asc().nullsfirst())
+            .limit(self.PHASE_1_AGENT_BATCH_SIZE)
+        )
         agent_result = agent_result.scalars()
         active_agents = agent_result.all()
         agent_ids = [a.agent_id for a in active_agents]
@@ -300,6 +368,80 @@ class EvolutionCycleService:
         results["phases"]["clone"] = {
             "clone_candidates": len(clone_candidates),
             "clones_created": len(clones_created),
+        }
+
+        # Phase 3c: Level-up re-roll
+        #
+        # Each spawn (breed or clone) bumps the parent's spawn_count_since_level
+        # counter via spawn_service. Once that counter reaches 5, the agent has
+        # earned a level-up: bump level + generation, reset the counter, and
+        # re-roll its assigned_patterns at the new generation. This is the
+        # mechanism that lets a successful lineage gain pattern slots over time
+        # without disturbing convergence on a found edge.
+        #
+        # Sources for the re-roll: the agent's CURRENT patterns + the global
+        # leaderboard. Selection uses the same affinity-narrows-then-fitness-
+        # picks two-stage process the crossover spawn uses, so good-against-
+        # the-agent's-traits and good-by-regime-weighted-fitness both win out.
+        print("[EvolutionCycle] Phase 3c: Level-up re-roll...")
+        from sqlalchemy import select as _sa_select
+
+        from Fast_Swarm.Agents.Models.agent_models import Agent as _Agent
+        from Fast_Swarm.Agents.Services.pattern_selection_service import (
+            fetch_pattern_leaderboard,
+            select_patterns_for_levelup,
+        )
+        from Fast_Swarm.Agents.Services.spawn_service import _convert_decimals, _extract_full_patterns
+
+        levelup_leaderboard = await fetch_pattern_leaderboard(session, limit=50)
+        levelup_result = await session.execute(
+            _sa_select(_Agent)
+            .where(_Agent.is_active.is_(True))
+            .where(_Agent.spawn_count_since_level >= 5)
+        )
+        to_level_up = levelup_result.scalars().all()
+        leveled = 0
+        for _agent in to_level_up:
+            # Defensive predicate re-check in Python: the SQL filter above
+            # already restricts to spawn_count_since_level >= 5, but a mock
+            # session in unit tests may not honor the WHERE clause and would
+            # return every agent. Skip anything that wouldn't have qualified
+            # under a real DB query.
+            if (getattr(_agent, "spawn_count_since_level", 0) or 0) < 5:
+                continue
+            try:
+                # Defensive getattr — some test fixtures use SimpleNamespace
+                # mocks that don't define every column, and an agent row
+                # without a `generation` should still be processable.
+                _cur_gen = getattr(_agent, "generation", None) or 1
+                _cur_lvl = getattr(_agent, "level", None) or 1
+                _new_gen = _cur_gen + 1
+                _new_patterns = select_patterns_for_levelup(
+                    agent_traits=getattr(_agent, "traits", None) or {},
+                    current_patterns=_extract_full_patterns(getattr(_agent, "assigned_patterns", None)),
+                    leaderboard_patterns=levelup_leaderboard,
+                    generation=_new_gen,
+                )
+                _agent.level = _cur_lvl + 1
+                _agent.generation = _new_gen
+                _agent.spawn_count_since_level = 0
+                # Convert Decimals to floats so the JSONB encoder can persist
+                # the new patterns (leaderboard rows include Decimal columns
+                # like fitness_score that the json encoder can't serialize).
+                _agent.assigned_patterns = {"base": _convert_decimals(_new_patterns)}
+                session.add(_agent)
+                leveled += 1
+            except Exception as e:
+                print(f"[EvolutionCycle] Level-up failed for {getattr(_agent, 'agent_id', '?')}: {e}")
+        try:
+            await session.commit()
+        except Exception as e:
+            print(f"[EvolutionCycle] Phase 3c commit failed: {e}")
+            await session.rollback()
+
+        results["phases"]["levelup"] = {
+            "candidates": len(to_level_up),
+            "leveled": leveled,
         }
 
         # Phase 4: Cull bottom (100-Y)% performers
@@ -484,67 +626,16 @@ class EvolutionCycleService:
 
         return results
 
-    async def run_pattern_cycle(
-        self,
-        session: AsyncSession,
-        cull_percentile: float = 0.3,
-        backtest_assets: list[str] | None = None,
-    ) -> dict:
-        """
-        Run one pattern evolution cycle.
-
-        Phases:
-        1. Backtest all active patterns
-        2. Cull bottom performers
-
-        Args:
-            session: Database session
-            cull_percentile: Bottom X% to cull
-            backtest_assets: Assets to backtest on
-
-        Returns:
-            Dict with cycle results
-        """
-        cycle_start = datetime.utcnow()
-        results = {
-            "cycle_start": cycle_start.isoformat(),
-            "phases": {},
-        }
-
-        # Phase 1: Backtest patterns
-        print("[PatternCycle] Phase 1: Backtesting patterns...")
-        from sqlmodel import select
-
-        from ...Patterns.Models.pattern_models import Pattern
-
-        pattern_result = await session.exec(select(Pattern).where(Pattern.is_active.is_(True)))
-        active_patterns = pattern_result.all()
-        pattern_ids = [p.pattern_id for p in active_patterns]
-
-        backtest_results = await self.pattern_backtest.backtest_patterns(
-            session=session,
-            pattern_ids=pattern_ids,
-            assets=backtest_assets,
-        )
-
-        results["phases"]["backtest"] = {
-            "patterns_tested": len(pattern_ids),
-            "successful": sum(1 for r in backtest_results.values() if "error" not in r),
-            "failed": sum(1 for r in backtest_results.values() if "error" in r),
-        }
-
-        # Phase 2: Cull patterns
-        print("[PatternCycle] Phase 2: Culling patterns...")
-        cull_result = await self.pattern_cull.cull_patterns(
-            session=session,
-            cull_percentile=cull_percentile,
-            min_population=20,
-        )
-
-        results["phases"]["cull"] = cull_result
-
-        cycle_end = datetime.utcnow()
-        results["cycle_end"] = cycle_end.isoformat()
-        results["duration_seconds"] = (cycle_end - cycle_start).total_seconds()
-
-        return results
+    # DR 2026-04-08: deleted run_pattern_cycle method.
+    #
+    # That method had ZERO callers in production for the entire Linux era.
+    # The orchestrator's Phase 5 calls cull_patterns_adaptive directly via
+    # PatternCullService now (added 2026-04-08 with the adaptive curve).
+    # Pattern backtest happens in the orchestrator's inner loop Phase 2 via
+    # PatternDiscoveryService.compute_pattern_results, not here.
+    #
+    # Removing this dead method also removed the last reference to
+    # PatternBacktestService, allowing Patterns/Services/backtest_service.py
+    # itself to be deleted. The regime-aware aggregation that lived there
+    # has been ported into Patterns/Services/discovery_service.py at module
+    # level (Step 10).

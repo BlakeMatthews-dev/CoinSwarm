@@ -530,7 +530,7 @@ class TestAgentStatistics:
     @pytest.mark.asyncio
     async def test_stats_active_agents_count(self, db_session, sample_traits):
         """CONTRACT: Stats returns count of active agents."""
-        agent1 = await create_agent(db_session, name="Active Stats", traits=sample_traits)
+        await create_agent(db_session, name="Active Stats", traits=sample_traits)
         agent2 = await create_agent(db_session, name="Inactive Stats", traits=sample_traits)
         await delete_agent(db_session, agent2.agent_id)
 

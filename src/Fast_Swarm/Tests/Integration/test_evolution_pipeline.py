@@ -8,8 +8,6 @@ All tests use transaction rollback for isolation.
 """
 
 import uuid
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
@@ -25,7 +23,6 @@ from Fast_Swarm.Agents.Services.spawn_service import (
     spawn_clone,
     validate_spawned_agent,
 )
-
 
 # ============================================================================
 # FIXTURES
@@ -323,7 +320,7 @@ async def test_breeding_pairs_from_top_agents(sample_traits):
 async def test_mutation_bounded(sample_traits):
     """All child traits should remain in [0, 1] after mutation."""
     # Use extreme traits to test boundary clamping
-    extreme_traits = {k: 0.99 for k in sample_traits}
+    extreme_traits = dict.fromkeys(sample_traits, 0.99)
     parent_data = {
         "agent_id": "extreme-parent",
         "traits": extreme_traits,

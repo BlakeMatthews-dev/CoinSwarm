@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from Tests.Performance.conftest import PERFORMANCE_CONTRACTS
+from Fast_Swarm.Tests.Performance.conftest import PERFORMANCE_CONTRACTS
 
 # =============================================================================
 # Memory Measurement Utilities
@@ -138,7 +138,7 @@ class TestObjectMemoryFootprint:
         """Measure memory of a single trade dict."""
         trade = generate_trade_data(1)[0]
         size = get_object_size_deep(trade)
-        size_mb = bytes_to_mb(size)
+        bytes_to_mb(size)
 
         # Single trade should be < 1KB
         assert size < 2048, f"Single trade too large: {size} bytes"
@@ -154,7 +154,7 @@ class TestObjectMemoryFootprint:
     def test_trade_data_object_size(self):
         """Measure memory of TradeData dataclass."""
         try:
-            from Agents.Services.fitness_service import TradeData
+            from Fast_Swarm.Agents.Services.fitness_service import TradeData
 
             trade = TradeData(
                 pnl=100.0,
@@ -265,7 +265,7 @@ class TestMemoryLeaks:
     def test_no_leak_in_fitness_loop(self):
         """CONTRACT: Repeated fitness calculations don't leak."""
         try:
-            from Agents.Services.fitness_service import TradeData, calculate_fitness
+            from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
         except ImportError:
             pytest.skip("fitness_service not available")
 
@@ -328,7 +328,7 @@ class TestMemoryLeaks:
         """Test that garbage collection works properly."""
         # Create large objects
         large_list = generate_agent_data(10000)
-        initial_id = id(large_list)
+        id(large_list)
 
         # Delete and collect
         del large_list
@@ -354,7 +354,7 @@ class TestPeakMemoryUsage:
     def test_fitness_batch_peak_memory(self):
         """Test peak memory during batch fitness calculation."""
         try:
-            from Agents.Services.fitness_service import TradeData, calculate_fitness
+            from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
         except ImportError:
             pytest.skip("fitness_service not available")
 
@@ -424,7 +424,7 @@ class TestTraitMemoryEfficiency:
     def test_trait_generation_memory(self):
         """Test memory usage of trait generation."""
         try:
-            from Agents.Services.trait_service import generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import generate_all_traits
         except ImportError:
             pytest.skip("trait_service not available")
 
@@ -447,7 +447,7 @@ class TestTraitMemoryEfficiency:
     def test_crossover_memory_efficiency(self):
         """Test memory efficiency of trait crossover."""
         try:
-            from Agents.Services.trait_service import crossover_traits, generate_all_traits
+            from Fast_Swarm.Agents.Services.trait_service import crossover_traits, generate_all_traits
         except ImportError:
             pytest.skip("trait_service not available")
 
