@@ -789,10 +789,9 @@ def calculate_indicators_fast(
         elif prev_st == st_final_upper.iloc[i - 1] and close.iloc[i] <= st_final_upper.iloc[i]:
             st_supertrend.iloc[i] = st_final_upper.iloc[i]
             st_direction.iloc[i] = -1.0
-        elif prev_st == st_final_upper.iloc[i - 1] and close.iloc[i] > st_final_upper.iloc[i]:
-            st_supertrend.iloc[i] = st_final_lower.iloc[i]
-            st_direction.iloc[i] = 1.0
-        elif prev_st == st_final_lower.iloc[i - 1] and close.iloc[i] >= st_final_lower.iloc[i]:
+        elif (prev_st == st_final_upper.iloc[i - 1] and close.iloc[i] > st_final_upper.iloc[i]) or (
+            prev_st == st_final_lower.iloc[i - 1] and close.iloc[i] >= st_final_lower.iloc[i]
+        ):
             st_supertrend.iloc[i] = st_final_lower.iloc[i]
             st_direction.iloc[i] = 1.0
         elif prev_st == st_final_lower.iloc[i - 1] and close.iloc[i] < st_final_lower.iloc[i]:

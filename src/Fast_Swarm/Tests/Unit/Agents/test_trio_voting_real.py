@@ -400,16 +400,31 @@ async def test_calculate_trio_decision_majority_long():
     """2 long votes vs 1 short should yield direction=+1."""
     decisions = [
         HivemindDecision(
-            coach_id="c1", coach_elo=1600, kelly_fraction=0.5,
-            direction=1, confidence=0.8, raw_vote_sum=100, participating_agents=3,
+            coach_id="c1",
+            coach_elo=1600,
+            kelly_fraction=0.5,
+            direction=1,
+            confidence=0.8,
+            raw_vote_sum=100,
+            participating_agents=3,
         ),
         HivemindDecision(
-            coach_id="c2", coach_elo=1550, kelly_fraction=0.6,
-            direction=1, confidence=0.7, raw_vote_sum=80, participating_agents=3,
+            coach_id="c2",
+            coach_elo=1550,
+            kelly_fraction=0.6,
+            direction=1,
+            confidence=0.7,
+            raw_vote_sum=80,
+            participating_agents=3,
         ),
         HivemindDecision(
-            coach_id="c3", coach_elo=1500, kelly_fraction=0.4,
-            direction=-1, confidence=0.6, raw_vote_sum=-60, participating_agents=3,
+            coach_id="c3",
+            coach_elo=1500,
+            kelly_fraction=0.4,
+            direction=-1,
+            confidence=0.6,
+            raw_vote_sum=-60,
+            participating_agents=3,
         ),
     ]
 
@@ -431,16 +446,31 @@ async def test_calculate_trio_decision_majority_short():
     """2 short votes vs 1 long should yield direction=-1."""
     decisions = [
         HivemindDecision(
-            coach_id="c1", coach_elo=1600, kelly_fraction=0.5,
-            direction=-1, confidence=0.8, raw_vote_sum=-100, participating_agents=3,
+            coach_id="c1",
+            coach_elo=1600,
+            kelly_fraction=0.5,
+            direction=-1,
+            confidence=0.8,
+            raw_vote_sum=-100,
+            participating_agents=3,
         ),
         HivemindDecision(
-            coach_id="c2", coach_elo=1550, kelly_fraction=0.6,
-            direction=-2, confidence=0.9, raw_vote_sum=-150, participating_agents=3,
+            coach_id="c2",
+            coach_elo=1550,
+            kelly_fraction=0.6,
+            direction=-2,
+            confidence=0.9,
+            raw_vote_sum=-150,
+            participating_agents=3,
         ),
         HivemindDecision(
-            coach_id="c3", coach_elo=1500, kelly_fraction=0.4,
-            direction=1, confidence=0.6, raw_vote_sum=60, participating_agents=3,
+            coach_id="c3",
+            coach_elo=1500,
+            kelly_fraction=0.4,
+            direction=1,
+            confidence=0.6,
+            raw_vote_sum=60,
+            participating_agents=3,
         ),
     ]
 
@@ -459,16 +489,31 @@ async def test_calculate_trio_decision_all_hold():
     """3 HOLD votes should yield direction=0 and no trade."""
     decisions = [
         HivemindDecision(
-            coach_id="c1", coach_elo=1600, kelly_fraction=0.5,
-            direction=0, confidence=0.5, raw_vote_sum=0, participating_agents=0,
+            coach_id="c1",
+            coach_elo=1600,
+            kelly_fraction=0.5,
+            direction=0,
+            confidence=0.5,
+            raw_vote_sum=0,
+            participating_agents=0,
         ),
         HivemindDecision(
-            coach_id="c2", coach_elo=1550, kelly_fraction=0.6,
-            direction=0, confidence=0.4, raw_vote_sum=0, participating_agents=0,
+            coach_id="c2",
+            coach_elo=1550,
+            kelly_fraction=0.6,
+            direction=0,
+            confidence=0.4,
+            raw_vote_sum=0,
+            participating_agents=0,
         ),
         HivemindDecision(
-            coach_id="c3", coach_elo=1500, kelly_fraction=0.4,
-            direction=0, confidence=0.3, raw_vote_sum=0, participating_agents=0,
+            coach_id="c3",
+            coach_elo=1500,
+            kelly_fraction=0.4,
+            direction=0,
+            confidence=0.3,
+            raw_vote_sum=0,
+            participating_agents=0,
         ),
     ]
 
@@ -486,10 +531,17 @@ async def test_calculate_trio_decision_requires_3_decisions():
 
     with pytest.raises(ValueError, match="exactly 3"):
         calculate_trio_decision(
-            [HivemindDecision(
-                coach_id="c1", coach_elo=1500, kelly_fraction=0.5,
-                direction=1, confidence=0.8, raw_vote_sum=100, participating_agents=3,
-            )],
+            [
+                HivemindDecision(
+                    coach_id="c1",
+                    coach_elo=1500,
+                    kelly_fraction=0.5,
+                    direction=1,
+                    confidence=0.8,
+                    raw_vote_sum=100,
+                    participating_agents=3,
+                )
+            ],
             "trio-err",
         )
 
@@ -500,16 +552,31 @@ async def test_calculate_trio_decision_position_size_uses_kelly():
     """Position size should be weighted average of winning coaches' Kelly fractions."""
     decisions = [
         HivemindDecision(
-            coach_id="c1", coach_elo=1600, kelly_fraction=0.8,
-            direction=1, confidence=0.9, raw_vote_sum=100, participating_agents=3,
+            coach_id="c1",
+            coach_elo=1600,
+            kelly_fraction=0.8,
+            direction=1,
+            confidence=0.9,
+            raw_vote_sum=100,
+            participating_agents=3,
         ),
         HivemindDecision(
-            coach_id="c2", coach_elo=1400, kelly_fraction=0.4,
-            direction=1, confidence=0.7, raw_vote_sum=80, participating_agents=3,
+            coach_id="c2",
+            coach_elo=1400,
+            kelly_fraction=0.4,
+            direction=1,
+            confidence=0.7,
+            raw_vote_sum=80,
+            participating_agents=3,
         ),
         HivemindDecision(
-            coach_id="c3", coach_elo=1500, kelly_fraction=0.3,
-            direction=-1, confidence=0.6, raw_vote_sum=-60, participating_agents=3,
+            coach_id="c3",
+            coach_elo=1500,
+            kelly_fraction=0.3,
+            direction=-1,
+            confidence=0.6,
+            raw_vote_sum=-60,
+            participating_agents=3,
         ),
     ]
 
@@ -590,9 +657,7 @@ async def test_record_hivemind_vote_persists(db_session: AsyncSession):
     assert vote.agent_votes["a1"]["reasoning"] == "pattern:BullishRSI"
 
     # Verify we can read it back
-    result = await db_session.exec(
-        select(HivemindVote).where(HivemindVote.vote_id == vote.vote_id)
-    )
+    result = await db_session.exec(select(HivemindVote).where(HivemindVote.vote_id == vote.vote_id))
     fetched = result.first()
     assert fetched is not None
     assert fetched.vote_direction == 1
@@ -707,14 +772,24 @@ async def test_create_and_close_trade_leg_long_loss(db_session: AsyncSession):
     trio = await create_trio(db_session, [coach.coach_id, c2.coach_id, c3.coach_id])
 
     trio_decision = TrioDecision(
-        trio_id=trio.trio_id, direction=1, confidence=0.6,
-        position_size_pct=30.0, votes_for=60.0, votes_against=50.0,
-        winning_coaches=[coach.coach_id], losing_coaches=[c2.coach_id, c3.coach_id],
+        trio_id=trio.trio_id,
+        direction=1,
+        confidence=0.6,
+        position_size_pct=30.0,
+        votes_for=60.0,
+        votes_against=50.0,
+        winning_coaches=[coach.coach_id],
+        losing_coaches=[c2.coach_id, c3.coach_id],
     )
 
     leg = await create_trade_leg(
-        db_session, trio_id=trio.trio_id, trio_decision=trio_decision,
-        asset="BTC/USDT", current_price=50000.0, candle_idx=0, leg_type="entry",
+        db_session,
+        trio_id=trio.trio_id,
+        trio_decision=trio_decision,
+        asset="BTC/USDT",
+        current_price=50000.0,
+        candle_idx=0,
+        leg_type="entry",
     )
 
     # Close at $47,500 (-5% loss for long)
@@ -734,14 +809,23 @@ async def test_close_trade_leg_already_closed_raises(db_session: AsyncSession):
     trio = await create_trio(db_session, [coach.coach_id, c2.coach_id, c3.coach_id])
 
     trio_decision = TrioDecision(
-        trio_id=trio.trio_id, direction=1, confidence=0.8,
-        position_size_pct=50.0, votes_for=100, votes_against=30,
-        winning_coaches=[coach.coach_id], losing_coaches=[],
+        trio_id=trio.trio_id,
+        direction=1,
+        confidence=0.8,
+        position_size_pct=50.0,
+        votes_for=100,
+        votes_against=30,
+        winning_coaches=[coach.coach_id],
+        losing_coaches=[],
     )
 
     leg = await create_trade_leg(
-        db_session, trio_id=trio.trio_id, trio_decision=trio_decision,
-        asset="BTC/USDT", current_price=50000.0, candle_idx=0,
+        db_session,
+        trio_id=trio.trio_id,
+        trio_decision=trio_decision,
+        asset="BTC/USDT",
+        current_price=50000.0,
+        candle_idx=0,
     )
 
     await close_trade_leg(db_session, leg.leg_id, 51000.0, candle_idx=5)
@@ -768,20 +852,35 @@ async def test_trade_leg_elo_weight_mid_trade(db_session: AsyncSession):
     trio = await create_trio(db_session, [coach.coach_id, c2.coach_id, c3.coach_id])
 
     trio_decision = TrioDecision(
-        trio_id=trio.trio_id, direction=1, confidence=0.7,
-        position_size_pct=20.0, votes_for=70, votes_against=40,
-        winning_coaches=[coach.coach_id], losing_coaches=[],
+        trio_id=trio.trio_id,
+        direction=1,
+        confidence=0.7,
+        position_size_pct=20.0,
+        votes_for=70,
+        votes_against=40,
+        winning_coaches=[coach.coach_id],
+        losing_coaches=[],
     )
 
     leg_add = await create_trade_leg(
-        db_session, trio_id=trio.trio_id, trio_decision=trio_decision,
-        asset="BTC/USDT", current_price=50000.0, candle_idx=0, leg_type="add",
+        db_session,
+        trio_id=trio.trio_id,
+        trio_decision=trio_decision,
+        asset="BTC/USDT",
+        current_price=50000.0,
+        candle_idx=0,
+        leg_type="add",
     )
     assert float(leg_add.elo_weight) == 1.0
 
     leg_trim = await create_trade_leg(
-        db_session, trio_id=trio.trio_id, trio_decision=trio_decision,
-        asset="BTC/USDT", current_price=50000.0, candle_idx=0, leg_type="trim",
+        db_session,
+        trio_id=trio.trio_id,
+        trio_decision=trio_decision,
+        asset="BTC/USDT",
+        current_price=50000.0,
+        candle_idx=0,
+        leg_type="trim",
     )
     assert float(leg_trim.elo_weight) == 1.0
 
@@ -856,8 +955,9 @@ async def test_execute_trio_voting_round_full(db_session: AsyncSession):
         )
 
     # All agents voted long -> trio should go long
-    assert trio_decision.direction == 1 or trio_decision.direction == 2, \
+    assert trio_decision.direction == 1 or trio_decision.direction == 2, (
         f"Expected long direction, got {trio_decision.direction}"
+    )
     assert trio_decision.is_trade is True
 
     # Trade leg should have been created
@@ -869,9 +969,7 @@ async def test_execute_trio_voting_round_full(db_session: AsyncSession):
     assert trade_leg.is_closed is False
 
     # Hivemind votes should have been recorded (3 coaches = 3 votes)
-    vote_result = await db_session.exec(
-        select(HivemindVote).where(HivemindVote.leg_id == trade_leg.leg_id)
-    )
+    vote_result = await db_session.exec(select(HivemindVote).where(HivemindVote.leg_id == trade_leg.leg_id))
     votes = vote_result.all()
     assert len(votes) == 3, f"Expected 3 hivemind votes, got {len(votes)}"
 
@@ -932,9 +1030,7 @@ async def test_execute_trio_voting_round_no_trade_when_hold(db_session: AsyncSes
     assert trade_leg is None
 
     # No hivemind votes should have been recorded
-    vote_result = await db_session.exec(
-        select(HivemindVote).where(HivemindVote.trio_id == trio.trio_id)
-    )
+    vote_result = await db_session.exec(select(HivemindVote).where(HivemindVote.trio_id == trio.trio_id))
     votes = vote_result.all()
     assert len(votes) == 0
 

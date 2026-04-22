@@ -13,6 +13,7 @@ import polars as pl
 
 try:
     import yfinance as yf
+
     HAS_YFINANCE = True
 except ImportError:
     HAS_YFINANCE = False
@@ -29,26 +30,98 @@ OUTPUT_DIR = PROJECT_ROOT / "data" / "test_data" / "SP50_DOW30"
 
 # S&P 500 Top 50 by market cap (as of 2024)
 SP50 = [
-    "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "BRK-B", "LLY", "AVGO", "TSLA",
-    "JPM", "WMT", "V", "UNH", "XOM", "MA", "COST", "HD", "PG", "JNJ",
-    "ORCL", "NFLX", "BAC", "CRM", "ABBV", "CVX", "MRK", "KO", "AMD", "PEP",
-    "TMO", "ADBE", "WFC", "ACN", "LIN", "MCD", "CSCO", "ABT", "DHR", "INTU",
-    "IBM", "GE", "CAT", "VZ", "CMCSA", "TXN", "PM", "ISRG", "NOW", "QCOM",
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "GOOGL",
+    "AMZN",
+    "META",
+    "BRK-B",
+    "LLY",
+    "AVGO",
+    "TSLA",
+    "JPM",
+    "WMT",
+    "V",
+    "UNH",
+    "XOM",
+    "MA",
+    "COST",
+    "HD",
+    "PG",
+    "JNJ",
+    "ORCL",
+    "NFLX",
+    "BAC",
+    "CRM",
+    "ABBV",
+    "CVX",
+    "MRK",
+    "KO",
+    "AMD",
+    "PEP",
+    "TMO",
+    "ADBE",
+    "WFC",
+    "ACN",
+    "LIN",
+    "MCD",
+    "CSCO",
+    "ABT",
+    "DHR",
+    "INTU",
+    "IBM",
+    "GE",
+    "CAT",
+    "VZ",
+    "CMCSA",
+    "TXN",
+    "PM",
+    "ISRG",
+    "NOW",
+    "QCOM",
 ]
 
 # Dow Jones 30 Components
 DOW30 = [
-    "AAPL", "AMGN", "AXP", "BA", "CAT", "CRM", "CSCO", "CVX", "DIS", "DOW",
-    "GS", "HD", "HON", "IBM", "INTC", "JNJ", "JPM", "KO", "MCD", "MMM",
-    "MRK", "MSFT", "NKE", "PG", "TRV", "UNH", "V", "VZ", "WBA", "WMT",
+    "AAPL",
+    "AMGN",
+    "AXP",
+    "BA",
+    "CAT",
+    "CRM",
+    "CSCO",
+    "CVX",
+    "DIS",
+    "DOW",
+    "GS",
+    "HD",
+    "HON",
+    "IBM",
+    "INTC",
+    "JNJ",
+    "JPM",
+    "KO",
+    "MCD",
+    "MMM",
+    "MRK",
+    "MSFT",
+    "NKE",
+    "PG",
+    "TRV",
+    "UNH",
+    "V",
+    "VZ",
+    "WBA",
+    "WMT",
 ]
 
 # Indices
 INDICES = [
-    "SPY",   # S&P 500 ETF
-    "DIA",   # Dow Jones ETF
-    "QQQ",   # Nasdaq 100 ETF
-    "IWM",   # Russell 2000 ETF
+    "SPY",  # S&P 500 ETF
+    "DIA",  # Dow Jones ETF
+    "QQQ",  # Nasdaq 100 ETF
+    "IWM",  # Russell 2000 ETF
 ]
 
 # Combine all unique symbols
@@ -75,23 +148,23 @@ def download_and_process(symbol: str, period: str = "5y") -> pl.DataFrame:
     df = df.reset_index()
     df.columns = df.columns.str.lower()
 
-    if 'date' in df.columns:
-        df = df.rename(columns={'date': 'timestamp'})
+    if "date" in df.columns:
+        df = df.rename(columns={"date": "timestamp"})
 
-    df['timestamp'] = pd.to_datetime(df['timestamp'])
-    if df['timestamp'].dt.tz is not None:
-        df['timestamp'] = df['timestamp'].dt.tz_localize(None)
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    if df["timestamp"].dt.tz is not None:
+        df["timestamp"] = df["timestamp"].dt.tz_localize(None)
 
-    df['timestamp_ms'] = df['timestamp'].apply(lambda x: int(x.timestamp() * 1000))
-    df['symbol'] = symbol
-    df['timeframe'] = '1d'
+    df["timestamp_ms"] = df["timestamp"].apply(lambda x: int(x.timestamp() * 1000))
+    df["symbol"] = symbol
+    df["timeframe"] = "1d"
 
-    keep = ['timestamp', 'timestamp_ms', 'open', 'high', 'low', 'close', 'volume', 'symbol', 'timeframe']
+    keep = ["timestamp", "timestamp_ms", "open", "high", "low", "close", "volume", "symbol", "timeframe"]
     df = df[[c for c in keep if c in df.columns]]
 
     days = len(df)
-    start = df['timestamp'].min().date()
-    end = df['timestamp'].max().date()
+    start = df["timestamp"].min().date()
+    end = df["timestamp"].max().date()
 
     # Calculate indicators
     df = calculate_indicators(df, verbose=False)
@@ -105,9 +178,9 @@ def download_and_process(symbol: str, period: str = "5y") -> pl.DataFrame:
 
 
 def main():
-    print("="*70)
+    print("=" * 70)
     print("DOWNLOAD S&P 50 + DOW 30 + INDICES (5 YEAR DAILY)")
-    print("="*70)
+    print("=" * 70)
     print()
 
     if not HAS_YFINANCE:
@@ -140,11 +213,11 @@ def main():
             failed.append(symbol)
 
     print()
-    print("="*70)
+    print("=" * 70)
     print(f"COMPLETE: {success}/{len(ALL_SYMBOLS)} symbols downloaded")
     if failed:
         print(f"Failed: {', '.join(failed)}")
-    print("="*70)
+    print("=" * 70)
 
 
 if __name__ == "__main__":

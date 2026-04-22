@@ -516,15 +516,16 @@ class HivemindOrchestrator:
         Returns a closure that extracts price from BookTickerData and
         updates paper trading clients.
         """
+
         def callback(ticker_data):
             # Extract symbol and price from BookTickerData
             symbol = getattr(ticker_data, "symbol", None)
             # Try different price attributes (exchanges use different names)
             price = (
-                getattr(ticker_data, "price", None) or
-                getattr(ticker_data, "last_price", None) or
-                getattr(ticker_data, "bid_price", None) or
-                0
+                getattr(ticker_data, "price", None)
+                or getattr(ticker_data, "last_price", None)
+                or getattr(ticker_data, "bid_price", None)
+                or 0
             )
             if symbol and price > 0:
                 self._on_ticker_update(symbol, price, exchange_name)
@@ -612,10 +613,7 @@ class HivemindOrchestrator:
                 }
                 for name, client in self._ws_clients.items()
             },
-            "portfolio_agents": {
-                name: agent.get_status()
-                for name, agent in self._portfolio_agents.items()
-            },
+            "portfolio_agents": {name: agent.get_status() for name, agent in self._portfolio_agents.items()},
             "data_feed": self._data_feed.get_status(),
             "active_trades": len(self._active_trades),
             "pending_legs": len(self._pending_legs),

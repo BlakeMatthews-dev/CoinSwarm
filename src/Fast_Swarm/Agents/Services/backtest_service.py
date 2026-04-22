@@ -403,9 +403,7 @@ class AgentBacktestService:
                 # we observed every cycle since the Linux migration. Wrapping in
                 # to_thread releases the loop while the sync work runs on a worker
                 # thread.
-                preloaded_candles = await asyncio.to_thread(
-                    preload_candles_for_windows, window_adapters, self.loader
-                )
+                preloaded_candles = await asyncio.to_thread(preload_candles_for_windows, window_adapters, self.loader)
 
             try:
                 # Extract agent's patterns using hydrate-once pattern:

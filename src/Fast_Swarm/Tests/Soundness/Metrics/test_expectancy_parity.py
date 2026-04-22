@@ -12,7 +12,6 @@ Key differences:
 - pattern_backtest.py uses raw PnL list with pre-computed win_rate
 """
 
-
 from Fast_Swarm.local_agents.shared.metrics import (
     Trade,
     calculate_expectancy,
@@ -63,9 +62,7 @@ class TestExpectancyParity:
         assert metrics_ev > 0, f"metrics.py EV: {metrics_ev}"
         assert pattern_ev > 0, f"pattern_backtest EV: {pattern_ev}"
         # Should be close (same formula, same data)
-        assert abs(metrics_ev - pattern_ev) < 0.01, (
-            f"Mismatch: metrics={metrics_ev:.4f}, pattern={pattern_ev:.4f}"
-        )
+        assert abs(metrics_ev - pattern_ev) < 0.01, f"Mismatch: metrics={metrics_ev:.4f}, pattern={pattern_ev:.4f}"
 
     def test_negative_ev(self, losing_trades):
         """Losing trades: negative expectancy in both."""

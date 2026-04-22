@@ -259,18 +259,18 @@ class TestFitnessNaNSafety:
 
     def test_nan_alpha(self):
         """NaN alpha -> 0 contribution."""
-        assert calculate_alpha_contribution(float('nan')) == 0.0
+        assert calculate_alpha_contribution(float("nan")) == 0.0
 
     def test_nan_calibration(self):
         """NaN calibration -> 0 contribution."""
-        assert calculate_calibration_contribution(float('nan')) == 0.0
+        assert calculate_calibration_contribution(float("nan")) == 0.0
 
     def test_inf_sortino(self):
         """Inf Sortino -> capped at bounds."""
-        result = calculate_sortino_score(float('inf'))
+        result = calculate_sortino_score(float("inf"))
         assert result == 0.0  # isfinite check returns 0.0
 
     def test_negative_inf_drawdown(self):
         """Negative Inf drawdown -> 0 score."""
-        result = calculate_drawdown_score(float('-inf'))
+        result = calculate_drawdown_score(float("-inf"))
         assert result == 0.0

@@ -66,4 +66,6 @@ if __name__ == "__main__":
 
         for row in rows:
             pnl = row.pnl_pct if row.pnl_pct is not None else "NULL"
-            print(f"  {row.symbol:10s} {row.timeframe:4s} | Entry: ${row.entry_price:,.2f} -> Exit: ${row.exit_price:,.2f} | PnL: {pnl}% | Reason: {row.exit_reason}")
+            print(
+                f"  {row.symbol:10s} {row.timeframe:4s} | Entry: ${row.entry_price:,.2f} -> Exit: ${row.exit_price:,.2f} | PnL: {pnl}% | Reason: {row.exit_reason}"
+            )

@@ -129,11 +129,11 @@ class TestTierPromotions:
         service = PatternDiscoveryService()
 
         patterns = [
-            make_pattern(fitness=90.0, tier=3),   # Should go to tier 1
-            make_pattern(fitness=82.0, tier=2),   # Should go to tier 1
-            make_pattern(fitness=60.0, tier=3),   # Should go to tier 2
-            make_pattern(fitness=45.0, tier=3),   # Should go to tier 2
-            make_pattern(fitness=20.0, tier=3),   # Should stay tier 3
+            make_pattern(fitness=90.0, tier=3),  # Should go to tier 1
+            make_pattern(fitness=82.0, tier=2),  # Should go to tier 1
+            make_pattern(fitness=60.0, tier=3),  # Should go to tier 2
+            make_pattern(fitness=45.0, tier=3),  # Should go to tier 2
+            make_pattern(fitness=20.0, tier=3),  # Should stay tier 3
         ]
 
         for p in patterns:

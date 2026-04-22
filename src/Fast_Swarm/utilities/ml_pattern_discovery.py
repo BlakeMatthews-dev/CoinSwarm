@@ -33,18 +33,14 @@ Channel #4 vs Channel #1:
 from __future__ import annotations
 
 import os
-import random
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
+# Heavy deps that are guaranteed in the runtime container per the Dockerfile.
+import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-
-# Heavy deps that are guaranteed in the runtime container per the Dockerfile.
-import numpy as np
-import pandas as pd
 
 # ============================================================================
 # Configuration
@@ -55,13 +51,22 @@ import pandas as pd
 # raw-price columns (sma_*, ema_*) excluded because they need
 # price-relative normalization that isn't worth the complexity here.
 ML_DISCOVERY_INDICATORS: tuple[str, ...] = (
-    "rsi_7", "rsi_14", "rsi_21",
-    "macd_line", "macd_signal", "macd_histogram",
+    "rsi_7",
+    "rsi_14",
+    "rsi_21",
+    "macd_line",
+    "macd_signal",
+    "macd_histogram",
     "bb_pct",
     "atr_14",
-    "adx_14", "plus_di", "minus_di",
-    "stoch_k", "stoch_d",
-    "cci_14", "cmf_20", "mfi_14",
+    "adx_14",
+    "plus_di",
+    "minus_di",
+    "stoch_k",
+    "stoch_d",
+    "cci_14",
+    "cmf_20",
+    "mfi_14",
     "fear_greed_value",
 )
 
@@ -75,11 +80,11 @@ SAMPLE_TARGET = int(os.getenv("ML_DISCOVERY_SAMPLE", "20000"))
 # near 0.5 and absolute spreads are smaller than they would be on the
 # natural ~10% winner distribution. Legacy thresholds (15% / 8%) were
 # calibrated against the natural distribution and are too tight here.
-MIN_TRADES_TOTAL = 1000           # Need at least this much classified data
-MIN_TRADES_PER_QUINTILE = 100     # Per-bucket min for quintile effectiveness
-MIN_TRADES_PER_QUADRANT = 200     # Per-quadrant min for pairwise affinity
-QUINTILE_SPREAD_THRESHOLD = 5.0   # % win-rate spread between best/worst quintile
-AFFINITY_LIFT_THRESHOLD = 3.0     # % win-rate lift over baseline for pairwise
+MIN_TRADES_TOTAL = 1000  # Need at least this much classified data
+MIN_TRADES_PER_QUINTILE = 100  # Per-bucket min for quintile effectiveness
+MIN_TRADES_PER_QUADRANT = 200  # Per-quadrant min for pairwise affinity
+QUINTILE_SPREAD_THRESHOLD = 5.0  # % win-rate spread between best/worst quintile
+AFFINITY_LIFT_THRESHOLD = 3.0  # % win-rate lift over baseline for pairwise
 
 # How many patterns to generate per run.
 MAX_SINGLE_PATTERNS = 30
@@ -141,12 +146,11 @@ class MLPatternDiscoveryService:
 
             result.winners = int(df["is_winner"].sum())
             result.losers = int(len(df) - result.winners)
-            print(
-                f"[MLDiscovery] Loaded {len(df)} trades "
-                f"({result.winners} winners, {result.losers} losers)"
-            )
+            print(f"[MLDiscovery] Loaded {len(df)} trades ({result.winners} winners, {result.losers} losers)")
 
-            usable_inds = [c for c in ML_DISCOVERY_INDICATORS if c in df.columns and df[c].notna().sum() >= MIN_TRADES_TOTAL]
+            usable_inds = [
+                c for c in ML_DISCOVERY_INDICATORS if c in df.columns and df[c].notna().sum() >= MIN_TRADES_TOTAL
+            ]
             result.indicators_used = len(usable_inds)
             if len(usable_inds) < 4:
                 result.error = f"Not enough usable indicators: {len(usable_inds)} < 4"
@@ -179,6 +183,7 @@ class MLPatternDiscoveryService:
             print(f"[MLDiscovery] Inserted {inserted}/{len(all_patterns)} patterns")
         except Exception as e:
             import traceback
+
             result.error = f"{type(e).__name__}: {e}"
             print(f"[MLDiscovery] FAILED: {result.error}")
             traceback.print_exc()
@@ -278,9 +283,7 @@ class MLPatternDiscoveryService:
             by_ts: dict[float, dict[str, Any]] = {}
             for cr in cand_rows:
                 ts_seconds = float(cr[0])
-                by_ts[ts_seconds] = {
-                    col: cr[i + 1] for i, col in enumerate(ML_DISCOVERY_INDICATORS)
-                }
+                by_ts[ts_seconds] = {col: cr[i + 1] for i, col in enumerate(ML_DISCOVERY_INDICATORS)}
 
             # Attach winner labels
             for ts_seconds, is_win in trade_list:
@@ -305,9 +308,7 @@ class MLPatternDiscoveryService:
     # Heatmap math
     # ------------------------------------------------------------------
 
-    def _compute_quintile_effectiveness(
-        self, df: pd.DataFrame, indicators: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    def _compute_quintile_effectiveness(self, df: pd.DataFrame, indicators: list[str]) -> dict[str, dict[str, Any]]:
         """
         For each indicator, bucket values into quintiles, compute win rate per
         bucket, return the bucket with the best win rate plus its spread vs
@@ -360,9 +361,7 @@ class MLPatternDiscoveryService:
             }
         return out
 
-    def _compute_pairwise_affinity(
-        self, df: pd.DataFrame, indicators: list[str]
-    ) -> list[dict[str, Any]]:
+    def _compute_pairwise_affinity(self, df: pd.DataFrame, indicators: list[str]) -> list[dict[str, Any]]:
         """
         Pairwise affinity. For each (col1, col2), median-split both, compute
         win rate in each of the four quadrants (HH/HL/LH/LL), find the
@@ -423,9 +422,7 @@ class MLPatternDiscoveryService:
     # Pattern generation
     # ------------------------------------------------------------------
 
-    def _generate_single_indicator_patterns(
-        self, quintile_effects: dict[str, dict[str, Any]]
-    ) -> list[dict[str, Any]]:
+    def _generate_single_indicator_patterns(self, quintile_effects: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         """One pattern per indicator with strong quintile spread."""
         # Sort by spread desc, take top N
         sorted_inds = sorted(
@@ -459,9 +456,7 @@ class MLPatternDiscoveryService:
             )
         return patterns
 
-    def _generate_affinity_patterns(
-        self, affinities: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
+    def _generate_affinity_patterns(self, affinities: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """One pattern per high-lift pairwise affinity."""
         patterns = []
         for aff in affinities[:MAX_AFFINITY_PATTERNS]:
@@ -506,9 +501,7 @@ class MLPatternDiscoveryService:
     # Persistence
     # ------------------------------------------------------------------
 
-    async def _persist_patterns(
-        self, session: AsyncSession, patterns: list[dict[str, Any]]
-    ) -> int:
+    async def _persist_patterns(self, session: AsyncSession, patterns: list[dict[str, Any]]) -> int:
         """
         Insert patterns one at a time. Each insert is its own savepoint so a
         single failure (e.g. on-conflict no-op) doesn't poison the others.
@@ -532,9 +525,7 @@ class MLPatternDiscoveryService:
                 exit_conditions = p["exit_conditions"]
                 symbol = p.get("symbol")
                 timeframe = p.get("timeframe")
-                entry_hash = canonical_pattern_hash(
-                    entry_conditions, exit_conditions, symbol, timeframe
-                )
+                entry_hash = canonical_pattern_hash(entry_conditions, exit_conditions, symbol, timeframe)
 
                 result = await session.execute(
                     text(

@@ -32,28 +32,34 @@ def load_and_align(symbol: str = "BTC") -> pl.DataFrame:
     df_4h = pl.read_parquet(DERIVATIVES_DIR / f"symbol={symbol}" / "timeframe=4h").sort("time")
     df_1d = pl.read_parquet(DERIVATIVES_DIR / f"symbol={symbol}" / "timeframe=1d").sort("time")
 
-    df_4h_join = df_4h.select([
-        pl.col("time").alias("tf_4h_time"),
-        pl.col("close_velocity_zscore").alias("tf_4h_vel"),
-        pl.col("close_acceleration_zscore").alias("tf_4h_acc"),
-        pl.col("adx_14_jerk_zscore").alias("tf_4h_adx_jerk"),
-    ])
+    df_4h_join = df_4h.select(
+        [
+            pl.col("time").alias("tf_4h_time"),
+            pl.col("close_velocity_zscore").alias("tf_4h_vel"),
+            pl.col("close_acceleration_zscore").alias("tf_4h_acc"),
+            pl.col("adx_14_jerk_zscore").alias("tf_4h_adx_jerk"),
+        ]
+    )
 
-    df_1d_join = df_1d.select([
-        pl.col("time").alias("tf_1d_time"),
-        pl.col("close_velocity_zscore").alias("tf_1d_vel"),
-        pl.col("close_acceleration_zscore").alias("tf_1d_acc"),
-        pl.col("adx_14_jerk_zscore").alias("tf_1d_adx_jerk"),
-    ])
+    df_1d_join = df_1d.select(
+        [
+            pl.col("time").alias("tf_1d_time"),
+            pl.col("close_velocity_zscore").alias("tf_1d_vel"),
+            pl.col("close_acceleration_zscore").alias("tf_1d_acc"),
+            pl.col("adx_14_jerk_zscore").alias("tf_1d_adx_jerk"),
+        ]
+    )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
     result = result.join_asof(df_1d_join, left_on="time", right_on="tf_1d_time", strategy="backward")
 
-    result = result.rename({
-        "close_velocity_zscore": "tf_1h_vel",
-        "close_acceleration_zscore": "tf_1h_acc",
-        "adx_14_jerk_zscore": "tf_1h_adx_jerk",
-    })
+    result = result.rename(
+        {
+            "close_velocity_zscore": "tf_1h_vel",
+            "close_acceleration_zscore": "tf_1h_acc",
+            "adx_14_jerk_zscore": "tf_1h_adx_jerk",
+        }
+    )
 
     return result
 
@@ -157,8 +163,9 @@ def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1, min_e
     max_dd *= 100
 
     # B&H max drawdown
-    bh_equity = [config.initial_capital * (rows[i].get("close", initial_price) / initial_price)
-                 for i in range(len(rows))]
+    bh_equity = [
+        config.initial_capital * (rows[i].get("close", initial_price) / initial_price) for i in range(len(rows))
+    ]
     bh_peak = bh_equity[0]
     bh_max_dd = 0
     for e in bh_equity:
@@ -172,8 +179,8 @@ def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1, min_e
     # Sortino (daily returns)
     daily_returns = []
     for i in range(24, len(equity), 24):
-        if equity[i-24] > 0:
-            daily_returns.append(equity[i] / equity[i-24] - 1)
+        if equity[i - 24] > 0:
+            daily_returns.append(equity[i] / equity[i - 24] - 1)
 
     neg_returns = [r for r in daily_returns if r < 0]
     downside_std = np.std(neg_returns) if neg_returns else 0.001
@@ -204,46 +211,71 @@ def main():
 
     tests = [
         # Baseline configs (no ADX filter)
-        ("Baseline (vel>1.5, acc<-3)", Config(
-            exit_vel_threshold=1.5,
-            exit_acc_threshold=-3.0,
-            adx_jerk_neutral_band=None,
-        ), 1, 1),
-
+        (
+            "Baseline (vel>1.5, acc<-3)",
+            Config(
+                exit_vel_threshold=1.5,
+                exit_acc_threshold=-3.0,
+                adx_jerk_neutral_band=None,
+            ),
+            1,
+            1,
+        ),
         # ADX jerk neutral |j| < 0.5
-        ("+ ADX jerk neutral |j|<0.5", Config(
-            exit_vel_threshold=1.5,
-            exit_acc_threshold=-3.0,
-            adx_jerk_neutral_band=0.5,
-        ), 1, 1),
-
+        (
+            "+ ADX jerk neutral |j|<0.5",
+            Config(
+                exit_vel_threshold=1.5,
+                exit_acc_threshold=-3.0,
+                adx_jerk_neutral_band=0.5,
+            ),
+            1,
+            1,
+        ),
         # ADX jerk neutral |j| < 1.0
-        ("+ ADX jerk neutral |j|<1.0", Config(
-            exit_vel_threshold=1.5,
-            exit_acc_threshold=-3.0,
-            adx_jerk_neutral_band=1.0,
-        ), 1, 1),
-
+        (
+            "+ ADX jerk neutral |j|<1.0",
+            Config(
+                exit_vel_threshold=1.5,
+                exit_acc_threshold=-3.0,
+                adx_jerk_neutral_band=1.0,
+            ),
+            1,
+            1,
+        ),
         # Aggressive exits WITHOUT filter
-        ("Aggressive (vel>0.5, acc<-1.5)", Config(
-            exit_vel_threshold=0.5,
-            exit_acc_threshold=-1.5,
-            adx_jerk_neutral_band=None,
-        ), 1, 1),
-
+        (
+            "Aggressive (vel>0.5, acc<-1.5)",
+            Config(
+                exit_vel_threshold=0.5,
+                exit_acc_threshold=-1.5,
+                adx_jerk_neutral_band=None,
+            ),
+            1,
+            1,
+        ),
         # Aggressive + ADX jerk neutral
-        ("Aggressive + ADX |j|<0.5", Config(
-            exit_vel_threshold=0.5,
-            exit_acc_threshold=-1.5,
-            adx_jerk_neutral_band=0.5,
-        ), 1, 1),
-
+        (
+            "Aggressive + ADX |j|<0.5",
+            Config(
+                exit_vel_threshold=0.5,
+                exit_acc_threshold=-1.5,
+                adx_jerk_neutral_band=0.5,
+            ),
+            1,
+            1,
+        ),
         # Aggressive + ADX jerk neutral (wider band)
-        ("Aggressive + ADX |j|<1.0", Config(
-            exit_vel_threshold=0.5,
-            exit_acc_threshold=-1.5,
-            adx_jerk_neutral_band=1.0,
-        ), 1, 1),
+        (
+            "Aggressive + ADX |j|<1.0",
+            Config(
+                exit_vel_threshold=0.5,
+                exit_acc_threshold=-1.5,
+                adx_jerk_neutral_band=1.0,
+            ),
+            1,
+            1,
+        ),
     ]
 
     print("\n" + "=" * 85)
@@ -257,11 +289,14 @@ def main():
     for name, config, min_exit, min_entry in tests:
         r = run_backtest(df, config, min_exit, min_entry)
         results.append((name, r))
-        print(f"{name:<35} {r['strategy_return']:>8.1f}% {r['alpha']:>+8.1f}% "
-              f"{r['max_dd']:>6.1f}% {r['sortino']:>8.2f} {r['exits']:>6}")
+        print(
+            f"{name:<35} {r['strategy_return']:>8.1f}% {r['alpha']:>+8.1f}% "
+            f"{r['max_dd']:>6.1f}% {r['sortino']:>8.2f} {r['exits']:>6}"
+        )
 
-    print(f"\n{'Buy & Hold':<35} {results[0][1]['buy_hold_return']:>8.1f}% {'---':>9} "
-          f"{results[0][1]['bh_max_dd']:>6.1f}%")
+    print(
+        f"\n{'Buy & Hold':<35} {results[0][1]['buy_hold_return']:>8.1f}% {'---':>9} {results[0][1]['bh_max_dd']:>6.1f}%"
+    )
 
     # Delta analysis
     print("\n" + "=" * 85)
@@ -272,26 +307,39 @@ def main():
     filtered = results[1][1]
 
     print("\nStrict + ADX Jerk Neutral Filter (|j|<0.5) vs Baseline:")
-    print(f"  Return:  {baseline['strategy_return']:.1f}% -> {filtered['strategy_return']:.1f}% "
-          f"(delta: {filtered['strategy_return'] - baseline['strategy_return']:+.1f}%)")
-    print(f"  Alpha:   {baseline['alpha']:+.1f}% -> {filtered['alpha']:+.1f}% "
-          f"(delta: {filtered['alpha'] - baseline['alpha']:+.1f}%)")
-    print(f"  MaxDD:   {baseline['max_dd']:.1f}% -> {filtered['max_dd']:.1f}% "
-          f"(delta: {filtered['max_dd'] - baseline['max_dd']:+.1f}%)")
-    print(f"  Sortino: {baseline['sortino']:.2f} -> {filtered['sortino']:.2f} "
-          f"(delta: {filtered['sortino'] - baseline['sortino']:+.2f})")
-    print(f"  Exits:   {baseline['exits']} -> {filtered['exits']} "
-          f"(delta: {filtered['exits'] - baseline['exits']:+d})")
+    print(
+        f"  Return:  {baseline['strategy_return']:.1f}% -> {filtered['strategy_return']:.1f}% "
+        f"(delta: {filtered['strategy_return'] - baseline['strategy_return']:+.1f}%)"
+    )
+    print(
+        f"  Alpha:   {baseline['alpha']:+.1f}% -> {filtered['alpha']:+.1f}% "
+        f"(delta: {filtered['alpha'] - baseline['alpha']:+.1f}%)"
+    )
+    print(
+        f"  MaxDD:   {baseline['max_dd']:.1f}% -> {filtered['max_dd']:.1f}% "
+        f"(delta: {filtered['max_dd'] - baseline['max_dd']:+.1f}%)"
+    )
+    print(
+        f"  Sortino: {baseline['sortino']:.2f} -> {filtered['sortino']:.2f} "
+        f"(delta: {filtered['sortino'] - baseline['sortino']:+.2f})"
+    )
+    print(f"  Exits:   {baseline['exits']} -> {filtered['exits']} (delta: {filtered['exits'] - baseline['exits']:+d})")
 
     agg_base = results[3][1]
     agg_filt = results[4][1]
     print("\nAggressive + ADX Filter (|j|<0.5) vs Aggressive Baseline:")
-    print(f"  Return:  {agg_base['strategy_return']:.1f}% -> {agg_filt['strategy_return']:.1f}% "
-          f"(delta: {agg_filt['strategy_return'] - agg_base['strategy_return']:+.1f}%)")
-    print(f"  MaxDD:   {agg_base['max_dd']:.1f}% -> {agg_filt['max_dd']:.1f}% "
-          f"(delta: {agg_filt['max_dd'] - agg_base['max_dd']:+.1f}%)")
-    print(f"  Sortino: {agg_base['sortino']:.2f} -> {agg_filt['sortino']:.2f} "
-          f"(delta: {agg_filt['sortino'] - agg_base['sortino']:+.2f})")
+    print(
+        f"  Return:  {agg_base['strategy_return']:.1f}% -> {agg_filt['strategy_return']:.1f}% "
+        f"(delta: {agg_filt['strategy_return'] - agg_base['strategy_return']:+.1f}%)"
+    )
+    print(
+        f"  MaxDD:   {agg_base['max_dd']:.1f}% -> {agg_filt['max_dd']:.1f}% "
+        f"(delta: {agg_filt['max_dd'] - agg_base['max_dd']:+.1f}%)"
+    )
+    print(
+        f"  Sortino: {agg_base['sortino']:.2f} -> {agg_filt['sortino']:.2f} "
+        f"(delta: {agg_filt['sortino'] - agg_base['sortino']:+.2f})"
+    )
 
 
 if __name__ == "__main__":

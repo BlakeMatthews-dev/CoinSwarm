@@ -22,18 +22,22 @@ def load_mtf(symbol: str = "ETH"):
     df_1d = pl.read_parquet(base_path / "timeframe=1d").sort("time")
 
     cols_to_join = [
-        "close_velocity_zscore", "close_acceleration_zscore",
-        "adx_14_jerk_zscore", "adx_14_velocity_zscore", "adx_14_acceleration_zscore",
-        "macd_histogram_velocity_zscore", "rsi_14_acceleration_zscore"
+        "close_velocity_zscore",
+        "close_acceleration_zscore",
+        "adx_14_jerk_zscore",
+        "adx_14_velocity_zscore",
+        "adx_14_acceleration_zscore",
+        "macd_histogram_velocity_zscore",
+        "rsi_14_acceleration_zscore",
     ]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")] +
-        [pl.col(c).alias(f"tf_4h_{c}") for c in cols_to_join if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")]
+        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols_to_join if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")] +
-        [pl.col(c).alias(f"tf_1d_{c}") for c in cols_to_join if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")]
+        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols_to_join if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -148,9 +152,11 @@ def run_backtest(df, exit_filter=None, entry_filter=None, min_exit_tf=1, min_ent
 # EXIT FILTERS (Top 4 from BTC analysis)
 # ============================================================
 
+
 def exit_adx_jerk_neg(row, tf):
     """adx_jerk < 0 - Best single filter"""
     return safe_get(row, f"tf_{tf}_adx_14_jerk_zscore") < 0
+
 
 def exit_adx_jerk_and_rsi(row, tf):
     """adx_jerk < 0 AND rsi_acc < -1.94"""
@@ -158,11 +164,13 @@ def exit_adx_jerk_and_rsi(row, tf):
     rsi = safe_get(row, f"tf_{tf}_rsi_14_acceleration_zscore") < -1.94
     return jerk and rsi
 
+
 def exit_adx_jerk_or_macd(row, tf):
     """adx_jerk < 0 OR macd_vel < 1.05 - Best risk-adjusted"""
     jerk = safe_get(row, f"tf_{tf}_adx_14_jerk_zscore") < 0
     macd = safe_get(row, f"tf_{tf}_macd_histogram_velocity_zscore") < 1.05
     return jerk or macd
+
 
 # No extra filter (base exit only)
 def exit_none(row, tf):
@@ -173,17 +181,21 @@ def exit_none(row, tf):
 # ENTRY FILTERS (Top 4 from BTC analysis)
 # ============================================================
 
+
 def entry_adx_acc_high(row, tf):
     """adx_acc > 0.67"""
     return safe_get(row, f"tf_{tf}_adx_14_acceleration_zscore") > 0.67
+
 
 def entry_adx_jerk_neg(row, tf):
     """adx_jerk < -0.32"""
     return safe_get(row, f"tf_{tf}_adx_14_jerk_zscore") < -0.32
 
+
 def entry_either(row, tf):
     """adx_acc > 0.67 OR adx_jerk < -0.32"""
     return entry_adx_acc_high(row, tf) or entry_adx_jerk_neg(row, tf)
+
 
 # No extra filter (base entry only)
 # entry_filter=None
@@ -250,7 +262,9 @@ def main(symbol: str = "ETH"):
 
     sorted_results = sorted(results.items(), key=lambda x: -x[1]["return"])
     for name, r in sorted_results:
-        print(f"{name:<40} {r['return']:>9.0f}% {r['alpha']:>+9.0f}% {r['max_dd']:>7.1f}% {r['sortino']:>8.2f} {r['exits']:>6}")
+        print(
+            f"{name:<40} {r['return']:>9.0f}% {r['alpha']:>+9.0f}% {r['max_dd']:>7.1f}% {r['sortino']:>8.2f} {r['exits']:>6}"
+        )
 
     # Best by different metrics
     print("\n" + "=" * 100)
@@ -290,7 +304,9 @@ def main(symbol: str = "ETH"):
         if name == en_part:
             _best_en_name, best_en_filt = name, filt
 
-    btc_result = run_backtest(df_btc, exit_filter=best_ex_filt, entry_filter=best_en_filt, min_exit_tf=1, min_entry_tf=1)
+    btc_result = run_backtest(
+        df_btc, exit_filter=best_ex_filt, entry_filter=best_en_filt, min_exit_tf=1, min_entry_tf=1
+    )
     sym_result = best_return[1]
 
     print(f"\nStrategy: {best_combo}")
@@ -305,5 +321,6 @@ def main(symbol: str = "ETH"):
 
 if __name__ == "__main__":
     import sys
+
     symbol = sys.argv[1] if len(sys.argv) > 1 else "ETH"
     main(symbol)

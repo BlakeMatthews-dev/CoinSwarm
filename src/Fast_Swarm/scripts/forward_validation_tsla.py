@@ -43,6 +43,7 @@ TF_COMBINATIONS = [
 # DATA LOADING
 # =============================================================================
 
+
 def load_tsla_timeframe(tf: str) -> pl.DataFrame:
     """Load TSLA test parquet for a given timeframe."""
     path = TSLA_DATA_DIR / f"TSLA_{tf}_test.parquet"
@@ -89,12 +90,7 @@ def load_mtf_tsla(tf1: str, tf2: str) -> pl.DataFrame:
     df_tf2_join = df_tf2.select(tf2_select)
 
     # Join TF2 onto TF1
-    result = df_tf1.join_asof(
-        df_tf2_join,
-        left_on="timestamp",
-        right_on=f"tf_{tf2}_time",
-        strategy="backward"
-    )
+    result = df_tf1.join_asof(df_tf2_join, left_on="timestamp", right_on=f"tf_{tf2}_time", strategy="backward")
 
     # Rename TF1 columns for consistency
     for c in tf1_deriv_cols:
@@ -115,6 +111,7 @@ def load_mtf_tsla(tf1: str, tf2: str) -> pl.DataFrame:
 # =============================================================================
 # MARKET STATE CONVERSION
 # =============================================================================
+
 
 def row_to_market_state(row: dict, tf1: str, tf2: str) -> MarketState:
     """Convert dataframe row to MarketState for bear protection evaluation."""
@@ -158,15 +155,16 @@ def row_to_market_state(row: dict, tf1: str, tf2: str) -> MarketState:
 # VALIDATION TEST
 # =============================================================================
 
+
 def run_validation(tf1: str, tf2: str) -> dict:
     """
     Run bear protection validation for a single TF combination.
 
     Returns metrics about regime detection on TSLA data.
     """
-    print(f"\n{'='*70}")
+    print(f"\n{'=' * 70}")
     print(f"TESTING: TF1={tf1}, TF2={tf2}")
-    print("="*70)
+    print("=" * 70)
 
     # Load data
     df = load_mtf_tsla(tf1, tf2)
@@ -196,8 +194,8 @@ def run_validation(tf1: str, tf2: str) -> dict:
         regime_counts[result.regime] += 1
 
         # Track return during this candle
-        if i > 0 and "close" in row and "close" in rows[i-1]:
-            prev_close = rows[i-1]["close"]
+        if i > 0 and "close" in row and "close" in rows[i - 1]:
+            prev_close = rows[i - 1]["close"]
             curr_close = row["close"]
             if prev_close and curr_close and prev_close > 0:
                 ret = (curr_close - prev_close) / prev_close
@@ -206,20 +204,22 @@ def run_validation(tf1: str, tf2: str) -> dict:
         # Track regime changes
         if result.regime != last_regime:
             price = row.get("close", 0)
-            regime_changes.append({
-                "time": row.get("timestamp"),
-                "from": last_regime.value if last_regime else "INIT",
-                "to": result.regime.value,
-                "trigger": result.triggered_by,
-                "price": price,
-            })
+            regime_changes.append(
+                {
+                    "time": row.get("timestamp"),
+                    "from": last_regime.value if last_regime else "INIT",
+                    "to": result.regime.value,
+                    "trigger": result.triggered_by,
+                    "price": price,
+                }
+            )
             last_regime = result.regime
 
     # Calculate metrics
     total = sum(regime_counts.values())
 
     print("\n  REGIME DISTRIBUTION:")
-    print("  " + "-"*50)
+    print("  " + "-" * 50)
     for regime, count in sorted(regime_counts.items(), key=lambda x: -x[1]):
         pct = count / total * 100 if total > 0 else 0
         print(f"    {regime.value:<12} {count:>6} candles ({pct:>5.1f}%)")
@@ -231,7 +231,7 @@ def run_validation(tf1: str, tf2: str) -> dict:
 
     # Calculate average returns by regime
     print("\n  RETURNS BY REGIME:")
-    print("  " + "-"*50)
+    print("  " + "-" * 50)
     regime_perf = {}
     for regime in [Regime.DEFENSIVE, Regime.NEUTRAL, Regime.AGGRESSIVE]:
         rets = regime_returns[regime]
@@ -247,10 +247,10 @@ def run_validation(tf1: str, tf2: str) -> dict:
     # Show recent regime changes
     if regime_changes:
         print("\n  RECENT REGIME CHANGES:")
-        print("  " + "-"*50)
+        print("  " + "-" * 50)
         for rc in regime_changes[-5:]:
             t = rc["time"]
-            if hasattr(t, 'strftime'):
+            if hasattr(t, "strftime"):
                 t_str = t.strftime("%Y-%m-%d %H:%M")
             else:
                 t_str = str(t)[:16]
@@ -279,10 +279,11 @@ def run_validation(tf1: str, tf2: str) -> dict:
 # MAIN
 # =============================================================================
 
+
 def main():
-    print("="*70)
+    print("=" * 70)
     print("TSLA FORWARD VALIDATION - BEAR PROTECTION")
-    print("="*70)
+    print("=" * 70)
     print()
     print("*** THIS IS OUT-OF-SAMPLE VALIDATION ***")
     print("*** Testing BTC/ETH-discovered thresholds on equity data ***")
@@ -317,16 +318,17 @@ def main():
         except Exception as e:
             print(f"\n  ERROR: {e}")
             import traceback
+
             traceback.print_exc()
             results.append({"tf1": tf1, "tf2": tf2, "error": str(e)})
 
     # Summary
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("FORWARD VALIDATION SUMMARY")
-    print("="*70)
+    print("=" * 70)
     print()
     print(f"{'TF Combo':<15} {'Candles':>8} {'Changes':>8} {'Sw/Day':>8} {'Defense':>10}")
-    print("-"*55)
+    print("-" * 55)
 
     for r in results:
         if "error" in r:
@@ -335,12 +337,14 @@ def main():
 
         combo = f"{r['tf1']}/{r['tf2']}"
         defense_str = "WORKS" if r["defense_works"] else "CHECK"
-        print(f"{combo:<15} {r['total_candles']:>8} {r['regime_changes']:>8} {r['switches_per_day']:>8.2f} {defense_str:>10}")
+        print(
+            f"{combo:<15} {r['total_candles']:>8} {r['regime_changes']:>8} {r['switches_per_day']:>8.2f} {defense_str:>10}"
+        )
 
     # Final verdict
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("VALIDATION VERDICT")
-    print("="*70)
+    print("=" * 70)
 
     working_combos = [r for r in results if r.get("defense_works", False)]
 

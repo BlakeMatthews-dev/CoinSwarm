@@ -27,21 +27,62 @@ JERK_THRESH = -0.5
 
 # Timeframe pairs to test (short_tf, long_tf)
 TF_PAIRS = [
-    ("1h", "4h"),    # Current baseline
-    ("1h", "6h"),    # Medium spread
-    ("4h", "6h"),    # Close together
-    ("4h", "1d"),    # Medium + slow
-    ("6h", "1d"),    # Slow pair
-    ("1h", "1d"),    # Wide spread
+    ("1h", "4h"),  # Current baseline
+    ("1h", "6h"),  # Medium spread
+    ("4h", "6h"),  # Close together
+    ("4h", "1d"),  # Medium + slow
+    ("6h", "1d"),  # Slow pair
+    ("1h", "1d"),  # Wide spread
 ]
 
 # Stock symbols (downloaded from Yahoo)
 SYMBOLS = [
-    "AAPL", "MSFT", "GOOGL", "NVDA", "AMZN", "META", "TSLA", "BRK-B",
-    "JPM", "V", "UNH", "XOM", "JNJ", "WMT", "MA", "PG", "HD", "CVX",
-    "MRK", "ABBV", "KO", "PEP", "COST", "BAC", "AVGO", "TMO", "MCD",
-    "CSCO", "ACN", "ABT", "LLY", "DHR", "NKE", "ORCL", "TXN", "NEE",
-    "PM", "UPS", "MS", "RTX", "HON", "IBM", "QCOM", "LOW", "GS", "CAT"
+    "AAPL",
+    "MSFT",
+    "GOOGL",
+    "NVDA",
+    "AMZN",
+    "META",
+    "TSLA",
+    "BRK-B",
+    "JPM",
+    "V",
+    "UNH",
+    "XOM",
+    "JNJ",
+    "WMT",
+    "MA",
+    "PG",
+    "HD",
+    "CVX",
+    "MRK",
+    "ABBV",
+    "KO",
+    "PEP",
+    "COST",
+    "BAC",
+    "AVGO",
+    "TMO",
+    "MCD",
+    "CSCO",
+    "ACN",
+    "ABT",
+    "LLY",
+    "DHR",
+    "NKE",
+    "ORCL",
+    "TXN",
+    "NEE",
+    "PM",
+    "UPS",
+    "MS",
+    "RTX",
+    "HON",
+    "IBM",
+    "QCOM",
+    "LOW",
+    "GS",
+    "CAT",
 ]
 
 
@@ -197,9 +238,9 @@ def backtest_tf_pair(symbol: str, tf1: str, tf2: str) -> dict:
 
 
 def run_timeframe_grid():
-    print("="*100)
+    print("=" * 100)
     print("STOCK TIMEFRAME GRID SEARCH: Finding Optimal TF Combinations")
-    print("="*100)
+    print("=" * 100)
     print()
     print("Testing AJ config (acc < -1.5, jerk < -0.5) across timeframe pairs")
     print("Requires BOTH timeframes to show DEFENSIVE for signal to fire")
@@ -242,12 +283,12 @@ def run_timeframe_grid():
     print()
 
     # Aggregate by TF pair
-    print("="*100)
+    print("=" * 100)
     print("RESULTS BY TIMEFRAME PAIR")
-    print("="*100)
+    print("=" * 100)
     print()
     print(f"{'TF Pair':<12} {'Avg ROI':>12} {'Win':>8} {'Win%':>8} {'Avg DD':>12} {'Def%':>8}")
-    print("-"*70)
+    print("-" * 70)
 
     tf_summaries = {}
     for tf1, tf2 in TF_PAIRS:
@@ -270,26 +311,30 @@ def run_timeframe_grid():
                 "avg_def": avg_def,
             }
 
-            print(f"{pair_name:<12} {avg_roi:>+11.1f}% {win_count:>5}/{len(pair_results):<2} {win_pct:>7.1f}% {avg_dd:>+11.1f}% {avg_def:>7.1f}%")
+            print(
+                f"{pair_name:<12} {avg_roi:>+11.1f}% {win_count:>5}/{len(pair_results):<2} {win_pct:>7.1f}% {avg_dd:>+11.1f}% {avg_def:>7.1f}%"
+            )
 
     # Sort by average ROI diff
     print()
-    print("="*100)
+    print("=" * 100)
     print("RANKING: Best to Worst TF Pairs")
-    print("="*100)
+    print("=" * 100)
     print()
 
     sorted_pairs = sorted(tf_summaries.items(), key=lambda x: x[1]["avg_roi"], reverse=True)
 
     for rank, (pair_name, summary) in enumerate(sorted_pairs, 1):
         status = "BEST" if rank == 1 else ("BASELINE" if pair_name == "1h/4h" else "")
-        print(f"  {rank}. {pair_name:<10}: {summary['avg_roi']:>+6.1f}% avg ROI diff, {summary['win_pct']:>5.1f}% win rate  {status}")
+        print(
+            f"  {rank}. {pair_name:<10}: {summary['avg_roi']:>+6.1f}% avg ROI diff, {summary['win_pct']:>5.1f}% win rate  {status}"
+        )
 
     # Compare to baseline
     print()
-    print("="*100)
+    print("=" * 100)
     print("COMPARISON TO BASELINE (1h/4h)")
-    print("="*100)
+    print("=" * 100)
     print()
 
     baseline = tf_summaries.get("1h/4h", {})
@@ -303,9 +348,9 @@ def run_timeframe_grid():
 
     # Signal frequency analysis
     print()
-    print("="*100)
+    print("=" * 100)
     print("SIGNAL FREQUENCY ANALYSIS")
-    print("="*100)
+    print("=" * 100)
     print()
     print("Lower = fewer signals = more conservative")
     print()
@@ -315,9 +360,9 @@ def run_timeframe_grid():
 
     # Top 5 best individual stocks per TF pair
     print()
-    print("="*100)
+    print("=" * 100)
     print("TOP 5 STOCKS BY TF PAIR (ROI DIFF)")
-    print("="*100)
+    print("=" * 100)
     print()
 
     for tf1, tf2 in TF_PAIRS[:3]:  # Top 3 TF pairs
@@ -332,9 +377,9 @@ def run_timeframe_grid():
 
     # Final recommendation
     print()
-    print("="*100)
+    print("=" * 100)
     print("RECOMMENDATION FOR STOCKS")
-    print("="*100)
+    print("=" * 100)
     print()
 
     if sorted_pairs:
@@ -348,7 +393,9 @@ def run_timeframe_grid():
             print(f"  Win rate: {best_summary['win_pct']:.1f}%")
         elif best_summary["avg_roi"] > baseline_summary.get("avg_roi", 0) + 5:
             print(f"CONSIDER SWITCHING TO: {best_pair}")
-            print(f"  Avg ROI diff: {best_summary['avg_roi']:+.1f}% (vs {baseline_summary.get('avg_roi', 0):+.1f}% baseline)")
+            print(
+                f"  Avg ROI diff: {best_summary['avg_roi']:+.1f}% (vs {baseline_summary.get('avg_roi', 0):+.1f}% baseline)"
+            )
             print(f"  Win rate: {best_summary['win_pct']:.1f}% (vs {baseline_summary.get('win_pct', 0):.1f}% baseline)")
             print(f"  Improvement: {best_summary['avg_roi'] - baseline_summary.get('avg_roi', 0):+.1f}%")
         else:
@@ -357,14 +404,16 @@ def run_timeframe_grid():
 
     # Compare to crypto results
     print()
-    print("="*100)
+    print("=" * 100)
     print("CRYPTO VS STOCKS COMPARISON")
-    print("="*100)
+    print("=" * 100)
     print()
     print("Crypto 1h/4h baseline: +994.0% avg ROI diff, 100% win rate (3/3)")
     if "1h/4h" in tf_summaries:
         s = tf_summaries["1h/4h"]
-        print(f"Stock  1h/4h baseline: {s['avg_roi']:+.1f}% avg ROI diff, {s['win_pct']:.1f}% win rate ({s['win_count']}/{s['total']})")
+        print(
+            f"Stock  1h/4h baseline: {s['avg_roi']:+.1f}% avg ROI diff, {s['win_pct']:.1f}% win rate ({s['win_count']}/{s['total']})"
+        )
 
 
 if __name__ == "__main__":

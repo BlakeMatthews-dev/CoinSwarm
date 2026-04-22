@@ -21,6 +21,7 @@ sys.path.insert(0, r"c:\fast_swarm\src")
 
 if sys.platform == "win32":
     import asyncio
+
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from sqlalchemy import bindparam, create_engine, text
@@ -37,6 +38,7 @@ UNRESOLVABLE_INDICATORS = [
     "pvi_ema",
     "ui_14",
 ]
+
 
 def main():
     engine = create_engine(SYNC_DATABASE_URL)
@@ -76,29 +78,31 @@ def main():
         print(f"[DELETE] Found {len(patterns)} patterns with unresolvable indicators:")
         print("-" * 80)
         for p in patterns:
-            print(f"  {p.pattern_id[:12]}  {p.status:<10} {p.symbol or 'any':<12} {p.timeframe or '?':<5} {p.name[:50]}")
+            print(
+                f"  {p.pattern_id[:12]}  {p.status:<10} {p.symbol or 'any':<12} {p.timeframe or '?':<5} {p.name[:50]}"
+            )
         print("-" * 80)
 
         # Delete them
         pattern_ids = [p.pattern_id for p in patterns]
 
         # Delete from child tables first (FK constraints)
-        del_embeddings = text(
-            "DELETE FROM pattern_embeddings WHERE pattern_id IN :ids"
-        ).bindparams(bindparam("ids", expanding=True))
+        del_embeddings = text("DELETE FROM pattern_embeddings WHERE pattern_id IN :ids").bindparams(
+            bindparam("ids", expanding=True)
+        )
         r1 = session.execute(del_embeddings, {"ids": pattern_ids})
         print(f"\n[DELETE] Removed {r1.rowcount} pattern_embeddings rows")
 
-        del_backtests = text(
-            "DELETE FROM backtest_results WHERE pattern_id IN :ids"
-        ).bindparams(bindparam("ids", expanding=True))
+        del_backtests = text("DELETE FROM backtest_results WHERE pattern_id IN :ids").bindparams(
+            bindparam("ids", expanding=True)
+        )
         r2 = session.execute(del_backtests, {"ids": pattern_ids})
         print(f"[DELETE] Removed {r2.rowcount} backtest_results rows")
 
         # Now delete the patterns themselves
-        del_patterns = text(
-            "DELETE FROM patterns WHERE pattern_id IN :ids"
-        ).bindparams(bindparam("ids", expanding=True))
+        del_patterns = text("DELETE FROM patterns WHERE pattern_id IN :ids").bindparams(
+            bindparam("ids", expanding=True)
+        )
         r3 = session.execute(del_patterns, {"ids": pattern_ids})
         session.commit()
 

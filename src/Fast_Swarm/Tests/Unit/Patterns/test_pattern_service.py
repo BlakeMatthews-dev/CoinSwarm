@@ -66,8 +66,12 @@ def _make_pattern_dict(
         "backtest_count": number_of_runs,
         "status": status,
         "origin": "technical",
-        "entry_conditions": entry_conditions if entry_conditions is not None else [{"indicator": "rsi", "min": 20, "max": 30}],
-        "exit_conditions": exit_conditions if exit_conditions is not None else [{"indicator": "rsi", "min": 70, "max": 80}],
+        "entry_conditions": entry_conditions
+        if entry_conditions is not None
+        else [{"indicator": "rsi", "min": 20, "max": 30}],
+        "exit_conditions": exit_conditions
+        if exit_conditions is not None
+        else [{"indicator": "rsi", "min": 70, "max": 80}],
         "generation": 1,
         "assets_tested": kwargs.pop("assets_tested", []),
         "timeframes_tested": kwargs.pop("timeframes_tested", []),
@@ -410,10 +414,7 @@ class TestTierAssignment:
 
     def test_get_tiers_by_quintile_correct_distribution(self):
         """10 patterns should distribute as 2 per quintile (tiers 1-5)."""
-        patterns = [
-            {"pattern_id": f"p-{i}", "fitness_score": 100 - i * 10}
-            for i in range(10)
-        ]
+        patterns = [{"pattern_id": f"p-{i}", "fitness_score": 100 - i * 10} for i in range(10)]
         tiers = get_tiers_by_quintile(patterns)
 
         assert len(tiers) == 10
@@ -509,7 +510,9 @@ class TestPromotionDemotion:
     def test_should_promote_tier_3_to_2(self):
         """Tier 3 with fitness >= 60 and enough trades should promote to tier 2."""
         pattern = _make_pattern_dict(
-            tier=3, fitness_score=65, number_of_runs=30,
+            tier=3,
+            fitness_score=65,
+            number_of_runs=30,
         )
         result = should_promote_dict(pattern)
         assert result == 2
@@ -517,7 +520,9 @@ class TestPromotionDemotion:
     def test_should_promote_tier_2_to_1(self):
         """Tier 2 with fitness >= 80 and enough trades should promote to tier 1."""
         pattern = _make_pattern_dict(
-            tier=2, fitness_score=85, number_of_runs=30,
+            tier=2,
+            fitness_score=85,
+            number_of_runs=30,
         )
         result = should_promote_dict(pattern)
         assert result == 1
@@ -525,7 +530,9 @@ class TestPromotionDemotion:
     def test_should_not_promote_insufficient_trades(self):
         """Pattern with too few trades should not promote regardless of fitness."""
         pattern = _make_pattern_dict(
-            tier=3, fitness_score=90, number_of_runs=MIN_TRADES_FOR_PROMOTION - 1,
+            tier=3,
+            fitness_score=90,
+            number_of_runs=MIN_TRADES_FOR_PROMOTION - 1,
         )
         result = should_promote_dict(pattern)
         assert result is None
@@ -602,10 +609,7 @@ class TestBatchOperations:
 
     def test_selection_pressure_culls_low_fitness(self):
         """Selection pressure should cull patterns below fitness threshold."""
-        patterns = [
-            _make_pattern_dict(pattern_id=f"p-{i}", fitness_score=i * 10)
-            for i in range(10)
-        ]
+        patterns = [_make_pattern_dict(pattern_id=f"p-{i}", fitness_score=i * 10) for i in range(10)]
         result = apply_selection_pressure_dict(patterns)
 
         # Patterns with fitness < 40 should be culled
@@ -615,10 +619,7 @@ class TestBatchOperations:
 
     def test_selection_pressure_clones_top_performers(self):
         """Selection pressure should clone top 20% of patterns."""
-        patterns = [
-            _make_pattern_dict(pattern_id=f"p-{i}", fitness_score=50 + i * 5)
-            for i in range(10)
-        ]
+        patterns = [_make_pattern_dict(pattern_id=f"p-{i}", fitness_score=50 + i * 5) for i in range(10)]
 
         with patch(
             "Fast_Swarm.Patterns.Services.pattern_service.mutate_pattern_dict",
@@ -656,24 +657,36 @@ class TestFitnessCalculation:
     def test_fitness_perfect_scores(self):
         """Perfect metrics should yield high (but capped) fitness."""
         fitness = calculate_pattern_fitness(
-            roi_pct=50, sharpe_ratio=3, win_rate=1.0, trade_count=200,
+            roi_pct=50,
+            sharpe_ratio=3,
+            win_rate=1.0,
+            trade_count=200,
         )
         assert fitness == pytest.approx(100.0, abs=1.0)
 
     def test_fitness_terrible_scores(self):
         """Terrible metrics should yield low fitness."""
         fitness = calculate_pattern_fitness(
-            roi_pct=-50, sharpe_ratio=-3, win_rate=0.0, trade_count=0,
+            roi_pct=-50,
+            sharpe_ratio=-3,
+            win_rate=0.0,
+            trade_count=0,
         )
         assert fitness == 0.0
 
     def test_fitness_capped_at_bounds(self):
         """Fitness should always be in [0, 100] regardless of extreme inputs."""
         fitness_high = calculate_pattern_fitness(
-            roi_pct=500, sharpe_ratio=50, win_rate=1.0, trade_count=10000,
+            roi_pct=500,
+            sharpe_ratio=50,
+            win_rate=1.0,
+            trade_count=10000,
         )
         fitness_low = calculate_pattern_fitness(
-            roi_pct=-500, sharpe_ratio=-50, win_rate=0.0, trade_count=0,
+            roi_pct=-500,
+            sharpe_ratio=-50,
+            win_rate=0.0,
+            trade_count=0,
             max_drawdown_pct=100,
         )
         assert 0 <= fitness_high <= 100
@@ -682,11 +695,17 @@ class TestFitnessCalculation:
     def test_fitness_drawdown_penalty(self):
         """Higher drawdown should reduce fitness."""
         fitness_no_dd = calculate_pattern_fitness(
-            roi_pct=20, sharpe_ratio=1.5, win_rate=0.6, trade_count=50,
+            roi_pct=20,
+            sharpe_ratio=1.5,
+            win_rate=0.6,
+            trade_count=50,
             max_drawdown_pct=0,
         )
         fitness_high_dd = calculate_pattern_fitness(
-            roi_pct=20, sharpe_ratio=1.5, win_rate=0.6, trade_count=50,
+            roi_pct=20,
+            sharpe_ratio=1.5,
+            win_rate=0.6,
+            trade_count=50,
             max_drawdown_pct=30,
         )
         assert fitness_no_dd > fitness_high_dd
@@ -739,9 +758,7 @@ class TestEvolution:
             # Run many times to exercise the swap path
             for _ in range(50):
                 mutated = mutate_condition_dict(condition, mutation_rate=0.20)
-                assert mutated["min"] <= mutated["max"], (
-                    f"min={mutated['min']} > max={mutated['max']}"
-                )
+                assert mutated["min"] <= mutated["max"], f"min={mutated['min']} > max={mutated['max']}"
 
     def test_crossover_patterns_dict_combines_conditions(self):
         """Crossover should combine entry/exit conditions from both parents."""

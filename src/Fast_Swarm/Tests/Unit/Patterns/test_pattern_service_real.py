@@ -235,10 +235,7 @@ class TestPatternTiers:
             patterns.append(p)
         await db_session.flush()
 
-        pattern_dicts = [
-            {"pattern_id": p.pattern_id, "fitness_score": float(p.fitness_score)}
-            for p in patterns
-        ]
+        pattern_dicts = [{"pattern_id": p.pattern_id, "fitness_score": float(p.fitness_score)} for p in patterns]
         tiers = get_tiers_by_quintile(pattern_dicts)
 
         assert len(tiers) == 10
@@ -284,10 +281,7 @@ class TestPatternTiers:
         await db_session.flush()
 
         # Initial tiers
-        dicts = [
-            {"pattern_id": p.pattern_id, "fitness_score": float(p.fitness_score)}
-            for p in patterns
-        ]
+        dicts = [{"pattern_id": p.pattern_id, "fitness_score": float(p.fitness_score)} for p in patterns]
         initial_tiers = get_tiers_by_quintile(dicts)
 
         # Pattern with fitness=90 should be tier 1
@@ -298,10 +292,7 @@ class TestPatternTiers:
         await update_pattern(db_session, top_pattern.pattern_id, fitness_score=5.0)
         await db_session.refresh(top_pattern)
 
-        dicts2 = [
-            {"pattern_id": p.pattern_id, "fitness_score": float(p.fitness_score)}
-            for p in patterns
-        ]
+        dicts2 = [{"pattern_id": p.pattern_id, "fitness_score": float(p.fitness_score)} for p in patterns]
         new_tiers = get_tiers_by_quintile(dicts2)
         assert new_tiers[top_pattern.pattern_id] == 5
 

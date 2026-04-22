@@ -149,9 +149,7 @@ class ApprovalQueueService:
             "message": "Trade recorded as paper trade only",
         }
 
-    async def _handle_approval_mode(
-        self, session: AsyncSession, trade: PendingTrade
-    ) -> dict:
+    async def _handle_approval_mode(self, session: AsyncSession, trade: PendingTrade) -> dict:
         """
         Handle trade in APPROVAL mode.
 
@@ -191,9 +189,7 @@ class ApprovalQueueService:
             "message": "Trade queued for approval",
         }
 
-    async def _handle_full_auto(
-        self, session: AsyncSession, trade: PendingTrade
-    ) -> dict:
+    async def _handle_full_auto(self, session: AsyncSession, trade: PendingTrade) -> dict:
         """Handle trade in FULL_AUTO mode - execute immediately as limit order."""
         trade.status = ApprovalStatus.AUTO_EXECUTED
         result = await self._execute_as_limit_order(session, trade)
@@ -205,9 +201,7 @@ class ApprovalQueueService:
             "message": "Trade auto-executed in FULL_AUTO mode",
         }
 
-    async def _execute_as_limit_order(
-        self, session: AsyncSession, trade: PendingTrade
-    ) -> dict:
+    async def _execute_as_limit_order(self, session: AsyncSession, trade: PendingTrade) -> dict:
         """
         Execute a trade as a limit order with buffer.
 
@@ -267,9 +261,7 @@ class ApprovalQueueService:
     # APPROVAL QUEUE MANAGEMENT
     # =========================================================================
 
-    async def get_pending_trades(
-        self, agent_id: str | None = None
-    ) -> list[dict]:
+    async def get_pending_trades(self, agent_id: str | None = None) -> list[dict]:
         """Get all pending trades, optionally filtered by agent."""
         await self._cleanup_expired()
 
@@ -288,9 +280,7 @@ class ApprovalQueueService:
 
         return result
 
-    async def approve_trade(
-        self, session: AsyncSession, trade_id: str
-    ) -> dict:
+    async def approve_trade(self, session: AsyncSession, trade_id: str) -> dict:
         """
         Approve a pending trade and execute it as a limit order.
 
@@ -352,9 +342,7 @@ class ApprovalQueueService:
             "reason": reason,
         }
 
-    async def approve_all(
-        self, session: AsyncSession, agent_id: str
-    ) -> dict:
+    async def approve_all(self, session: AsyncSession, agent_id: str) -> dict:
         """Approve all pending trades for an agent."""
         await self._cleanup_expired()
 
@@ -432,8 +420,7 @@ class ApprovalQueueService:
             # Remove all non-pending trades
             for agent_id in list(self.pending_queues.keys()):
                 self.pending_queues[agent_id] = [
-                    t for t in self.pending_queues[agent_id]
-                    if t.status == ApprovalStatus.PENDING
+                    t for t in self.pending_queues[agent_id] if t.status == ApprovalStatus.PENDING
                 ]
 
         return count

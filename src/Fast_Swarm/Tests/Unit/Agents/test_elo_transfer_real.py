@@ -372,8 +372,12 @@ class TestCalculateTrioTransfers:
         votes = []
         for cid in coach_ids:
             vote = await _create_vote(
-                db_session, leg.leg_id, trio_id, cid,
-                direction=1, confidence=0.8,
+                db_session,
+                leg.leg_id,
+                trio_id,
+                cid,
+                direction=1,
+                confidence=0.8,
             )
             votes.append(vote)
 
@@ -511,8 +515,12 @@ class TestCalculateTrioTransfers:
         for leg_type in ["entry", "exit", "flip"]:
             leg = await _create_trade_leg(db_session, trio_id, leg_type=leg_type)
             vote = await _create_vote(
-                db_session, leg.leg_id, trio_id, coach_id,
-                direction=1, confidence=1.0,
+                db_session,
+                leg.leg_id,
+                trio_id,
+                coach_id,
+                direction=1,
+                confidence=1.0,
             )
 
             result = calculate_trio_transfers(
@@ -525,9 +533,7 @@ class TestCalculateTrioTransfers:
             # 2x weight: K_BASE * sqrt(1) * 1.0 * 2.0 = 64
             expected_base = ELO_K_BASE * 1.0 * 1.0 * 2.0
             tax_per_coach = BACKTEST_ELO_TAX / 3.0
-            assert result.outcomes[0].elo_change == pytest.approx(
-                expected_base - tax_per_coach, abs=0.01
-            )
+            assert result.outcomes[0].elo_change == pytest.approx(expected_base - tax_per_coach, abs=0.01)
 
     @pytest.mark.requires_db
     @pytest.mark.asyncio
@@ -544,8 +550,12 @@ class TestCalculateTrioTransfers:
         for leg_type in ["add", "trim"]:
             leg = await _create_trade_leg(db_session, trio_id, leg_type=leg_type)
             vote = await _create_vote(
-                db_session, leg.leg_id, trio_id, coach_id,
-                direction=1, confidence=1.0,
+                db_session,
+                leg.leg_id,
+                trio_id,
+                coach_id,
+                direction=1,
+                confidence=1.0,
             )
 
             result = calculate_trio_transfers(
@@ -558,9 +568,7 @@ class TestCalculateTrioTransfers:
             # 1x weight: K_BASE * sqrt(1) * 1.0 * 1.0 = 32
             expected_base = ELO_K_BASE * 1.0 * 1.0 * 1.0
             tax_per_coach = BACKTEST_ELO_TAX / 3.0
-            assert result.outcomes[0].elo_change == pytest.approx(
-                expected_base - tax_per_coach, abs=0.01
-            )
+            assert result.outcomes[0].elo_change == pytest.approx(expected_base - tax_per_coach, abs=0.01)
 
 
 # ============================================================================
@@ -591,7 +599,10 @@ class TestApplyEloTransfers:
             votes.append(v)
 
         transfer_result = calculate_trio_transfers(
-            votes=votes, pnl_pct=2.0, price_change_pct=2.0, leg_type="entry",
+            votes=votes,
+            pnl_pct=2.0,
+            price_change_pct=2.0,
+            leg_type="entry",
         )
 
         transfers = await apply_elo_transfers(db_session, transfer_result, trio_id)
@@ -606,9 +617,7 @@ class TestApplyEloTransfers:
         assert tax_transfers[0].to_entity_id == "void"
 
         # Verify records are in DB
-        result = await db_session.exec(
-            select(ELOTransfer).where(ELOTransfer.trio_id == trio_id)
-        )
+        result = await db_session.exec(select(ELOTransfer).where(ELOTransfer.trio_id == trio_id))
         db_transfers = list(result.all())
         assert len(db_transfers) == 4
 
@@ -629,19 +638,25 @@ class TestApplyEloTransfers:
         leg = await _create_trade_leg(db_session, trio_id)
 
         vote = await _create_vote(
-            db_session, leg.leg_id, trio_id, coach_id, direction=1, confidence=1.0,
+            db_session,
+            leg.leg_id,
+            trio_id,
+            coach_id,
+            direction=1,
+            confidence=1.0,
         )
 
         transfer_result = calculate_trio_transfers(
-            votes=[vote], pnl_pct=4.0, price_change_pct=4.0, leg_type="entry",
+            votes=[vote],
+            pnl_pct=4.0,
+            price_change_pct=4.0,
+            leg_type="entry",
         )
 
         await apply_elo_transfers(db_session, transfer_result, trio_id)
 
         # Re-fetch coach from DB
-        result = await db_session.exec(
-            select(Coach).where(Coach.coach_id == coach_id)
-        )
+        result = await db_session.exec(select(Coach).where(Coach.coach_id == coach_id))
         updated_coach = result.first()
         assert updated_coach is not None
 
@@ -665,19 +680,25 @@ class TestApplyEloTransfers:
         leg = await _create_trade_leg(db_session, trio_id)
 
         vote = await _create_vote(
-            db_session, leg.leg_id, trio_id, coach_id, direction=1, confidence=1.0,
+            db_session,
+            leg.leg_id,
+            trio_id,
+            coach_id,
+            direction=1,
+            confidence=1.0,
         )
 
         # Big loss
         transfer_result = calculate_trio_transfers(
-            votes=[vote], pnl_pct=-25.0, price_change_pct=-25.0, leg_type="entry",
+            votes=[vote],
+            pnl_pct=-25.0,
+            price_change_pct=-25.0,
+            leg_type="entry",
         )
 
         await apply_elo_transfers(db_session, transfer_result, trio_id)
 
-        result = await db_session.exec(
-            select(Coach).where(Coach.coach_id == coach_id)
-        )
+        result = await db_session.exec(select(Coach).where(Coach.coach_id == coach_id))
         updated_coach = result.first()
         assert float(updated_coach.elo_rating) >= 0.0
 
@@ -905,9 +926,7 @@ class TestApplyBacktestTax:
 
         await _create_trio(db_session, coach_ids, trio_id)
 
-        with patch(
-            "Fast_Swarm.Agents.Hivemind.Services.elo_transfer_service.apply_backtest_tax"
-        ) as _:
+        with patch("Fast_Swarm.Agents.Hivemind.Services.elo_transfer_service.apply_backtest_tax") as _:
             # Instead of calling apply_backtest_tax (which has the import issue),
             # we test the tax logic that calculate_trio_transfers applies
             pass
@@ -920,7 +939,10 @@ class TestApplyBacktestTax:
             votes.append(v)
 
         result = calculate_trio_transfers(
-            votes=votes, pnl_pct=0.0, price_change_pct=0.0, leg_type="add",
+            votes=votes,
+            pnl_pct=0.0,
+            price_change_pct=0.0,
+            leg_type="add",
         )
 
         tax_per_coach = BACKTEST_ELO_TAX / 3.0
@@ -948,7 +970,10 @@ class TestApplyBacktestTax:
             votes.append(v)
 
         transfer_result = calculate_trio_transfers(
-            votes=votes, pnl_pct=1.0, price_change_pct=1.0, leg_type="add",
+            votes=votes,
+            pnl_pct=1.0,
+            price_change_pct=1.0,
+            leg_type="add",
         )
 
         transfers = await apply_elo_transfers(db_session, transfer_result, trio_id)
@@ -1037,7 +1062,10 @@ class TestGetSystemEloBalance:
             votes.append(v)
 
         transfer_result = calculate_trio_transfers(
-            votes=votes, pnl_pct=1.0, price_change_pct=1.0, leg_type="add",
+            votes=votes,
+            pnl_pct=1.0,
+            price_change_pct=1.0,
+            leg_type="add",
         )
         await apply_elo_transfers(db_session, transfer_result, trio_id)
 

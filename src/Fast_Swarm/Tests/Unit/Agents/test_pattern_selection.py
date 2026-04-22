@@ -19,24 +19,28 @@ import pytest
 
 from Fast_Swarm.Agents.Services.pattern_selection_service import (
     _affinity_narrow,
-    _fitness_pick,
     _interleave_dedupe_trim,
     _pattern_weight,
-    _pick_from_source,
     fetch_pattern_leaderboard,  # noqa: F401  (imported to confirm symbol exists)
     formula,
     select_patterns_for_child,
     select_patterns_for_levelup,
 )
 
-
 # =============================================================================
 # Helpers
 # =============================================================================
 
 
-def _mk(pid: str, *, ptype: str = "momentum", vol: float = 0.5,
-        fit: float = 50.0, wr: float = 0.55, regime_fit: float | None = None) -> dict:
+def _mk(
+    pid: str,
+    *,
+    ptype: str = "momentum",
+    vol: float = 0.5,
+    fit: float = 50.0,
+    wr: float = 0.55,
+    regime_fit: float | None = None,
+) -> dict:
     """Construct a pattern dict shaped like ``parent.assigned_patterns`` entries."""
     rf = regime_fit if regime_fit is not None else fit
     return {
@@ -66,13 +70,16 @@ def _balanced_traits() -> dict:
 # =============================================================================
 
 
-@pytest.mark.parametrize("gen,total,cap", [
-    (2, 5, 3),
-    (3, 6, 4),
-    (4, 7, 5),
-    (5, 8, 6),
-    (10, 13, 11),
-])
+@pytest.mark.parametrize(
+    "gen,total,cap",
+    [
+        (2, 5, 3),
+        (3, 6, 4),
+        (4, 7, 5),
+        (5, 8, 6),
+        (10, 13, 11),
+    ],
+)
 def test_formula_progression(gen, total, cap):
     assert formula(gen) == (total, cap)
 
@@ -201,7 +208,12 @@ def test_child_gen2_caps_per_source_and_total():
     leaderboard = [_mk(f"lb{i}", fit=90 - i * 3) for i in range(10)]
 
     out = select_patterns_for_child(
-        _balanced_traits(), parent_a, parent_b, leaderboard, generation=2, seed=42,
+        _balanced_traits(),
+        parent_a,
+        parent_b,
+        leaderboard,
+        generation=2,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
 
@@ -217,7 +229,12 @@ def test_child_gen3_total_6_cap_4():
     leaderboard = [_mk(f"lb{i}", fit=80) for i in range(10)]
 
     out = select_patterns_for_child(
-        _balanced_traits(), parent_a, parent_b, leaderboard, generation=3, seed=42,
+        _balanced_traits(),
+        parent_a,
+        parent_b,
+        leaderboard,
+        generation=3,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     assert len(ids) == 6
@@ -232,7 +249,12 @@ def test_child_gen5_total_8_cap_6():
     leaderboard = [_mk(f"lb{i}", fit=80) for i in range(10)]
 
     out = select_patterns_for_child(
-        _balanced_traits(), parent_a, parent_b, leaderboard, generation=5, seed=42,
+        _balanced_traits(),
+        parent_a,
+        parent_b,
+        leaderboard,
+        generation=5,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     assert len(ids) == 8
@@ -248,7 +270,12 @@ def test_child_leaderboard_contributes_when_parents_have_plenty():
     leaderboard = [_mk(f"lb{i}", fit=80) for i in range(10)]
 
     out = select_patterns_for_child(
-        _balanced_traits(), parent_a, parent_b, leaderboard, generation=3, seed=42,
+        _balanced_traits(),
+        parent_a,
+        parent_b,
+        leaderboard,
+        generation=3,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     # With round-robin merge, every source contributes ≥1 when all are non-empty
@@ -261,7 +288,12 @@ def test_child_short_parent_other_sources_fill_to_total():
     leaderboard = [_mk(f"lb{i}", fit=80) for i in range(10)]
 
     out = select_patterns_for_child(
-        _balanced_traits(), parent_a, parent_b, leaderboard, generation=2, seed=42,
+        _balanced_traits(),
+        parent_a,
+        parent_b,
+        leaderboard,
+        generation=2,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     assert len(ids) == 5
@@ -272,7 +304,12 @@ def test_child_dedupes_across_sources():
     """If parent A and leaderboard share the same pattern, output is unique."""
     shared = [_mk(f"s{i}", fit=80) for i in range(5)]
     out = select_patterns_for_child(
-        _balanced_traits(), shared, [], shared, generation=2, seed=42,
+        _balanced_traits(),
+        shared,
+        [],
+        shared,
+        generation=2,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     assert len(set(ids)) == len(ids)
@@ -293,7 +330,11 @@ def test_levelup_two_sources_total_target_respected():
     leaderboard = [_mk(f"lb{i}", fit=80) for i in range(10)]
 
     out = select_patterns_for_levelup(
-        _balanced_traits(), current, leaderboard, generation=3, seed=42,
+        _balanced_traits(),
+        current,
+        leaderboard,
+        generation=3,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     assert len(ids) == 6  # gen 3 → 6 total
@@ -306,7 +347,11 @@ def test_levelup_leaderboard_contributes():
     leaderboard = [_mk(f"lb{i}", fit=80) for i in range(10)]
 
     out = select_patterns_for_levelup(
-        _balanced_traits(), current, leaderboard, generation=2, seed=42,
+        _balanced_traits(),
+        current,
+        leaderboard,
+        generation=2,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     assert sum(1 for x in ids if x.startswith("lb")) >= 1
@@ -315,7 +360,11 @@ def test_levelup_leaderboard_contributes():
 def test_levelup_with_no_leaderboard_uses_current_only():
     current = [_mk(f"c{i}", fit=80) for i in range(10)]
     out = select_patterns_for_levelup(
-        _balanced_traits(), current, [], generation=2, seed=42,
+        _balanced_traits(),
+        current,
+        [],
+        generation=2,
+        seed=42,
     )
     ids = [p["pattern_id"] for p in out]
     assert all(x.startswith("c") for x in ids)

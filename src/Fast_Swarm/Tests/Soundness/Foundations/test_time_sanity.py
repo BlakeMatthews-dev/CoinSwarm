@@ -104,29 +104,25 @@ class TestNoLookaheadBias:
         """CONTRACT: Backtest cannot access future candles."""
         # In a backtest, at candle index i, only candles [0..i] should be visible
         for i in range(len(sample_candles)):
-            sample_candles[:i + 1]
-            future_candles = sample_candles[i + 1:]
+            sample_candles[: i + 1]
+            future_candles = sample_candles[i + 1 :]
             # Current candle's data should not depend on future candles
             current = sample_candles[i]
             for future in future_candles:
-                assert future["timestamp"] > current["timestamp"], (
-                    "Future candles must have later timestamps"
-                )
+                assert future["timestamp"] > current["timestamp"], "Future candles must have later timestamps"
 
     def test_indicator_no_future_data(self, sample_candles):
         """CONTRACT: Indicators only use past data."""
         # RSI with lookback=14 at position i uses candles [i-14..i], not [i+1..]
         lookback = 14
         for i in range(lookback, len(sample_candles)):
-            window = sample_candles[i - lookback:i + 1]
+            window = sample_candles[i - lookback : i + 1]
             # Window should contain exactly lookback+1 candles
             assert len(window) == lookback + 1
             # All window timestamps should be <= current
             current_ts = sample_candles[i]["timestamp"]
             for candle in window:
-                assert candle["timestamp"] <= current_ts, (
-                    "Indicator window must not include future data"
-                )
+                assert candle["timestamp"] <= current_ts, "Indicator window must not include future data"
 
     def test_decision_at_candle_close(self, sample_candles):
         """CONTRACT: Decisions made at candle close only."""
@@ -158,7 +154,7 @@ class TestTimeOrdering:
         for i in range(1, len(sample_candles)):
             assert sample_candles[i]["timestamp"] > sample_candles[i - 1]["timestamp"], (
                 f"Candle {i} timestamp ({sample_candles[i]['timestamp']}) must be > "
-                f"candle {i-1} ({sample_candles[i-1]['timestamp']})"
+                f"candle {i - 1} ({sample_candles[i - 1]['timestamp']})"
             )
 
     def test_trades_chronological(self, sample_trades_data):
@@ -180,9 +176,7 @@ class TestTimeOrdering:
     def test_no_duplicate_timestamps(self, sample_candles):
         """CONTRACT: No duplicate timestamps in series."""
         timestamps = [c["timestamp"] for c in sample_candles]
-        assert len(timestamps) == len(set(timestamps)), (
-            "No duplicate timestamps allowed in candle series"
-        )
+        assert len(timestamps) == len(set(timestamps)), "No duplicate timestamps allowed in candle series"
 
 
 class TestTimeGaps:
@@ -274,9 +268,7 @@ class TestHoldDuration:
         # hold_duration_bias in [0, 1] maps to max hold time
         for bias in [0.0, 0.25, 0.5, 0.75, 1.0]:
             max_hold_hours = 1 + bias * 167  # 1h to 168h
-            assert 1 <= max_hold_hours <= 168, (
-                f"Bias {bias}: max_hold ({max_hold_hours}h) must be in [1, 168]"
-            )
+            assert 1 <= max_hold_hours <= 168, f"Bias {bias}: max_hold ({max_hold_hours}h) must be in [1, 168]"
 
 
 class TestCandleTimestamps:
@@ -287,9 +279,7 @@ class TestCandleTimestamps:
         for candle in sample_candles:
             ts_ms = candle["timestamp"]
             # 1h = 3600000ms; timestamp should be divisible by 3600000
-            assert ts_ms % 3600000 == 0, (
-                f"1h candle timestamp {ts_ms} must be hourly aligned"
-            )
+            assert ts_ms % 3600000 == 0, f"1h candle timestamp {ts_ms} must be hourly aligned"
 
     def test_6h_candles_6h_aligned(self):
         """CONTRACT: 6h candles on 6-hour boundaries."""

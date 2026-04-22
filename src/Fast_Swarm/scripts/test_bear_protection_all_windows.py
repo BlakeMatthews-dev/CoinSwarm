@@ -19,8 +19,7 @@ import importlib.util
 from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
 
 spec = importlib.util.spec_from_file_location(
-    "canonical_windows",
-    Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
+    "canonical_windows", Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
 )
 canonical_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(canonical_mod)
@@ -47,9 +46,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     start_tz = start.replace(tzinfo=UTC)
     end_tz = end.replace(tzinfo=UTC)
 
-    df_1h = df_1h.filter(
-        (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
-    )
+    df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
     if len(df_1h) == 0:
         return None
@@ -57,12 +54,10 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -209,7 +204,7 @@ def main():
     results = []
 
     for window_key, window in CANONICAL_WINDOWS.items():
-        print(f"\n{'='*100}")
+        print(f"\n{'=' * 100}")
         print(f"{window.name}")
         print(f"  {window.description}")
         print(f"  Period: {window.start.date()} to {window.end.date()}")
@@ -237,35 +232,41 @@ def main():
         result_with_bp = simulate_hold(df, symbol, use_bear_protection=True)
 
         if result_no_bp and result_with_bp:
-            protection_value = result_with_bp['strategy_return'] - result_no_bp['strategy_return']
-            dd_reduction = result_no_bp['max_dd'] - result_with_bp['max_dd']
+            protection_value = result_with_bp["strategy_return"] - result_no_bp["strategy_return"]
+            dd_reduction = result_no_bp["max_dd"] - result_with_bp["max_dd"]
 
             print(f"\n  {'Metric':<20} {'No Protection':>15} {'With Protection':>15} {'Delta':>15}")
             print("  " + "-" * 70)
             print(f"  {'Buy & Hold'::<20} {result_no_bp['bh_return']:>14.1f}%")
-            print(f"  {'Strategy Return':<20} {result_no_bp['strategy_return']:>14.1f}% {result_with_bp['strategy_return']:>14.1f}% {protection_value:>+14.1f}%")
-            print(f"  {'Max Drawdown':<20} {result_no_bp['max_dd']:>14.1f}% {result_with_bp['max_dd']:>14.1f}% {-dd_reduction:>+14.1f}%")
+            print(
+                f"  {'Strategy Return':<20} {result_no_bp['strategy_return']:>14.1f}% {result_with_bp['strategy_return']:>14.1f}% {protection_value:>+14.1f}%"
+            )
+            print(
+                f"  {'Max Drawdown':<20} {result_no_bp['max_dd']:>14.1f}% {result_with_bp['max_dd']:>14.1f}% {-dd_reduction:>+14.1f}%"
+            )
             print(f"  {'Trades':<20} {result_no_bp['trades']:>15} {result_with_bp['trades']:>15}")
 
             # Classify window type
             is_crash = any(x in window_key for x in ["crash", "collapse", "bear"])
             is_bull = "bull" in window_key
 
-            results.append({
-                "window": window_key,
-                "name": window.name,
-                "symbol": symbol,
-                "type": "crash" if is_crash else ("bull" if is_bull else "neutral"),
-                "candles": len(df),
-                "bh_return": result_no_bp['bh_return'],
-                "no_bp_return": result_no_bp['strategy_return'],
-                "with_bp_return": result_with_bp['strategy_return'],
-                "no_bp_dd": result_no_bp['max_dd'],
-                "with_bp_dd": result_with_bp['max_dd'],
-                "protection_value": protection_value,
-                "dd_reduction": dd_reduction,
-                "trades": result_with_bp['trades'],
-            })
+            results.append(
+                {
+                    "window": window_key,
+                    "name": window.name,
+                    "symbol": symbol,
+                    "type": "crash" if is_crash else ("bull" if is_bull else "neutral"),
+                    "candles": len(df),
+                    "bh_return": result_no_bp["bh_return"],
+                    "no_bp_return": result_no_bp["strategy_return"],
+                    "with_bp_return": result_with_bp["strategy_return"],
+                    "no_bp_dd": result_no_bp["max_dd"],
+                    "with_bp_dd": result_with_bp["max_dd"],
+                    "protection_value": protection_value,
+                    "dd_reduction": dd_reduction,
+                    "trades": result_with_bp["trades"],
+                }
+            )
 
     # Summary
     print("\n" + "=" * 100)
@@ -273,7 +274,9 @@ def main():
     print("=" * 100)
 
     if results:
-        print(f"\n{'Window':<25} {'Type':<8} {'B&H':>10} {'No BP':>10} {'With BP':>10} {'Protection':>12} {'DD Saved':>10}")
+        print(
+            f"\n{'Window':<25} {'Type':<8} {'B&H':>10} {'No BP':>10} {'With BP':>10} {'Protection':>12} {'DD Saved':>10}"
+        )
         print("-" * 95)
 
         total_protection = 0
@@ -286,17 +289,19 @@ def main():
 
         for r in results:
             marker = "[C]" if r["type"] == "crash" else ("[B]" if r["type"] == "bull" else "[ ]")
-            print(f"{marker} {r['window']:<22} {r['type']:<8} {r['bh_return']:>9.1f}% {r['no_bp_return']:>9.1f}% {r['with_bp_return']:>9.1f}% {r['protection_value']:>+11.1f}% {r['dd_reduction']:>+9.1f}%")
+            print(
+                f"{marker} {r['window']:<22} {r['type']:<8} {r['bh_return']:>9.1f}% {r['no_bp_return']:>9.1f}% {r['with_bp_return']:>9.1f}% {r['protection_value']:>+11.1f}% {r['dd_reduction']:>+9.1f}%"
+            )
 
-            total_protection += r['protection_value']
-            total_dd_saved += r['dd_reduction']
+            total_protection += r["protection_value"]
+            total_dd_saved += r["dd_reduction"]
 
-            if r['type'] == 'crash':
-                crash_protection += r['protection_value']
-                crash_dd_saved += r['dd_reduction']
+            if r["type"] == "crash":
+                crash_protection += r["protection_value"]
+                crash_dd_saved += r["dd_reduction"]
                 crash_count += 1
-            elif r['type'] == 'bull':
-                bull_protection += r['protection_value']
+            elif r["type"] == "bull":
+                bull_protection += r["protection_value"]
                 bull_count += 1
 
         print("-" * 95)
@@ -309,13 +314,13 @@ def main():
         if crash_count > 0:
             print(f"\n[C] CRASH PERIODS ({crash_count}):")
             print(f"    Total Protection Value: {crash_protection:+.1f}%")
-            print(f"    Average Protection: {crash_protection/crash_count:+.1f}%")
+            print(f"    Average Protection: {crash_protection / crash_count:+.1f}%")
             print(f"    Total Drawdown Saved: {crash_dd_saved:+.1f}%")
 
         if bull_count > 0:
             print(f"\n[B] BULL PERIODS ({bull_count}):")
             print(f"    Total Protection Value: {bull_protection:+.1f}%")
-            print(f"    Average: {bull_protection/bull_count:+.1f}%")
+            print(f"    Average: {bull_protection / bull_count:+.1f}%")
 
         neutral_count = len(results) - crash_count - bull_count
         if neutral_count > 0:

@@ -118,7 +118,9 @@ class TestAccountMethods:
     @pytest.mark.asyncio
     async def test_get_account_balance_error(self, client):
         """Balance error returns empty dict."""
-        with patch.object(client, "_signed_request", new_callable=AsyncMock, return_value={"error": "api_down", "message": "API down"}):
+        with patch.object(
+            client, "_signed_request", new_callable=AsyncMock, return_value={"error": "api_down", "message": "API down"}
+        ):
             balance = await client.get_account_balance()
         assert balance == {}
 
@@ -148,7 +150,13 @@ class TestAccountMethods:
         """Zero-quantity positions are excluded."""
         mock_result = {
             "data": [
-                {"instrument_name": "BTCUSD-PERP", "quantity": "0", "avg_price": "0", "open_position_pnl": "0", "cost": "0"},
+                {
+                    "instrument_name": "BTCUSD-PERP",
+                    "quantity": "0",
+                    "avg_price": "0",
+                    "open_position_pnl": "0",
+                    "cost": "0",
+                },
             ]
         }
         with patch.object(client, "_signed_request", new_callable=AsyncMock, return_value=mock_result):
@@ -199,7 +207,12 @@ class TestOrderMethods:
     @pytest.mark.asyncio
     async def test_place_order_error(self, client):
         """Order placement error returns error dict."""
-        with patch.object(client, "_signed_request", new_callable=AsyncMock, return_value={"error": "insufficient_margin", "message": "Insufficient margin"}):
+        with patch.object(
+            client,
+            "_signed_request",
+            new_callable=AsyncMock,
+            return_value={"error": "insufficient_margin", "message": "Insufficient margin"},
+        ):
             result = await client.place_market_order("BTCUSD-PERP", "buy", 0.1)
         assert "error" in result
 
@@ -213,7 +226,12 @@ class TestOrderMethods:
     @pytest.mark.asyncio
     async def test_cancel_order_failure(self, client):
         """Cancel order returns False on error."""
-        with patch.object(client, "_signed_request", new_callable=AsyncMock, return_value={"error": "not_found", "message": "Order not found"}):
+        with patch.object(
+            client,
+            "_signed_request",
+            new_callable=AsyncMock,
+            return_value={"error": "not_found", "message": "Order not found"},
+        ):
             result = await client.cancel_order("bad-id", "BTCUSD-PERP")
         assert result is False
 
@@ -256,7 +274,12 @@ class TestOrderStatus:
     @pytest.mark.asyncio
     async def test_get_order_status_error(self, client):
         """Order status error returns error dict."""
-        with patch.object(client, "_signed_request", new_callable=AsyncMock, return_value={"error": "not_found", "message": "Not found"}):
+        with patch.object(
+            client,
+            "_signed_request",
+            new_callable=AsyncMock,
+            return_value={"error": "not_found", "message": "Not found"},
+        ):
             status = await client.get_order_status("bad-id", "BTCUSD-PERP")
         assert "error" in status
 
@@ -292,7 +315,9 @@ class TestTicker:
     @pytest.mark.asyncio
     async def test_get_ticker_error(self, client):
         """Ticker error returns zero values."""
-        with patch.object(client, "_public_request", new_callable=AsyncMock, return_value={"error": "timeout", "message": "Timeout"}):
+        with patch.object(
+            client, "_public_request", new_callable=AsyncMock, return_value={"error": "timeout", "message": "Timeout"}
+        ):
             ticker = await client.get_ticker("BTCUSD-PERP")
         assert ticker["price"] == 0
 
@@ -348,7 +373,9 @@ class TestAdditionalMethods:
         positions = [{"symbol": "BTCUSD-PERP", "side": "long", "size": 0.5}]
         mock_order = {"order_id": "close-1", "status": "FILLED"}
         with patch.object(client, "get_positions", new_callable=AsyncMock, return_value=positions):
-            with patch.object(client, "place_market_order", new_callable=AsyncMock, return_value=mock_order) as mock_place:
+            with patch.object(
+                client, "place_market_order", new_callable=AsyncMock, return_value=mock_order
+            ) as mock_place:
                 result = await client.close_position("BTCUSD-PERP")
         mock_place.assert_awaited_once_with("BTCUSD-PERP", "sell", 0.5)
         assert result["order_id"] == "close-1"
@@ -402,11 +429,15 @@ class TestFactory:
 
     def test_factory_from_env(self):
         """Factory reads credentials from environment."""
-        with patch.dict("os.environ", {
-            "EXCHANGE_BACKEND": "native",
-            "CRYPTOCOM_API_KEY": "env-key",
-            "CRYPTOCOM_API_SECRET": "env-secret",
-        }, clear=False):
+        with patch.dict(
+            "os.environ",
+            {
+                "EXCHANGE_BACKEND": "native",
+                "CRYPTOCOM_API_KEY": "env-key",
+                "CRYPTOCOM_API_SECRET": "env-secret",
+            },
+            clear=False,
+        ):
             client = create_cryptocom_client()
             assert client.api_key == "env-key"
             assert client.api_secret == "env-secret"

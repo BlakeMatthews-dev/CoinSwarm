@@ -10,7 +10,6 @@ Tests the canonical pattern matcher:
 No DB needed — pure computation tests.
 """
 
-
 from Fast_Swarm.local_agents.backtest.pattern_matcher import (
     MatchResult,
     compute_derived_indicator,

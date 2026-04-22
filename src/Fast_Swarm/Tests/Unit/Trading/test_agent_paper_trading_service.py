@@ -72,9 +72,7 @@ class TestStartPaperTrading:
     """CONTRACT: Starting paper trading initializes tracking correctly."""
 
     @pytest.mark.asyncio
-    async def test_start_with_valid_agent(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_start_with_valid_agent(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Starting with valid agent returns success."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -91,9 +89,7 @@ class TestStartPaperTrading:
         assert "BTC-USDT" in result["symbols"]
 
     @pytest.mark.asyncio
-    async def test_start_with_nonexistent_agent(
-        self, paper_trading_service, mock_session
-    ):
+    async def test_start_with_nonexistent_agent(self, paper_trading_service, mock_session):
         """CONTRACT: Starting with nonexistent agent returns error."""
         setup_session_with_agent(mock_session, None)
 
@@ -106,9 +102,7 @@ class TestStartPaperTrading:
         assert "not found" in result["error"].lower()
 
     @pytest.mark.asyncio
-    async def test_start_with_inactive_agent(
-        self, paper_trading_service, mock_session, mock_inactive_agent
-    ):
+    async def test_start_with_inactive_agent(self, paper_trading_service, mock_session, mock_inactive_agent):
         """CONTRACT: Starting with inactive agent returns error."""
         setup_session_with_agent(mock_session, mock_inactive_agent)
 
@@ -121,9 +115,7 @@ class TestStartPaperTrading:
         assert "not active" in result["error"].lower()
 
     @pytest.mark.asyncio
-    async def test_start_initializes_position_tracking(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_start_initializes_position_tracking(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Starting initializes internal position tracking."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -140,9 +132,7 @@ class TestStartPaperTrading:
         assert position_info["trades_count"] == 0
 
     @pytest.mark.asyncio
-    async def test_start_uses_default_symbols(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_start_uses_default_symbols(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Default symbol is BTC-USDT when none specified."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -163,9 +153,7 @@ class TestStopPaperTrading:
     """CONTRACT: Stopping paper trading returns correct summary."""
 
     @pytest.mark.asyncio
-    async def test_stop_active_agent(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_stop_active_agent(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Stopping active agent returns summary."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -185,9 +173,7 @@ class TestStopPaperTrading:
         assert "total_pnl" in result
 
     @pytest.mark.asyncio
-    async def test_stop_removes_from_tracking(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_stop_removes_from_tracking(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Stopping removes agent from active tracking."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -224,9 +210,7 @@ class TestGetActiveAgents:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_get_active_agents_with_agents(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_get_active_agents_with_agents(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Returns list of active agents with stats."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -253,9 +237,7 @@ class TestGetAgentPositions:
     """CONTRACT: Get positions returns correct data."""
 
     @pytest.mark.asyncio
-    async def test_get_positions_for_active_agent(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_get_positions_for_active_agent(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Returns position data for active agent."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -288,9 +270,7 @@ class TestForceClosePosition:
     """CONTRACT: Force close handles edge cases correctly."""
 
     @pytest.mark.asyncio
-    async def test_force_close_nontrading_agent(
-        self, paper_trading_service, mock_session
-    ):
+    async def test_force_close_nontrading_agent(self, paper_trading_service, mock_session):
         """CONTRACT: Force close on non-trading agent returns error."""
         result = await paper_trading_service.force_close_position(
             session=mock_session,
@@ -303,9 +283,7 @@ class TestForceClosePosition:
         assert "not actively trading" in result["error"].lower()
 
     @pytest.mark.asyncio
-    async def test_force_close_no_position(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_force_close_no_position(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Force close with no position returns error."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -334,9 +312,7 @@ class TestEvaluateAndTrade:
     """CONTRACT: Evaluate and trade handles signals correctly."""
 
     @pytest.mark.asyncio
-    async def test_evaluate_nontrading_agent_returns_none(
-        self, paper_trading_service, mock_session
-    ):
+    async def test_evaluate_nontrading_agent_returns_none(self, paper_trading_service, mock_session):
         """CONTRACT: Returns None for non-trading agent."""
         result = await paper_trading_service.evaluate_and_trade(
             session=mock_session,
@@ -349,9 +325,7 @@ class TestEvaluateAndTrade:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_evaluate_agent_without_patterns_returns_none(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_evaluate_agent_without_patterns_returns_none(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Returns None for agent without patterns."""
         mock_agent.assigned_patterns = []
         setup_session_with_agent(mock_session, mock_agent)
@@ -381,9 +355,7 @@ class TestPositionSizing:
     """CONTRACT: Position sizing uses Kelly fraction correctly."""
 
     @pytest.mark.asyncio
-    async def test_kelly_fraction_from_traits(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_kelly_fraction_from_traits(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Kelly fraction is read from agent traits."""
         mock_agent.traits = {"kelly_fraction": 0.15}
         setup_session_with_agent(mock_session, mock_agent)
@@ -399,9 +371,7 @@ class TestPositionSizing:
         assert position_info["balance"] == 100000.0
 
     @pytest.mark.asyncio
-    async def test_default_kelly_fraction(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_default_kelly_fraction(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Default Kelly fraction is 0.1 when not in traits."""
         mock_agent.traits = {}
         setup_session_with_agent(mock_session, mock_agent)
@@ -424,9 +394,7 @@ class TestPatternEvaluation:
     """CONTRACT: Pattern evaluation returns correct signals."""
 
     @pytest.mark.asyncio
-    async def test_no_patterns_returns_hold(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_no_patterns_returns_hold(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Agent with no patterns returns 'hold'."""
         mock_agent.assigned_patterns = []
         setup_session_with_agent(mock_session, mock_agent)
@@ -437,9 +405,7 @@ class TestPatternEvaluation:
         assert signal == "hold"
 
     @pytest.mark.asyncio
-    async def test_patterns_with_no_votes_returns_hold(
-        self, paper_trading_service, mock_session, mock_agent
-    ):
+    async def test_patterns_with_no_votes_returns_hold(self, paper_trading_service, mock_session, mock_agent):
         """CONTRACT: Patterns with no clear signal return 'hold'."""
         setup_session_with_agent(mock_session, mock_agent)
 
@@ -458,9 +424,7 @@ class TestMultipleAgents:
     """CONTRACT: Multiple agents can trade simultaneously."""
 
     @pytest.mark.asyncio
-    async def test_multiple_agents_independent(
-        self, paper_trading_service, mock_session
-    ):
+    async def test_multiple_agents_independent(self, paper_trading_service, mock_session):
         """CONTRACT: Multiple agents have independent tracking."""
         # Create two mock agents
         agent1 = MagicMock()
@@ -499,9 +463,7 @@ class TestMultipleAgents:
         assert paper_trading_service.active_positions[agent2.agent_id]["balance"] == 20000.0
 
     @pytest.mark.asyncio
-    async def test_stop_one_agent_keeps_others(
-        self, paper_trading_service, mock_session
-    ):
+    async def test_stop_one_agent_keeps_others(self, paper_trading_service, mock_session):
         """CONTRACT: Stopping one agent doesn't affect others."""
         agent1 = MagicMock()
         agent1.agent_id = "agent-001"
@@ -519,14 +481,10 @@ class TestMultipleAgents:
 
         # Start both
         setup_session_with_agent(mock_session, agent1)
-        await paper_trading_service.start_paper_trading(
-            session=mock_session, agent_id=agent1.agent_id
-        )
+        await paper_trading_service.start_paper_trading(session=mock_session, agent_id=agent1.agent_id)
 
         setup_session_with_agent(mock_session, agent2)
-        await paper_trading_service.start_paper_trading(
-            session=mock_session, agent_id=agent2.agent_id
-        )
+        await paper_trading_service.start_paper_trading(session=mock_session, agent_id=agent2.agent_id)
 
         # Stop agent 1
         await paper_trading_service.stop_paper_trading(mock_session, agent1.agent_id)

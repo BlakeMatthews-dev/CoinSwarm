@@ -14,7 +14,6 @@ Utilities are now local to Fast_Swarm (no external path dependencies).
 import contextlib
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from Fast_Swarm.local_agents.backtest.windows import get_windows_for_symbol, is_initialized
 from Fast_Swarm.utilities import (
@@ -23,9 +22,6 @@ from Fast_Swarm.utilities import (
     get_prioritized_patterns,
     update_priority_after_backtest,
 )
-
-from ..Models.pattern_models import Pattern
-
 
 # DR 2026-04-08: ported from the dead Patterns/Services/backtest_service.py
 # REGIME_WEIGHTS map. Used by the new regime-aware aggregator below to
@@ -616,7 +612,9 @@ class PatternDiscoveryService:
         # — what matters is "how many patterns are now in each tier"
         # not "how many came from where".
         counts = {
-            "to_tier_1": 0, "to_tier_2": 0, "to_tier_3": 0,
+            "to_tier_1": 0,
+            "to_tier_2": 0,
+            "to_tier_3": 0,
         }
         for row in rows:
             new_tier = int(row[0])

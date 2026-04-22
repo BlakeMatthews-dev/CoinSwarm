@@ -37,7 +37,6 @@ from Fast_Swarm.utilities.scrapers import (
 )
 from Fast_Swarm.utilities.scrapers.extractor import expand_variations, prose_to_pattern
 
-
 # ============================================================================
 # Result dataclass
 # ============================================================================
@@ -87,9 +86,7 @@ class WebPatternDiscoveryService:
     MAX_PAGES_PER_SOURCE = 5
 
     def __init__(self, scrapers: list[BaseScraper] | None = None):
-        self.scrapers: list[BaseScraper] = (
-            scrapers if scrapers is not None else default_scrapers()
-        )
+        self.scrapers: list[BaseScraper] = scrapers if scrapers is not None else default_scrapers()
 
     async def run_discovery_cycle(
         self,
@@ -128,9 +125,7 @@ class WebPatternDiscoveryService:
                         break
                     source_attempts += 1
                     try:
-                        html, from_cache, status = await scraper.get_or_fetch(
-                            session, url
-                        )
+                        html, from_cache, status = await scraper.get_or_fetch(session, url)
                     except Exception as e:
                         print(f"[WebDiscovery] {scraper.source_name} fetch error {url}: {e}")
                         continue
@@ -190,14 +185,12 @@ class WebPatternDiscoveryService:
                 inserted, skipped = await self._persist_patterns(session, patterns)
                 result.patterns_inserted = inserted
                 result.patterns_skipped_dup = skipped
-                print(
-                    f"[WebDiscovery] Inserted {inserted}/{len(patterns)} patterns "
-                    f"({skipped} duplicates skipped)"
-                )
+                print(f"[WebDiscovery] Inserted {inserted}/{len(patterns)} patterns ({skipped} duplicates skipped)")
 
             result.success = True
         except Exception as e:
             import traceback
+
             result.error = f"{type(e).__name__}: {e}"
             print(f"[WebDiscovery] FAILED: {result.error}")
             traceback.print_exc()
@@ -207,10 +200,7 @@ class WebPatternDiscoveryService:
                 pass
         finally:
             result.duration_seconds = time.time() - start
-            print(
-                f"[WebDiscovery] === Cycle complete in "
-                f"{result.duration_seconds:.1f}s ==="
-            )
+            print(f"[WebDiscovery] === Cycle complete in {result.duration_seconds:.1f}s ===")
         return result
 
     async def _persist_patterns(
@@ -232,9 +222,7 @@ class WebPatternDiscoveryService:
                 exit_conditions = p["exit_conditions"]
                 symbol = p.get("symbol")
                 timeframe = p.get("timeframe")
-                entry_hash = canonical_pattern_hash(
-                    entry_conditions, exit_conditions, symbol, timeframe
-                )
+                entry_hash = canonical_pattern_hash(entry_conditions, exit_conditions, symbol, timeframe)
 
                 result = await session.execute(
                     text(
@@ -289,19 +277,22 @@ class WebPatternDiscoveryService:
 
 
 async def _cli_main():
-    parser = argparse.ArgumentParser(
-        description="Channel #2 (web TA scraping) discovery — smoke test CLI"
-    )
+    parser = argparse.ArgumentParser(description="Channel #2 (web TA scraping) discovery — smoke test CLI")
     parser.add_argument(
-        "--source", type=str, default=None,
+        "--source",
+        type=str,
+        default=None,
         help="Restrict to one source (investopedia|babypips|stockcharts|tradingview)",
     )
     parser.add_argument(
-        "--max-pages", type=int, default=None,
+        "--max-pages",
+        type=int,
+        default=None,
         help="Override MAX_PAGES_PER_SOURCE",
     )
     parser.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="Skip DB insert; print extracted pattern JSON instead",
     )
     args = parser.parse_args()
@@ -312,6 +303,7 @@ async def _cli_main():
         from Fast_Swarm.utilities.scrapers.investopedia import InvestopediaScraper
         from Fast_Swarm.utilities.scrapers.stockcharts import StockChartsScraper
         from Fast_Swarm.utilities.scrapers.tradingview import TradingViewScraper
+
         scraper_map = {
             "investopedia": InvestopediaScraper(),
             "babypips": BabyPipsScraper(),
@@ -332,6 +324,7 @@ async def _cli_main():
 
     # Open a session via the live engine.
     from Fast_Swarm.Database import async_session_maker
+
     session = async_session_maker()
     try:
         result = await service.run_discovery_cycle(session, dry_run=args.dry_run)

@@ -52,11 +52,7 @@ async def poke_component(component_id: str):
     if not success:
         raise HTTPException(status_code=404, detail=f"Component '{component_id}' not found")
 
-    return {
-        "status": "success",
-        "component_id": component_id,
-        "message": "Poke sent"
-    }
+    return {"status": "success", "component_id": component_id, "message": "Poke sent"}
 
 
 @router.post("/force/evolution")
@@ -103,10 +99,7 @@ async def get_activity(limit: int = 20):
     """
     taskmaster = get_taskmaster()
     activity = taskmaster.get_activity_summary(limit=limit)
-    return {
-        "activity": activity,
-        "total": len(activity)
-    }
+    return {"activity": activity, "total": len(activity)}
 
 
 @router.get("/alerts")
@@ -118,10 +111,7 @@ async def get_alerts():
     """
     taskmaster = get_taskmaster()
     alerts = taskmaster.get_alerts()
-    return {
-        "alerts": alerts,
-        "count": len(alerts)
-    }
+    return {"alerts": alerts, "count": len(alerts)}
 
 
 @router.get("/dashboard")

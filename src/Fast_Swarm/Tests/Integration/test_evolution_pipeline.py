@@ -43,13 +43,27 @@ def _make_agent(
 ) -> Agent:
     """Create an Agent model instance and add it to the session."""
     default_traits = {
-        "risk_tolerance": 0.5, "hold_duration_bias": 0.5, "volatility_seeking": 0.5,
-        "profit_target_greed": 0.5, "win_rate_preference": 0.5, "drawdown_sensitivity": 0.5,
-        "momentum_vs_reversion": 0.5, "stop_loss_tightness": 0.5, "entry_aggression": 0.5,
-        "exit_aggression": 0.5, "lookback_preference": 0.5, "sentiment_weight": 0.5,
-        "news_reactivity": 0.5, "sentiment_contrarian": 0.5, "funding_rate_sensitivity": 0.5,
-        "correlation_awareness": 0.5, "patience": 0.5, "adaptability": 0.5,
-        "trend_following": 0.5, "mean_reversion": 0.5, "breakout_preference": 0.5,
+        "risk_tolerance": 0.5,
+        "hold_duration_bias": 0.5,
+        "volatility_seeking": 0.5,
+        "profit_target_greed": 0.5,
+        "win_rate_preference": 0.5,
+        "drawdown_sensitivity": 0.5,
+        "momentum_vs_reversion": 0.5,
+        "stop_loss_tightness": 0.5,
+        "entry_aggression": 0.5,
+        "exit_aggression": 0.5,
+        "lookback_preference": 0.5,
+        "sentiment_weight": 0.5,
+        "news_reactivity": 0.5,
+        "sentiment_contrarian": 0.5,
+        "funding_rate_sensitivity": 0.5,
+        "correlation_awareness": 0.5,
+        "patience": 0.5,
+        "adaptability": 0.5,
+        "trend_following": 0.5,
+        "mean_reversion": 0.5,
+        "breakout_preference": 0.5,
         "volume_sensitivity": 0.5,
     }
     agent = Agent(
@@ -109,9 +123,7 @@ async def test_spawn_backtest_rank_cull_cycle(db_session: AsyncSession, sample_t
     spawn_svc = AgentSpawnService()
 
     # Spawn 20 agents
-    agent_ids = await spawn_svc.spawn_new_agents(
-        session=db_session, count=20, generation=1
-    )
+    agent_ids = await spawn_svc.spawn_new_agents(session=db_session, count=20, generation=1)
     assert len(agent_ids) == 20
 
     # Rank agents (all have fitness 0 initially)
@@ -129,9 +141,7 @@ async def test_spawn_backtest_rank_cull_cycle(db_session: AsyncSession, sample_t
 
     # Cull bottom 30%
     cull_svc = AgentCullService()
-    cull_result = await cull_svc.cull_agents(
-        session=db_session, cull_percentile=0.3, min_population=5
-    )
+    cull_result = await cull_svc.cull_agents(session=db_session, cull_percentile=0.3, min_population=5)
 
     assert cull_result["culled_count"] > 0
     assert cull_result["remaining_count"] > 0
@@ -167,6 +177,7 @@ async def test_extinction_emergency_spawn_recovery(db_session: AsyncSession):
     """Zero active agents triggers emergency spawn; pipeline continues."""
     # Start with no agents at all (empty DB from rollback fixture)
     from sqlmodel import select as sel
+
     result = await db_session.execute(sel(Agent).where(Agent.status == "active"))
     active = result.scalars().all()
 
@@ -188,10 +199,16 @@ async def test_extinction_emergency_spawn_recovery(db_session: AsyncSession):
 async def test_clone_preserves_patterns(sample_traits):
     """Cloned agent has parent's patterns."""
     parent_patterns = [
-        {"pattern_id": "pat-1", "entry_conditions": [{"indicator": "rsi_14", "min": 20}],
-         "exit_conditions": [{"indicator": "rsi_14", "max": 80}]},
-        {"pattern_id": "pat-2", "entry_conditions": [{"indicator": "ema_21", "min": 100}],
-         "exit_conditions": [{"indicator": "ema_21", "max": 200}]},
+        {
+            "pattern_id": "pat-1",
+            "entry_conditions": [{"indicator": "rsi_14", "min": 20}],
+            "exit_conditions": [{"indicator": "rsi_14", "max": 80}],
+        },
+        {
+            "pattern_id": "pat-2",
+            "entry_conditions": [{"indicator": "ema_21", "min": 100}],
+            "exit_conditions": [{"indicator": "ema_21", "max": 200}],
+        },
     ]
     parent_data = {
         "agent_id": "parent-clone-test",
@@ -220,9 +237,7 @@ async def test_multiple_generations(db_session: AsyncSession):
 
     for gen in range(1, 4):
         # Spawn
-        new_ids = await spawn_svc.spawn_new_agents(
-            session=db_session, count=10, generation=gen
-        )
+        new_ids = await spawn_svc.spawn_new_agents(session=db_session, count=10, generation=gen)
         assert len(new_ids) == 10
 
         # Set fitness
@@ -234,9 +249,7 @@ async def test_multiple_generations(db_session: AsyncSession):
         await db_session.flush()
 
         # Cull (but respect min_population)
-        cull_result = await cull_svc.cull_agents(
-            session=db_session, cull_percentile=0.3, min_population=5
-        )
+        cull_result = await cull_svc.cull_agents(session=db_session, cull_percentile=0.3, min_population=5)
         assert cull_result["remaining_count"] >= 5
 
     # After 3 gens, we should still have agents
@@ -263,9 +276,7 @@ async def test_cull_respects_minimum(db_session: AsyncSession):
 
     # Try aggressive cull with high min_population
     cull_svc = AgentCullService()
-    result = await cull_svc.cull_agents(
-        session=db_session, cull_percentile=0.9, min_population=8
-    )
+    result = await cull_svc.cull_agents(session=db_session, cull_percentile=0.9, min_population=8)
 
     assert result["remaining_count"] >= 8
 
@@ -281,9 +292,7 @@ async def test_elites_survive_cull(db_session: AsyncSession, ranked_population):
     top_5_ids = {a.agent_id for a in all_agents[:5]}
 
     cull_svc = AgentCullService()
-    result = await cull_svc.cull_agents(
-        session=db_session, cull_percentile=0.3, min_population=5
-    )
+    result = await cull_svc.cull_agents(session=db_session, cull_percentile=0.3, min_population=5)
 
     # Top 5 should still be active
     culled_ids = set(result.get("culled_ids", []))
@@ -296,13 +305,15 @@ async def test_breeding_pairs_from_top_agents(sample_traits):
     """Only top fitness agents should be selected as breeding pairs."""
     agents_data = []
     for i in range(10):
-        agents_data.append({
-            "agent_id": f"breed-test-{i}",
-            "traits": sample_traits,
-            "generation": 1,
-            "fitness_score": float(i * 10),
-            "assigned_patterns": [],
-        })
+        agents_data.append(
+            {
+                "agent_id": f"breed-test-{i}",
+                "traits": sample_traits,
+                "generation": 1,
+                "fitness_score": float(i * 10),
+                "assigned_patterns": [],
+            }
+        )
 
     # The breeding logic in evolution_cycle_service uses top N agents
     # Verify that spawn_child works with the top pair
@@ -332,9 +343,7 @@ async def test_mutation_bounded(sample_traits):
     for seed in range(50):
         clone = spawn_clone(parent_data, mutation_rate=0.5, seed=seed)
         for trait_name, value in clone.traits.items():
-            assert 0.0 <= value <= 1.0, (
-                f"Trait {trait_name}={value} out of bounds (seed={seed})"
-            )
+            assert 0.0 <= value <= 1.0, f"Trait {trait_name}={value} out of bounds (seed={seed})"
 
 
 @pytest.mark.integration

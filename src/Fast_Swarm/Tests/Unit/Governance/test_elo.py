@@ -34,6 +34,7 @@ from Fast_Swarm.Tests.Fixtures.factories import AgentFactory
 # Helpers
 # ============================================================================
 
+
 # Re-derive the classic ELO expected score for use in governance_service tests
 def _expected_score(rating_self, rating_opponent):
     """Classic ELO expected score: 1 / (1 + 10^((Rb - Ra) / 400))."""
@@ -357,10 +358,7 @@ class TestELOStatistics:
 
     def test_top_elo_agents(self):
         """CONTRACT: Get top N agents by ELO."""
-        agents = [
-            {"agent_id": f"a{i}", "elo_rating": 1000 + i * 100}
-            for i in range(20)
-        ]
+        agents = [{"agent_id": f"a{i}", "elo_rating": 1000 + i * 100} for i in range(20)]
         top_5 = sorted(agents, key=lambda a: a["elo_rating"], reverse=True)[:5]
         assert len(top_5) == 5
         assert top_5[0]["elo_rating"] == 2900

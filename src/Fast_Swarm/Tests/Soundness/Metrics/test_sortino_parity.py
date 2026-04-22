@@ -124,7 +124,7 @@ class TestSortinoVsQuantStats:
         metrics_sortino = calculate_sortino_ratio(volatile_returns)
 
         if not math.isnan(qs_sortino) and abs(qs_sortino) > 0.01:
-            ratio = abs(metrics_sortino / qs_sortino) if qs_sortino != 0 else float('inf')
+            ratio = abs(metrics_sortino / qs_sortino) if qs_sortino != 0 else float("inf")
             assert 0.1 < ratio < 10, (
                 f"Order of magnitude mismatch: QS={qs_sortino:.4f}, ours={metrics_sortino:.4f}, ratio={ratio:.2f}"
             )

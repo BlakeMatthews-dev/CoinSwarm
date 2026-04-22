@@ -30,6 +30,7 @@ from Fast_Swarm.Tests.Fixtures.factories import ALL_22_TRAITS
 # Helpers
 # =============================================================================
 
+
 def _make_parent(agent_id=None, generation=1, traits=None, patterns=None):
     """Build a parent dict for child/clone spawning."""
     return {
@@ -246,9 +247,7 @@ class TestTraitInitialization:
     def test_traits_vary_across_agents(self):
         agents = spawn_agents(10, seed=None)
         first_traits = agents[0].traits
-        any_different = any(
-            a.traits != first_traits for a in agents[1:]
-        )
+        any_different = any(a.traits != first_traits for a in agents[1:])
         assert any_different, "Agents should have varied traits"
 
 

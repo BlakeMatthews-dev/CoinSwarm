@@ -73,11 +73,11 @@ if __name__ == "__main__":
             name = (row.name or "unnamed")[:30]
             fsum = row.favorable_fitness_sum or 0
 
-            print(f"\n{'='*100}")
+            print(f"\n{'=' * 100}")
             print(f"#{i} {name}")
             print(f"    ID: {aid}")
             print(f"    Generation: {row.generation or 'N/A'}")
-            print(f"{'='*100}")
+            print(f"{'=' * 100}")
 
             # Fitness
             print(f"\n  FAVORABLE FITNESS SUM: {fsum:.4f}")
@@ -108,23 +108,22 @@ if __name__ == "__main__":
             if row.fitness_by_regime:
                 print("\n  REGIME FITNESS (favorable):")
                 for regime, data in row.fitness_by_regime.items():
-                    if regime.lower() not in ('bear', 'crash'):
-                        fitness = data.get('fitness', 0) if isinstance(data, dict) else 0
-                        trades = data.get('trades', 0) if isinstance(data, dict) else 0
-                        wr = data.get('win_rate', 0) if isinstance(data, dict) else 0
-                        print(f"    {regime:12s}: fit={fitness:.2f}, trades={trades}, wr={wr*100:.0f}%")
+                    if regime.lower() not in ("bear", "crash"):
+                        fitness = data.get("fitness", 0) if isinstance(data, dict) else 0
+                        trades = data.get("trades", 0) if isinstance(data, dict) else 0
+                        wr = data.get("win_rate", 0) if isinstance(data, dict) else 0
+                        print(f"    {regime:12s}: fit={fitness:.2f}, trades={trades}, wr={wr * 100:.0f}%")
 
             # Recent trades
-            trades_result = session.execute(
-                text(TRADES_QUERY),
-                {"agent_id": aid}
-            )
+            trades_result = session.execute(text(TRADES_QUERY), {"agent_id": aid})
             trades = trades_result.fetchall()
             if trades:
                 print("\n  RECENT TRADES (last 5):")
                 for t in trades:
                     winner = "W" if t.is_winner else "L"
-                    print(f"    [{winner}] {t.symbol:10s} {t.timeframe:4s} | ROI: {t.roi_pct or 0:+.2f}% | PnL: ${t.pnl_usd or 0:+.2f}")
+                    print(
+                        f"    [{winner}] {t.symbol:10s} {t.timeframe:4s} | ROI: {t.roi_pct or 0:+.2f}% | PnL: ${t.pnl_usd or 0:+.2f}"
+                    )
 
             # Patterns
             if row.assigned_patterns:
@@ -134,6 +133,6 @@ if __name__ == "__main__":
                     for p in patterns[:3]:
                         print(f"    - {p}")
 
-        print(f"\n{'='*100}")
+        print(f"\n{'=' * 100}")
         print(f"Total agents found: {len(rows)}")
         print("=" * 100)

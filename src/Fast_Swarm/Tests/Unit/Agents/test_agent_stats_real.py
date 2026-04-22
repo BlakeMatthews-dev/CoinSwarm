@@ -181,14 +181,18 @@ class TestRegimeFitness:
 
     async def test_regime_fitness_aggregation(self, db_session: AsyncSession):
         agents = [
-            make_agent(fitness_by_regime={
-                "bull": {"fitness": 80.0, "trades": 50, "win_rate": 0.7},
-                "bear": {"fitness": 30.0, "trades": 20, "win_rate": 0.3},
-            }),
-            make_agent(fitness_by_regime={
-                "bull": {"fitness": 60.0, "trades": 40, "win_rate": 0.6},
-                "bear": {"fitness": 50.0, "trades": 30, "win_rate": 0.5},
-            }),
+            make_agent(
+                fitness_by_regime={
+                    "bull": {"fitness": 80.0, "trades": 50, "win_rate": 0.7},
+                    "bear": {"fitness": 30.0, "trades": 20, "win_rate": 0.3},
+                }
+            ),
+            make_agent(
+                fitness_by_regime={
+                    "bull": {"fitness": 60.0, "trades": 40, "win_rate": 0.6},
+                    "bear": {"fitness": 50.0, "trades": 30, "win_rate": 0.5},
+                }
+            ),
         ]
         await insert_agents(db_session, agents)
 
@@ -219,15 +223,21 @@ class TestSpecialists:
 
     async def test_specialist_count(self, db_session: AsyncSession):
         agents = [
-            make_agent(fitness_by_regime={
-                "bull": {"fitness": 60.0, "trades": 10, "win_rate": 0.6},
-            }),
-            make_agent(fitness_by_regime={
-                "bull": {"fitness": 30.0, "trades": 10, "win_rate": 0.3},
-            }),
-            make_agent(fitness_by_regime={
-                "bear": {"fitness": 55.0, "trades": 10, "win_rate": 0.5},
-            }),
+            make_agent(
+                fitness_by_regime={
+                    "bull": {"fitness": 60.0, "trades": 10, "win_rate": 0.6},
+                }
+            ),
+            make_agent(
+                fitness_by_regime={
+                    "bull": {"fitness": 30.0, "trades": 10, "win_rate": 0.3},
+                }
+            ),
+            make_agent(
+                fitness_by_regime={
+                    "bear": {"fitness": 55.0, "trades": 10, "win_rate": 0.5},
+                }
+            ),
         ]
         await insert_agents(db_session, agents)
 
@@ -239,9 +249,11 @@ class TestSpecialists:
 
     async def test_no_specialists(self, db_session: AsyncSession):
         agents = [
-            make_agent(fitness_by_regime={
-                "bull": {"fitness": 20.0, "trades": 10, "win_rate": 0.3},
-            }),
+            make_agent(
+                fitness_by_regime={
+                    "bull": {"fitness": 20.0, "trades": 10, "win_rate": 0.3},
+                }
+            ),
         ]
         await insert_agents(db_session, agents)
 
@@ -262,15 +274,19 @@ class TestScaling:
         """Insert 20 agents with varying stats, verify aggregation."""
         agents = []
         for i in range(20):
-            agents.append(make_agent(
-                fitness=10.0 + i * 4.5,  # 10 to 95.5
-                win_rate=0.3 + i * 0.02,  # 0.3 to 0.68
-                backtest_count=50 + i * 25,
-                traits={"risk_tolerance": 0.1 + i * 0.04},  # 0.1 to 0.86
-                fitness_by_regime={
-                    "bull": {"fitness": 20.0 + i * 3, "trades": 10, "win_rate": 0.5},
-                } if i % 2 == 0 else {},
-            ))
+            agents.append(
+                make_agent(
+                    fitness=10.0 + i * 4.5,  # 10 to 95.5
+                    win_rate=0.3 + i * 0.02,  # 0.3 to 0.68
+                    backtest_count=50 + i * 25,
+                    traits={"risk_tolerance": 0.1 + i * 0.04},  # 0.1 to 0.86
+                    fitness_by_regime={
+                        "bull": {"fitness": 20.0 + i * 3, "trades": 10, "win_rate": 0.5},
+                    }
+                    if i % 2 == 0
+                    else {},
+                )
+            )
         await insert_agents(db_session, agents)
 
         result = await get_agent_average_stats(db_session)

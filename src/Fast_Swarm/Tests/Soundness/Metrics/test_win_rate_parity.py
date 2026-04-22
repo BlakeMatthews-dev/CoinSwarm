@@ -14,7 +14,6 @@ Key differences:
 All return percentage (0-100).
 """
 
-
 from Fast_Swarm.local_agents.shared.metrics import (
     Trade,
     calculate_win_rate,
@@ -35,10 +34,7 @@ def pattern_backtest_win_rate(pnls: list[float]) -> float:
 
 def make_trades(pnls: list[float]) -> list[Trade]:
     """Create Trade objects from PnL list."""
-    return [
-        Trade(pnl_pct=pnl, won=(pnl > 0))
-        for pnl in pnls
-    ]
+    return [Trade(pnl_pct=pnl, won=(pnl > 0)) for pnl in pnls]
 
 
 # =============================================================================
@@ -138,6 +134,7 @@ class TestWinRateEdgeCases:
     def test_large_sample(self):
         """Large sample maintains precision."""
         import numpy as np
+
         rng = np.random.default_rng(60)
         pnls = rng.choice([1.0, -1.0], size=10000, p=[0.65, 0.35]).tolist()
         trades = make_trades(pnls)

@@ -161,7 +161,9 @@ class CrucibleTestService:
                     )
                     paper_trading_started = "error" not in paper_result
                     if paper_trading_started:
-                        print(f"[Crucible] GRADUATED: Agent {entry.agent_id} → paper trading (fitness={entry.overall_fitness:.1f})")
+                        print(
+                            f"[Crucible] GRADUATED: Agent {entry.agent_id} → paper trading (fitness={entry.overall_fitness:.1f})"
+                        )
                     else:
                         print(f"[Crucible] Paper trading start failed: {paper_result}")
                 except Exception as pt_err:

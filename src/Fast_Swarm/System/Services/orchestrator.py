@@ -221,9 +221,7 @@ class BacktestOrchestrator:
                         await self._phase_test_agents(inner_session)
 
                         windows_tested += 1
-                        print(
-                            f"[Orchestrator] Window {windows_tested}/{self.WINDOWS_BEFORE_EVOLUTION} complete"
-                        )
+                        print(f"[Orchestrator] Window {windows_tested}/{self.WINDOWS_BEFORE_EVOLUTION} complete")
 
                 if not self._running:
                     break
@@ -235,7 +233,7 @@ class BacktestOrchestrator:
                             self._phase_evolution(evo_session),
                             timeout=self.EVOLUTION_TIMEOUT_SECONDS,
                         )
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         print(
                             f"[Orchestrator] Phase 4 TIMEOUT after "
                             f"{self.EVOLUTION_TIMEOUT_SECONDS}s — skipping to Phase 5"
@@ -260,10 +258,7 @@ class BacktestOrchestrator:
                 self.state.last_cycle_at = datetime.utcnow()
                 self.state.consecutive_errors = 0
 
-                print(
-                    f"[Orchestrator] Cycle {self.state.cycles_completed} complete "
-                    f"({windows_tested} windows tested)"
-                )
+                print(f"[Orchestrator] Cycle {self.state.cycles_completed} complete ({windows_tested} windows tested)")
 
                 # Cooldown before next cycle
                 await self._phase_cooldown()
@@ -568,7 +563,7 @@ class BacktestOrchestrator:
         # one bad write or connection reset cannot poison the rest of the
         # phase. Agent IDs are pulled out before the loop to avoid lazy
         # attribute reloads against an expired session.
-        from sqlalchemy.exc import OperationalError, DBAPIError
+        from sqlalchemy.exc import DBAPIError, OperationalError
         from sqlmodel import select as _sm_select
 
         from Fast_Swarm.Agents.Models.agent_models import Agent as _Agent
@@ -584,10 +579,10 @@ class BacktestOrchestrator:
             try:
                 async with async_session_maker() as agent_session:
                     fetched = (
-                        await agent_session.execute(
-                            _sm_select(_Agent).where(_Agent.agent_id == agent_id)
-                        )
-                    ).scalars().first()
+                        (await agent_session.execute(_sm_select(_Agent).where(_Agent.agent_id == agent_id)))
+                        .scalars()
+                        .first()
+                    )
                     if fetched is None:
                         continue
                     await service.backtest_agent_on_windows(
@@ -652,7 +647,7 @@ class BacktestOrchestrator:
                 timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
             )
             print(f"[Orchestrator] Channel #1 (LLM chaos) complete: {result}")
-        except asyncio.TimeoutError:
+        except TimeoutError:
             print(
                 f"[Orchestrator] Channel #1 (LLM chaos) TIMEOUT after "
                 f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
@@ -678,7 +673,7 @@ class BacktestOrchestrator:
                 timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
             )
             print(f"[Orchestrator] Channel #4 (ML stats) complete: {ml_result.to_dict()}")
-        except asyncio.TimeoutError:
+        except TimeoutError:
             print(
                 f"[Orchestrator] Channel #4 (ML stats) TIMEOUT after "
                 f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
@@ -712,11 +707,8 @@ class BacktestOrchestrator:
                 academic_service.run_discovery_cycle(session),
                 timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
             )
-            print(
-                f"[Orchestrator] Channel #3 (academic) complete: "
-                f"{academic_result.to_dict()}"
-            )
-        except asyncio.TimeoutError:
+            print(f"[Orchestrator] Channel #3 (academic) complete: {academic_result.to_dict()}")
+        except TimeoutError:
             print(
                 f"[Orchestrator] Channel #3 (academic) TIMEOUT after "
                 f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
@@ -749,11 +741,8 @@ class BacktestOrchestrator:
                 web_service.run_discovery_cycle(session),
                 timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
             )
-            print(
-                f"[Orchestrator] Channel #2 (web scrape) complete: "
-                f"{web_result.to_dict()}"
-            )
-        except asyncio.TimeoutError:
+            print(f"[Orchestrator] Channel #2 (web scrape) complete: {web_result.to_dict()}")
+        except TimeoutError:
             print(
                 f"[Orchestrator] Channel #2 (web scrape) TIMEOUT after "
                 f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
@@ -783,11 +772,8 @@ class BacktestOrchestrator:
                 timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
             )
             print(f"[Orchestrator] Adaptive cull complete: {cull_result}")
-        except asyncio.TimeoutError:
-            print(
-                f"[Orchestrator] Adaptive cull TIMEOUT after "
-                f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
-            )
+        except TimeoutError:
+            print(f"[Orchestrator] Adaptive cull TIMEOUT after {self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping")
             try:
                 await session.rollback()
             except Exception:
@@ -816,10 +802,9 @@ class BacktestOrchestrator:
                     timeout=self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS,
                 )
                 print(f"[Orchestrator] Decay detection complete: {decay_result.get('decaying_count', 0)} flagged")
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 print(
-                    f"[Orchestrator] Decay detection TIMEOUT after "
-                    f"{self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
+                    f"[Orchestrator] Decay detection TIMEOUT after {self.DISCOVERY_CHANNEL_TIMEOUT_SECONDS}s — skipping"
                 )
                 try:
                     await session.rollback()

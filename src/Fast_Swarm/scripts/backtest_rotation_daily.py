@@ -37,7 +37,7 @@ def compute_sortino(returns: list) -> float:
     downside_std = (sum(downside) / len(downside)) ** 0.5
     if downside_std == 0:
         return 0.0
-    return (mean_ret / downside_std) * (252 ** 0.5)  # Annualized for daily
+    return (mean_ret / downside_std) * (252**0.5)  # Annualized for daily
 
 
 def compute_max_drawdown(equity_curve: list) -> float:
@@ -65,10 +65,11 @@ def load_all_symbols() -> dict:
         df = pl.read_parquet(path).sort("timestamp")
 
         # Get derivative columns
-        deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                      "close_jerk_zscore", "ADX_14_jerk_zscore"]
+        deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore", "close_jerk_zscore", "ADX_14_jerk_zscore"]
         actual_cols = [c for c in deriv_cols if c in df.columns or c.lower() in df.columns]
-        actual_cols = [c if c in df.columns else c.lower() for c in actual_cols if c in df.columns or c.lower() in df.columns]
+        actual_cols = [
+            c if c in df.columns else c.lower() for c in actual_cols if c in df.columns or c.lower() in df.columns
+        ]
 
         data[symbol] = {
             "df": df,
@@ -99,21 +100,24 @@ def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState
 
     # For daily, we use the daily derivatives directly (no MTF for simplicity)
     return MarketState(
-        time=ts, symbol=symbol,
+        time=ts,
+        symbol=symbol,
         tf_1h_vel=get_val("velocity"),
         tf_1h_acc=get_val("acceleration"),
         tf_1h_adx_jerk=get_val("adx"),
         tf_4h_vel=get_val("velocity"),  # Use same values (single TF)
         tf_4h_acc=get_val("acceleration"),
         tf_4h_adx_jerk=get_val("adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
 def run_backtest():
-    print("="*80)
+    print("=" * 80)
     print("ROTATION STRATEGY BACKTEST - 5 YEAR DAILY")
-    print("="*80)
+    print("=" * 80)
     print()
 
     if not DATA_DIR.exists():
@@ -138,7 +142,7 @@ def run_backtest():
             all_ts &= ts_set
 
     common_ts = sorted(all_ts)
-    print(f"Common trading days: {len(common_ts):,} (~{len(common_ts)/252:.1f} years)")
+    print(f"Common trading days: {len(common_ts):,} (~{len(common_ts) / 252:.1f} years)")
 
     # Build price series
     prices = {sym: [] for sym in data}
@@ -184,15 +188,14 @@ def run_backtest():
         momentum = {}
         regimes = {}
         for sym in data:
-            momentum[sym] = compute_momentum(prices[sym][:i+1], MOMENTUM_LOOKBACK)
+            momentum[sym] = compute_momentum(prices[sym][: i + 1], MOMENTUM_LOOKBACK)
             row = rows_by_ts[sym].get(ts, {})
             state = row_to_market_state(row, sym, data[sym]["deriv_cols"])
             regimes[sym] = services[sym].evaluate(state).regime
 
         # Rank by momentum (exclude DEFENSIVE)
         ranked = sorted(
-            [(sym, mom) for sym, mom in momentum.items() if regimes[sym] != Regime.DEFENSIVE],
-            key=lambda x: -x[1]
+            [(sym, mom) for sym, mom in momentum.items() if regimes[sym] != Regime.DEFENSIVE], key=lambda x: -x[1]
         )
         if len(ranked) < ROTATION_SLOTS:
             remaining = [sym for sym in data if sym not in [r[0] for r in ranked]]
@@ -209,7 +212,11 @@ def run_backtest():
                 break
 
         if need_rotation:
-            current_value = sum(shares * prices[sym][i] for sym, shares in rotation_holdings) if rotation_holdings else ROTATION_CAPITAL
+            current_value = (
+                sum(shares * prices[sym][i] for sym, shares in rotation_holdings)
+                if rotation_holdings
+                else ROTATION_CAPITAL
+            )
             new_holdings = []
             per_slot = current_value / ROTATION_SLOTS
             for sym in target_symbols:
@@ -230,9 +237,9 @@ def run_backtest():
 
     # RESULTS
     print()
-    print("="*80)
+    print("=" * 80)
     print("RESULTS")
-    print("="*80)
+    print("=" * 80)
     print()
 
     years = len(common_ts) / 252
@@ -250,21 +257,25 @@ def run_backtest():
     rot_maxdd = compute_max_drawdown(rotation_equity)
 
     print(f"{'STRATEGY':<30} {'Capital':>12} {'Final':>14} {'ROI':>10} {'Sortino':>10} {'MaxDD':>10}")
-    print("-"*90)
-    print(f"{'Buy & Hold (7 assets)':<30} ${TOTAL_CAPITAL:>10,.0f} ${bh_equity[-1]:>12,.0f} {bh_roi:>+9.1f}% {bh_sortino:>9.2f} {bh_maxdd:>9.1f}%")
-    print(f"{'Rotation (top 2 + BP)':<30} ${ROTATION_CAPITAL:>10,.0f} ${rotation_equity[-1]:>12,.0f} {rot_roi:>+9.1f}% {rot_sortino:>9.2f} {rot_maxdd:>9.1f}%")
+    print("-" * 90)
+    print(
+        f"{'Buy & Hold (7 assets)':<30} ${TOTAL_CAPITAL:>10,.0f} ${bh_equity[-1]:>12,.0f} {bh_roi:>+9.1f}% {bh_sortino:>9.2f} {bh_maxdd:>9.1f}%"
+    )
+    print(
+        f"{'Rotation (top 2 + BP)':<30} ${ROTATION_CAPITAL:>10,.0f} ${rotation_equity[-1]:>12,.0f} {rot_roi:>+9.1f}% {rot_sortino:>9.2f} {rot_maxdd:>9.1f}%"
+    )
 
     # Normalize comparison
     print()
     print("NORMALIZED (same $70k capital):")
-    print("-"*90)
-    rot_norm_final = TOTAL_CAPITAL * (1 + rot_roi/100)
+    print("-" * 90)
+    rot_norm_final = TOTAL_CAPITAL * (1 + rot_roi / 100)
     print(f"{'Buy & Hold':<30} ${TOTAL_CAPITAL:>10,.0f} ${bh_equity[-1]:>12,.0f} {bh_roi:>+9.1f}%")
     print(f"{'Rotation (scaled)':<30} ${TOTAL_CAPITAL:>10,.0f} ${rot_norm_final:>12,.0f} {rot_roi:>+9.1f}%")
 
     # CAGR
-    bh_cagr = ((bh_equity[-1] / TOTAL_CAPITAL) ** (1/years) - 1) * 100
-    rot_cagr = ((rotation_equity[-1] / ROTATION_CAPITAL) ** (1/years) - 1) * 100
+    bh_cagr = ((bh_equity[-1] / TOTAL_CAPITAL) ** (1 / years) - 1) * 100
+    rot_cagr = ((rotation_equity[-1] / ROTATION_CAPITAL) ** (1 / years) - 1) * 100
 
     print()
     print("CAGR (Compound Annual Growth Rate):")
@@ -272,13 +283,17 @@ def run_backtest():
     print(f"  Rotation:    {rot_cagr:+.1f}% per year")
 
     print()
-    print("="*80)
+    print("=" * 80)
     print("VERDICT")
-    print("="*80)
+    print("=" * 80)
     print()
     print(f"  ROI:      {'ROTATION' if rot_roi > bh_roi else 'BUY & HOLD'} wins by {abs(rot_roi - bh_roi):.1f}%")
-    print(f"  MaxDD:    {'ROTATION' if rot_maxdd < bh_maxdd else 'BUY & HOLD'} wins ({min(rot_maxdd, bh_maxdd):.1f}% vs {max(rot_maxdd, bh_maxdd):.1f}%)")
-    print(f"  Sortino:  {'ROTATION' if rot_sortino > bh_sortino else 'BUY & HOLD'} wins ({max(rot_sortino, bh_sortino):.2f} vs {min(rot_sortino, bh_sortino):.2f})")
+    print(
+        f"  MaxDD:    {'ROTATION' if rot_maxdd < bh_maxdd else 'BUY & HOLD'} wins ({min(rot_maxdd, bh_maxdd):.1f}% vs {max(rot_maxdd, bh_maxdd):.1f}%)"
+    )
+    print(
+        f"  Sortino:  {'ROTATION' if rot_sortino > bh_sortino else 'BUY & HOLD'} wins ({max(rot_sortino, bh_sortino):.2f} vs {min(rot_sortino, bh_sortino):.2f})"
+    )
 
     print()
     print("Final holdings:", [h[0] for h in rotation_holdings])

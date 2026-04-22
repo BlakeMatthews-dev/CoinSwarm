@@ -29,12 +29,10 @@ def load_mtf(symbol: str = "BTC"):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -92,13 +90,15 @@ def main():
 
         if result.regime != last_regime:
             price = row.get("close", 0)
-            regime_changes.append({
-                "time": row.get("time"),
-                "from": last_regime.value if last_regime else "INIT",
-                "to": result.regime.value,
-                "trigger": result.triggered_by,
-                "price": price,
-            })
+            regime_changes.append(
+                {
+                    "time": row.get("time"),
+                    "from": last_regime.value if last_regime else "INIT",
+                    "to": result.regime.value,
+                    "trigger": result.triggered_by,
+                    "price": price,
+                }
+            )
             last_regime = result.regime
 
     # Summary
@@ -155,7 +155,7 @@ def main():
     print(f"\n  Time:          {last_row.get('time')}")
     print(f"  Price:         ${last_row.get('close'):,.0f}")
     print(f"  Regime:        {current.regime.value}")
-    print(f"  Max Position:  {current.max_position*100:.0f}%")
+    print(f"  Max Position:  {current.max_position * 100:.0f}%")
     print(f"  Exit Active:   {current.exit_signal_active}")
     print(f"  Entry Active:  {current.entry_signal_active}")
     print(f"  Trigger:       {current.triggered_by}")

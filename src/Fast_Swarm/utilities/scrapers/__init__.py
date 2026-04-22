@@ -21,10 +21,10 @@ def default_scrapers() -> list[BaseScraper]:
 
 
 __all__ = [
-    "BaseScraper",
-    "ScrapedArticle",
-    "InvestopediaScraper",
     "BabyPipsScraper",
+    "BaseScraper",
+    "InvestopediaScraper",
+    "ScrapedArticle",
     "StockChartsScraper",
     "TradingViewScraper",
     "default_scrapers",

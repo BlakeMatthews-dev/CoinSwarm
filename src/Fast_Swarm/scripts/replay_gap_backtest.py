@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-GAP_START = datetime(2026, 4, 2, 12, 53, tzinfo=timezone.utc)
-GAP_END = datetime(2026, 4, 6, 22, 0, tzinfo=timezone.utc)
+GAP_START = datetime(2026, 4, 2, 12, 53, tzinfo=UTC)
+GAP_END = datetime(2026, 4, 6, 22, 0, tzinfo=UTC)
 SYMBOLS = ["BTC", "ETH", "SOL"]
 TIMEFRAMES = ["5m", "15m", "1h"]  # skip 1m (noise) and 4h/1d (too few candles)
 
@@ -32,27 +32,29 @@ def make_windows() -> list[dict]:
     out = []
     for sym in SYMBOLS:
         for tf in TIMEFRAMES:
-            out.append({
-                "asset": sym,
-                "timeframe": tf,
-                "start_ts": start_ms,
-                "end_ts": end_ms,
-                "regime": "replay_gap",
-            })
+            out.append(
+                {
+                    "asset": sym,
+                    "timeframe": tf,
+                    "start_ts": start_ms,
+                    "end_ts": end_ms,
+                    "regime": "replay_gap",
+                }
+            )
     return out
 
 
 async def main():
     sys.path.insert(0, "/app/src")
     from sqlmodel import select
-    from Fast_Swarm.Database import async_session_maker
+
     from Fast_Swarm.Agents.Models.agent_models import Agent
     from Fast_Swarm.Agents.Services.backtest_service import AgentBacktestService
+    from Fast_Swarm.Database import async_session_maker
 
     windows = make_windows()
     print(f"Replay window: {GAP_START} -> {GAP_END}")
-    print(f"Constructed {len(windows)} (symbol,timeframe) windows: "
-          f"{SYMBOLS} x {TIMEFRAMES}")
+    print(f"Constructed {len(windows)} (symbol,timeframe) windows: {SYMBOLS} x {TIMEFRAMES}")
 
     # Load active agent IDs
     async with async_session_maker() as session:
@@ -60,9 +62,10 @@ async def main():
             select(Agent).where(Agent.is_active.is_(True)).order_by(Agent.fitness_score.desc())
         )
         agents = result.scalars().all()
-        agent_ids = [(a.agent_id, a.name or a.agent_id[:8],
-                      float(a.fitness_score) if a.fitness_score is not None else 0.0)
-                     for a in agents]
+        agent_ids = [
+            (a.agent_id, a.name or a.agent_id[:8], float(a.fitness_score) if a.fitness_score is not None else 0.0)
+            for a in agents
+        ]
 
     print(f"Active agents to replay: {len(agent_ids)}")
 
@@ -74,14 +77,15 @@ async def main():
         try:
             # Fresh session per agent — same pattern as the orchestrator DR patch.
             async with async_session_maker() as session:
-                fetched = (await session.execute(
-                    select(Agent).where(Agent.agent_id == aid)
-                )).scalars().first()
+                fetched = (await session.execute(select(Agent).where(Agent.agent_id == aid))).scalars().first()
                 if fetched is None:
                     continue
 
                 metrics = await service.backtest_agent_on_windows(
-                    session, fetched, windows, preloaded_candles=None,
+                    session,
+                    fetched,
+                    windows,
+                    preloaded_candles=None,
                 )
 
                 # Capture the post-backtest fitness BEFORE we rollback
@@ -94,15 +98,18 @@ async def main():
                 # over the agent's actual lifetime fitness.
                 await session.rollback()
 
-            results.append({
-                "agent": aname, "id": aid[:8],
-                "prior_fitness": prior_fitness,
-                "replay_fitness": replay_fit,
-                "delta": replay_fit - prior_fitness,
-                "trades": replay_trades,
-                "win_rate": replay_winrate,
-                "sortino": replay_sortino,
-            })
+            results.append(
+                {
+                    "agent": aname,
+                    "id": aid[:8],
+                    "prior_fitness": prior_fitness,
+                    "replay_fitness": replay_fit,
+                    "delta": replay_fit - prior_fitness,
+                    "trades": replay_trades,
+                    "win_rate": replay_winrate,
+                    "sortino": replay_sortino,
+                }
+            )
             if i % 10 == 0:
                 print(f"  ... {i}/{len(agent_ids)} agents replayed")
         except Exception as e:
@@ -113,14 +120,15 @@ async def main():
 
     # Top 15 by replay fitness
     results.sort(key=lambda r: r["replay_fitness"], reverse=True)
-    print(f"{'agent':>14} {'id':>10} {'prior':>8} {'replay':>8} {'delta':>8} "
-          f"{'trades':>8} {'win%':>7} {'sortino':>9}")
+    print(f"{'agent':>14} {'id':>10} {'prior':>8} {'replay':>8} {'delta':>8} {'trades':>8} {'win%':>7} {'sortino':>9}")
     print("-" * 90)
     for r in results[:15]:
-        print(f"{r['agent']:>14} {r['id']:>10} {r['prior_fitness']:>8.2f} "
-              f"{r['replay_fitness']:>8.2f} {r['delta']:>+8.2f} "
-              f"{r['trades']:>8d} {r['win_rate']*100:>6.1f}% "
-              f"{r['sortino']:>9.3f}")
+        print(
+            f"{r['agent']:>14} {r['id']:>10} {r['prior_fitness']:>8.2f} "
+            f"{r['replay_fitness']:>8.2f} {r['delta']:>+8.2f} "
+            f"{r['trades']:>8d} {r['win_rate'] * 100:>6.1f}% "
+            f"{r['sortino']:>9.3f}"
+        )
 
     # Aggregate stats
     if results:
@@ -131,7 +139,7 @@ async def main():
         print(f"Aggregate over {len(results)} agents:")
         print(f"  agents with >0 trades : {with_trades}")
         print(f"  total trades simulated: {trades}")
-        print(f"  replay fitness mean   : {sum(replay_fits)/len(replay_fits):.2f}")
+        print(f"  replay fitness mean   : {sum(replay_fits) / len(replay_fits):.2f}")
         print(f"  replay fitness max    : {max(replay_fits):.2f}")
         print(f"  agents w/ replay >= 50: {sum(1 for f in replay_fits if f >= 50)}")
 

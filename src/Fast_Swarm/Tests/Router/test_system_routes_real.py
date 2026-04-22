@@ -70,12 +70,15 @@ class TestSystemHealth:
         mock_robustness._running = False
         mock_robustness._nightly_hours = range(2, 5)
 
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service",
-            mock_robustness,
-        ), patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            mock_stream_manager,
+        with (
+            patch(
+                "Fast_Swarm.System.Routers.system_router.robustness_service",
+                mock_robustness,
+            ),
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                mock_stream_manager,
+            ),
         ):
             from Fast_Swarm.System.Routers.system_router import get_system_health
 
@@ -104,12 +107,15 @@ class TestSystemHealth:
         mock_robustness._running = True
         mock_robustness._nightly_hours = range(2, 5)
 
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service",
-            mock_robustness,
-        ), patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            mock_stream_manager,
+        with (
+            patch(
+                "Fast_Swarm.System.Routers.system_router.robustness_service",
+                mock_robustness,
+            ),
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                mock_stream_manager,
+            ),
         ):
             from Fast_Swarm.System.Routers.system_router import get_system_health
 
@@ -139,12 +145,15 @@ class TestSystemHealth:
         mock_robustness._running = False
         mock_robustness._nightly_hours = range(0, 0)
 
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service",
-            mock_robustness,
-        ), patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            mock_stream_manager,
+        with (
+            patch(
+                "Fast_Swarm.System.Routers.system_router.robustness_service",
+                mock_robustness,
+            ),
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                mock_stream_manager,
+            ),
         ):
             from Fast_Swarm.System.Routers.system_router import get_system_health
 
@@ -165,12 +174,15 @@ class TestSystemHealth:
         mock_robustness._nightly_hours = range(0, 0)
 
         # The handler catches exceptions on stream iteration
-        with patch(
-            "Fast_Swarm.System.Routers.system_router.robustness_service",
-            mock_robustness,
-        ), patch(
-            "Fast_Swarm.System.Routers.system_router.stream_manager",
-            mock_stream_manager,
+        with (
+            patch(
+                "Fast_Swarm.System.Routers.system_router.robustness_service",
+                mock_robustness,
+            ),
+            patch(
+                "Fast_Swarm.System.Routers.system_router.stream_manager",
+                mock_stream_manager,
+            ),
         ):
             from Fast_Swarm.System.Routers.system_router import get_system_health
 
@@ -189,9 +201,7 @@ class TestSystemProgress:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_progress_returns_expected_sections(
-        self, db_session: AsyncSession, agents_with_fitness
-    ):
+    async def test_progress_returns_expected_sections(self, db_session: AsyncSession, agents_with_fitness):
         """Progress endpoint returns windows, agents, fitness, patterns, evolution."""
         from Fast_Swarm.System.Routers.system_router import get_evolution_progress
 
@@ -204,9 +214,7 @@ class TestSystemProgress:
         assert "evolution" in result
 
     @pytest.mark.asyncio
-    async def test_progress_agent_counts(
-        self, db_session: AsyncSession, agents_with_fitness
-    ):
+    async def test_progress_agent_counts(self, db_session: AsyncSession, agents_with_fitness):
         """Progress reports correct active agent counts."""
         from Fast_Swarm.System.Routers.system_router import get_evolution_progress
 
@@ -216,9 +224,7 @@ class TestSystemProgress:
         assert result["agents"]["total_active"] >= 5
 
     @pytest.mark.asyncio
-    async def test_progress_fitness_stats(
-        self, db_session: AsyncSession, agents_with_fitness
-    ):
+    async def test_progress_fitness_stats(self, db_session: AsyncSession, agents_with_fitness):
         """Progress reports fitness avg, max, min, stddev."""
         from Fast_Swarm.System.Routers.system_router import get_evolution_progress
 
@@ -320,9 +326,7 @@ class TestAgentMemory:
     """Tests for GET /system/memory/{agent_id} endpoint."""
 
     @pytest.mark.asyncio
-    async def test_memory_returns_list(
-        self, db_session: AsyncSession, sample_agent
-    ):
+    async def test_memory_returns_list(self, db_session: AsyncSession, sample_agent):
         """Memory endpoint returns a list for a valid agent."""
         from Fast_Swarm.System.Routers.system_router import get_agent_memories
 
@@ -336,9 +340,7 @@ class TestAgentMemory:
         assert isinstance(result, list)
 
     @pytest.mark.asyncio
-    async def test_memory_nonexistent_agent_returns_empty(
-        self, db_session: AsyncSession
-    ):
+    async def test_memory_nonexistent_agent_returns_empty(self, db_session: AsyncSession):
         """Memory endpoint returns empty list for nonexistent agent."""
         from Fast_Swarm.System.Routers.system_router import get_agent_memories
 

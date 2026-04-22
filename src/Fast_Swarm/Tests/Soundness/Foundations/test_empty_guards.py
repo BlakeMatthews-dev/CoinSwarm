@@ -140,6 +140,7 @@ class TestEmptyAgentList:
         assert len(parents) < 2, "Empty parents list has fewer than 2"
         # Crossover requires exactly 2 parents
         from Fast_Swarm.Agents.Services.trait_service import crossover_traits
+
         parent_a_traits = AgentFactory.create(seed=1)["traits"]
         parent_b_traits = AgentFactory.create(seed=2)["traits"]
         # Valid crossover should work

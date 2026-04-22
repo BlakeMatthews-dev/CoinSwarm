@@ -108,9 +108,7 @@ class TestE2ESmokePipeline:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_full_pipeline_spawn_rank_cull(
-        self, db_session: AsyncSession, sample_traits
-    ):
+    async def test_full_pipeline_spawn_rank_cull(self, db_session: AsyncSession, sample_traits):
         """Full pipeline: spawn -> rank -> cull -> verify survivors."""
         AgentSpawnService()
         ranking_service = AgentRankingService()
@@ -155,11 +153,7 @@ class TestE2ESmokePipeline:
         assert len(agents) == 8
 
         # Verify all agents are in DB
-        result = await db_session.execute(
-            select(Agent).where(
-                Agent.agent_id.in_([a.agent_id for a in agents])
-            )
-        )
+        result = await db_session.execute(select(Agent).where(Agent.agent_id.in_([a.agent_id for a in agents])))
         db_agents = result.scalars().all()
         assert len(db_agents) == 8
 
@@ -173,9 +167,7 @@ class TestE2ESmokePipeline:
 
         # Verify ranking order (descending by fitness)
         for i in range(len(ranked) - 1):
-            assert float(ranked[i]["fitness_score"]) >= float(
-                ranked[i + 1]["fitness_score"]
-            )
+            assert float(ranked[i]["fitness_score"]) >= float(ranked[i + 1]["fitness_score"])
 
         # ----- Step 4: Simulate culling by directly marking low-fitness agents -----
         # NOTE: cull_service.cull_agents() calls session.commit() internally,
@@ -196,11 +188,7 @@ class TestE2ESmokePipeline:
         await db_session.flush()
 
         # ----- Step 5: Verify final state -----
-        result = await db_session.execute(
-            select(Agent).where(
-                Agent.agent_id.in_([a.agent_id for a in agents])
-            )
-        )
+        result = await db_session.execute(select(Agent).where(Agent.agent_id.in_([a.agent_id for a in agents])))
         final_agents = result.scalars().all()
 
         active_count = sum(1 for a in final_agents if a.status == "active")
@@ -222,9 +210,7 @@ class TestE2ESmokePipeline:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_spawn_service_creates_agents(
-        self, db_session: AsyncSession
-    ):
+    async def test_spawn_service_creates_agents(self, db_session: AsyncSession):
         """AgentSpawnService.spawn_agents creates valid agents in DB."""
         spawn_service = AgentSpawnService()
 
@@ -239,9 +225,7 @@ class TestE2ESmokePipeline:
 
         # Verify all agents exist in DB
         for aid in agent_ids:
-            result = await db_session.execute(
-                select(Agent).where(Agent.agent_id == aid)
-            )
+            result = await db_session.execute(select(Agent).where(Agent.agent_id == aid))
             agent = result.scalars().first()
             assert agent is not None
             assert agent.status == "active"
@@ -250,9 +234,7 @@ class TestE2ESmokePipeline:
             assert len(agent.traits) >= 22  # All 22 traits present
 
     @pytest.mark.asyncio
-    async def test_spawn_assigns_patterns_when_available(
-        self, db_session: AsyncSession
-    ):
+    async def test_spawn_assigns_patterns_when_available(self, db_session: AsyncSession):
         """Spawned agents get patterns assigned when available_patterns is provided."""
         spawn_service = AgentSpawnService()
 
@@ -279,9 +261,7 @@ class TestE2ESmokePipeline:
 
         # Verify at least some agents have patterns
         for aid in agent_ids:
-            result = await db_session.execute(
-                select(Agent).where(Agent.agent_id == aid)
-            )
+            result = await db_session.execute(select(Agent).where(Agent.agent_id == aid))
             agent = result.scalars().first()
             assert agent is not None
             # assigned_patterns should be populated
@@ -298,9 +278,7 @@ class TestE2EEvolutionCycleRecording:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_create_and_complete_evolution_cycle(
-        self, db_session: AsyncSession, sample_traits
-    ):
+    async def test_create_and_complete_evolution_cycle(self, db_session: AsyncSession, sample_traits):
         """Create an evolution cycle, add events, mark completed."""
         # Create a cycle
         cycle = EvolutionCycle(
@@ -354,18 +332,14 @@ class TestE2EEvolutionCycleRecording:
         await db_session.flush()
 
         # Verify cycle
-        result = await db_session.execute(
-            select(EvolutionCycle).where(EvolutionCycle.cycle_id == cycle.cycle_id)
-        )
+        result = await db_session.execute(select(EvolutionCycle).where(EvolutionCycle.cycle_id == cycle.cycle_id))
         saved_cycle = result.scalars().first()
         assert saved_cycle is not None
         assert saved_cycle.status == "completed"
         assert saved_cycle.agents_spawned == 3
 
         # Verify events
-        result = await db_session.execute(
-            select(EvolutionEvent).where(EvolutionEvent.cycle_id == cycle.cycle_id)
-        )
+        result = await db_session.execute(select(EvolutionEvent).where(EvolutionEvent.cycle_id == cycle.cycle_id))
         saved_events = result.scalars().all()
         assert len(saved_events) == 3
 
@@ -380,9 +354,7 @@ class TestE2EPatternLifecycle:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_pattern_create_assign_update_fitness(
-        self, db_session: AsyncSession, sample_traits
-    ):
+    async def test_pattern_create_assign_update_fitness(self, db_session: AsyncSession, sample_traits):
         """Create pattern -> assign to agent -> update fitness -> verify."""
         # Create pattern
         pattern = await _create_pattern_in_db(
@@ -427,9 +399,7 @@ class TestE2EPatternLifecycle:
         await db_session.flush()
 
         # Verify updated pattern
-        result = await db_session.execute(
-            select(Pattern).where(Pattern.pattern_id == pattern.pattern_id)
-        )
+        result = await db_session.execute(select(Pattern).where(Pattern.pattern_id == pattern.pattern_id))
         updated = result.scalars().first()
         assert updated is not None
         assert float(updated.fitness_score) == 65.5
@@ -445,9 +415,7 @@ class TestE2EPatternLifecycle:
         await db_session.flush()
 
         # Final verification
-        result = await db_session.execute(
-            select(Agent).where(Agent.agent_id == agent.agent_id)
-        )
+        result = await db_session.execute(select(Agent).where(Agent.agent_id == agent.agent_id))
         final_agent = result.scalars().first()
         assert float(final_agent.fitness_score) == 62.3
         assert final_agent.backtest_count == 10
@@ -462,9 +430,7 @@ class TestE2EAgentReproduction:
     """Test agent crossover reproduction."""
 
     @pytest.mark.asyncio
-    async def test_spawn_child_from_parents(
-        self, db_session: AsyncSession, sample_traits
-    ):
+    async def test_spawn_child_from_parents(self, db_session: AsyncSession, sample_traits):
         """Two parent agents produce a child with crossed traits."""
         spawn_service = AgentSpawnService()
 
@@ -477,12 +443,8 @@ class TestE2EAgentReproduction:
         parent_b_traits["risk_tolerance"] = 0.1
         parent_b_traits["momentum_vs_reversion"] = 0.9
 
-        parent_a = await _create_agent_in_db(
-            db_session, traits=parent_a_traits, fitness=80.0
-        )
-        parent_b = await _create_agent_in_db(
-            db_session, traits=parent_b_traits, fitness=75.0
-        )
+        parent_a = await _create_agent_in_db(db_session, traits=parent_a_traits, fitness=80.0)
+        parent_b = await _create_agent_in_db(db_session, traits=parent_b_traits, fitness=75.0)
 
         # Spawn child
         child_id = await spawn_service.spawn_child(
@@ -496,9 +458,7 @@ class TestE2EAgentReproduction:
         assert child_id is not None
 
         # Verify child exists
-        result = await db_session.execute(
-            select(Agent).where(Agent.agent_id == child_id)
-        )
+        result = await db_session.execute(select(Agent).where(Agent.agent_id == child_id))
         child = result.scalars().first()
         assert child is not None
         assert child.parent_a_id == parent_a.agent_id

@@ -19,11 +19,12 @@ DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 @dataclass
 class Config:
     """Strategy configuration."""
+
     initial_capital: float = 10000.0
 
     # EXIT signal (danger - get out)
     # Opposite of entry: velocity RISING + acceleration FALLING = momentum exhaustion at top
-    exit_vel_threshold: float = 1.5   # vel > this = price rising fast
+    exit_vel_threshold: float = 1.5  # vel > this = price rising fast
     exit_acc_threshold: float = -3.0  # acc < this = momentum fading
     exit_adx_threshold: float | None = 1.0  # adx_vel > this = trend strengthening (optional)
 
@@ -50,28 +51,34 @@ def load_and_align(symbol: str = "BTC") -> pl.DataFrame:
     print(f"  1d: {len(df_1d):,} rows")
 
     # Prepare for join
-    df_4h_join = df_4h.select([
-        pl.col("time").alias("tf_4h_time"),
-        pl.col("close_velocity_zscore").alias("tf_4h_vel"),
-        pl.col("close_acceleration_zscore").alias("tf_4h_acc"),
-        pl.col("adx_14_velocity_zscore").alias("tf_4h_adx_vel"),
-    ])
+    df_4h_join = df_4h.select(
+        [
+            pl.col("time").alias("tf_4h_time"),
+            pl.col("close_velocity_zscore").alias("tf_4h_vel"),
+            pl.col("close_acceleration_zscore").alias("tf_4h_acc"),
+            pl.col("adx_14_velocity_zscore").alias("tf_4h_adx_vel"),
+        ]
+    )
 
-    df_1d_join = df_1d.select([
-        pl.col("time").alias("tf_1d_time"),
-        pl.col("close_velocity_zscore").alias("tf_1d_vel"),
-        pl.col("close_acceleration_zscore").alias("tf_1d_acc"),
-        pl.col("adx_14_velocity_zscore").alias("tf_1d_adx_vel"),
-    ])
+    df_1d_join = df_1d.select(
+        [
+            pl.col("time").alias("tf_1d_time"),
+            pl.col("close_velocity_zscore").alias("tf_1d_vel"),
+            pl.col("close_acceleration_zscore").alias("tf_1d_acc"),
+            pl.col("adx_14_velocity_zscore").alias("tf_1d_adx_vel"),
+        ]
+    )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
     result = result.join_asof(df_1d_join, left_on="time", right_on="tf_1d_time", strategy="backward")
 
-    result = result.rename({
-        "close_velocity_zscore": "tf_1h_vel",
-        "close_acceleration_zscore": "tf_1h_acc",
-        "adx_14_velocity_zscore": "tf_1h_adx_vel",
-    })
+    result = result.rename(
+        {
+            "close_velocity_zscore": "tf_1h_vel",
+            "close_acceleration_zscore": "tf_1h_acc",
+            "adx_14_velocity_zscore": "tf_1h_adx_vel",
+        }
+    )
 
     print(f"Aligned: {len(result):,} rows")
     return result
@@ -128,8 +135,7 @@ def check_entry_signal(row: dict, config: Config) -> int:
     return count
 
 
-def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1,
-                 min_entry_conf: int = 1) -> dict:
+def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1, min_entry_conf: int = 1) -> dict:
     """Run hold-with-exits backtest."""
     rows = df.to_dicts()
 
@@ -161,11 +167,13 @@ def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1,
                 shares = 0
                 is_long = False
                 cash_start_idx = i
-                exits.append({
-                    "time": time,
-                    "price": price,
-                    "conf": exit_conf,
-                })
+                exits.append(
+                    {
+                        "time": time,
+                        "price": price,
+                        "conf": exit_conf,
+                    }
+                )
 
         else:
             # In cash - check for re-entry
@@ -181,13 +189,15 @@ def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1,
                 shares = cash / price
                 cash = 0
                 is_long = True
-                entries.append({
-                    "time": time,
-                    "price": price,
-                    "conf": entry_conf,
-                    "forced": force_entry,
-                    "days_in_cash": days_in_cash,
-                })
+                entries.append(
+                    {
+                        "time": time,
+                        "price": price,
+                        "conf": entry_conf,
+                        "forced": force_entry,
+                        "days_in_cash": days_in_cash,
+                    }
+                )
 
         # Track equity
         if is_long:
@@ -220,8 +230,9 @@ def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1,
     max_dd *= 100
 
     # Buy and hold max drawdown
-    bh_equity = [config.initial_capital * (rows[i].get("close", initial_price) / initial_price)
-                 for i in range(len(rows))]
+    bh_equity = [
+        config.initial_capital * (rows[i].get("close", initial_price) / initial_price) for i in range(len(rows))
+    ]
     bh_peak = bh_equity[0]
     bh_max_dd = 0
     for e in bh_equity:
@@ -233,8 +244,9 @@ def run_backtest(df: pl.DataFrame, config: Config, min_exit_conf: int = 1,
     bh_max_dd *= 100
 
     # Time in market
-    sum(1 for i, row in enumerate(rows) if i < len(equity) - 1 and
-                         (i == 0 or equity[i] != equity[i-1] or is_long)) / len(rows) * 100
+    sum(
+        1 for i, row in enumerate(rows) if i < len(equity) - 1 and (i == 0 or equity[i] != equity[i - 1] or is_long)
+    ) / len(rows) * 100
 
     return {
         "strategy_return": strategy_return,
@@ -266,26 +278,38 @@ def main():
         ("Moderate (1TF exit, 1TF entry)", Config(), 1, 1),
         ("Quick exit (1TF), slow entry (2TF)", Config(), 1, 2),
         ("Slow exit (2TF), quick entry (1TF)", Config(), 2, 1),
-
         # Lower thresholds with ADX
-        ("ADX Lower thresholds", Config(
-            exit_vel_threshold=1.0,
-            exit_acc_threshold=-2.0,
-            entry_vel_threshold=-1.0,
-            entry_acc_threshold=2.0,
-        ), 1, 1),
-
+        (
+            "ADX Lower thresholds",
+            Config(
+                exit_vel_threshold=1.0,
+                exit_acc_threshold=-2.0,
+                entry_vel_threshold=-1.0,
+                entry_acc_threshold=2.0,
+            ),
+            1,
+            1,
+        ),
         # No ADX
-        ("No ADX confirm", Config(
-            exit_adx_threshold=None,
-            entry_adx_threshold=None,
-        ), 1, 1),
-
+        (
+            "No ADX confirm",
+            Config(
+                exit_adx_threshold=None,
+                entry_adx_threshold=None,
+            ),
+            1,
+            1,
+        ),
         # Aggressive exits
-        ("Aggressive exits (vel>0.5)", Config(
-            exit_vel_threshold=0.5,
-            exit_acc_threshold=-1.5,
-        ), 1, 1),
+        (
+            "Aggressive exits (vel>0.5)",
+            Config(
+                exit_vel_threshold=0.5,
+                exit_acc_threshold=-1.5,
+            ),
+            1,
+            1,
+        ),
     ]
 
     print("\n" + "=" * 70)
@@ -316,8 +340,10 @@ def main():
     print(f"\n{'Strategy':<35} {'Return':>8} {'B&H':>8} {'Alpha':>8} {'MaxDD':>7} {'BH DD':>7}")
     print("-" * 80)
     for name, r in results:
-        print(f"{name:<35} {r['strategy_return']:>7.1f}% {r['buy_hold_return']:>7.1f}% "
-              f"{r['alpha']:>+7.1f}% {r['max_dd']:>6.1f}% {r['bh_max_dd']:>6.1f}%")
+        print(
+            f"{name:<35} {r['strategy_return']:>7.1f}% {r['buy_hold_return']:>7.1f}% "
+            f"{r['alpha']:>+7.1f}% {r['max_dd']:>6.1f}% {r['bh_max_dd']:>6.1f}%"
+        )
 
 
 if __name__ == "__main__":

@@ -109,6 +109,7 @@ class AgentPaperTradingService:
         try:
             # Ensure table exists
             from ...Database import get_async_engine
+
             async with get_async_engine().begin() as conn:
                 await conn.run_sync(PaperTradingSession.metadata.create_all)
 
@@ -157,7 +158,11 @@ class AgentPaperTradingService:
                 open_count = len(self.active_positions[s.agent_id]["positions"])
                 logger.info(
                     "Restored paper trading: %s (%s) bal=$%.2f pnl=$%.2f open=%d",
-                    s.agent_id[:8], s.agent_name, s.current_balance, s.total_pnl, open_count,
+                    s.agent_id[:8],
+                    s.agent_name,
+                    s.current_balance,
+                    s.total_pnl,
+                    open_count,
                 )
 
             self._restored = True
@@ -179,9 +184,7 @@ class AgentPaperTradingService:
         now = datetime.now(UTC)
 
         try:
-            result = await session.exec(
-                select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id)
-            )
+            result = await session.exec(select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id))
             existing = result.first()
 
             if existing:
@@ -214,9 +217,7 @@ class AgentPaperTradingService:
     async def _remove_session(self, session: AsyncSession, agent_id: str) -> None:
         """Remove a session from DB (on stop)."""
         try:
-            result = await session.exec(
-                select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id)
-            )
+            result = await session.exec(select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id))
             existing = result.first()
             if existing:
                 await session.delete(existing)
@@ -348,9 +349,7 @@ class AgentPaperTradingService:
         # =================================================================
         initial_balance = 10000.0  # Default; try to get from DB session record
         try:
-            cb_result = await session.exec(
-                select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id)
-            )
+            cb_result = await session.exec(select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id))
             cb_record = cb_result.first()
             if cb_record:
                 initial_balance = cb_record.initial_balance
@@ -378,8 +377,7 @@ class AgentPaperTradingService:
         defensive_trigger = candle_data.get("defensive_trigger")
         if defensive_trigger == 1:
             logger.warning(
-                "BEAR PROTECTION: Blocking trade for %s - defensive_trigger active "
-                "(acc=%.2f, adx_jerk=%.2f)",
+                "BEAR PROTECTION: Blocking trade for %s - defensive_trigger active (acc=%.2f, adx_jerk=%.2f)",
                 symbol,
                 candle_data.get("close_acceleration_zscore", 0),
                 candle_data.get("adx_14_jerk_zscore", 0),
@@ -387,15 +385,14 @@ class AgentPaperTradingService:
             # If we have an open position during defensive trigger, force close
             if current_position is not None:
                 logger.warning("BEAR PROTECTION: Force closing position for %s", symbol)
-                return await self._close_position(
-                    session, agent, symbol, current_price, candle_data, "defensive"
-                )
+                return await self._close_position(session, agent, symbol, current_price, candle_data, "defensive")
             # Block new positions during defensive mode
             return None
 
         # Inject sentiment + regime data into candle_data for pattern evaluation
         try:
             from Fast_Swarm.Infrastructure.Services.sentiment_service import SentimentService
+
             sentiment = SentimentService()
             fg = await sentiment.get_fear_greed_current(session)
             if fg:
@@ -435,9 +432,7 @@ class AgentPaperTradingService:
 
         # Evaluate patterns — thread through actual position state so the
         # matcher doesn't emit "close" when nothing is open.
-        signal = await self._evaluate_patterns(
-            agent, candle_data, has_position=current_position is not None
-        )
+        signal = await self._evaluate_patterns(agent, candle_data, has_position=current_position is not None)
 
         if signal == "hold" and current_position is not None:
             # Fallback exit for patterns missing exit_conditions:
@@ -453,19 +448,17 @@ class AgentPaperTradingService:
                 if unrealized_pnl >= 0.05:
                     logger.info(
                         "Fallback TP hit for %s (%.1f%% gain), closing",
-                        symbol, unrealized_pnl * 100,
+                        symbol,
+                        unrealized_pnl * 100,
                     )
-                    return await self._close_position(
-                        session, agent, symbol, current_price, candle_data, "fallback_tp"
-                    )
+                    return await self._close_position(session, agent, symbol, current_price, candle_data, "fallback_tp")
                 elif unrealized_pnl <= -0.03:
                     logger.info(
                         "Fallback SL hit for %s (%.1f%% loss), closing",
-                        symbol, unrealized_pnl * 100,
+                        symbol,
+                        unrealized_pnl * 100,
                     )
-                    return await self._close_position(
-                        session, agent, symbol, current_price, candle_data, "fallback_sl"
-                    )
+                    return await self._close_position(session, agent, symbol, current_price, candle_data, "fallback_sl")
 
             entry_time = current_position.get("entry_time")
             if entry_time:
@@ -473,7 +466,8 @@ class AgentPaperTradingService:
                 if age_hours > 24:
                     logger.info(
                         "Fallback time exit for %s (%.1fh old), closing",
-                        symbol, age_hours,
+                        symbol,
+                        age_hours,
                     )
                     return await self._close_position(
                         session, agent, symbol, current_price, candle_data, "fallback_time"
@@ -484,17 +478,11 @@ class AgentPaperTradingService:
 
         # Determine action
         if current_position is None and signal in ("buy", "long"):
-            return await self._open_position(
-                session, agent, symbol, "long", current_price, candle_data, regime
-            )
+            return await self._open_position(session, agent, symbol, "long", current_price, candle_data, regime)
         elif current_position is None and signal in ("sell", "short"):
-            return await self._open_position(
-                session, agent, symbol, "short", current_price, candle_data, regime
-            )
+            return await self._open_position(session, agent, symbol, "short", current_price, candle_data, regime)
         elif current_position is not None and signal == "close":
-            return await self._close_position(
-                session, agent, symbol, current_price, candle_data, regime
-            )
+            return await self._close_position(session, agent, symbol, current_price, candle_data, regime)
 
         return None
 
@@ -582,7 +570,11 @@ class AgentPaperTradingService:
                     total_tf += 1
                     # "Agreement" = same sign (both positive or both negative)
                     try:
-                        if (float(val) > 0 and float(tf_val) > 0) or (float(val) < 0 and float(tf_val) < 0) or (float(val) == 0 and float(tf_val) == 0):
+                        if (
+                            (float(val) > 0 and float(tf_val) > 0)
+                            or (float(val) < 0 and float(tf_val) < 0)
+                            or (float(val) == 0 and float(tf_val) == 0)
+                        ):
                             agree += 1
                     except (ValueError, TypeError):
                         pass
@@ -634,7 +626,8 @@ class AgentPaperTradingService:
             if entry_conditions:
                 try:
                     entry_result = evaluate_conditions(
-                        entry_conditions, candle_data,
+                        entry_conditions,
+                        candle_data,
                         match_threshold=_PAPER_MATCH_THRESHOLD,
                     )
                     if entry_result.matched:
@@ -648,7 +641,8 @@ class AgentPaperTradingService:
             if exit_conditions and has_position:
                 try:
                     exit_result = evaluate_conditions(
-                        exit_conditions, candle_data,
+                        exit_conditions,
+                        candle_data,
                         match_threshold=_PAPER_MATCH_THRESHOLD,
                     )
                     if exit_result.matched:
@@ -796,11 +790,7 @@ class AgentPaperTradingService:
         duration = (datetime.now(UTC) - position["entry_time"]).total_seconds()
 
         # Update trade record
-        result = await session.exec(
-            select(LiveTradeUnified).where(
-                LiveTradeUnified.trade_id == position["trade_id"]
-            )
-        )
+        result = await session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == position["trade_id"]))
         trade = result.first()
 
         if trade:
@@ -903,9 +893,7 @@ class AgentPaperTradingService:
         if not agent:
             return {"error": "Agent not found"}
 
-        return await self._close_position(
-            session, agent, symbol, current_price, {}, "manual_override"
-        )
+        return await self._close_position(session, agent, symbol, current_price, {}, "manual_override")
 
     async def pause_trading(self, agent_id: str) -> dict:
         """
@@ -1014,9 +1002,7 @@ class AgentPaperTradingService:
                 errors.append({"symbol": symbol, "error": "No price provided"})
                 continue
 
-            close_result = await self._close_position(
-                session, agent, symbol, price, {}, "close_all_override"
-            )
+            close_result = await self._close_position(session, agent, symbol, price, {}, "close_all_override")
 
             if "error" in close_result:
                 errors.append({"symbol": symbol, "error": close_result["error"]})

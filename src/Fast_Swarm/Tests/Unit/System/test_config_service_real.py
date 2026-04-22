@@ -19,7 +19,6 @@ auto-deserialize, breaking json.loads().
 """
 
 import json
-import os
 import tempfile
 from pathlib import Path
 

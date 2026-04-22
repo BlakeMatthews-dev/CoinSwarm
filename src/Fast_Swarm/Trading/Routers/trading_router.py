@@ -53,12 +53,8 @@ def get_paper_trading_service() -> AgentPaperTradingService:
 class StartPaperTradingRequest(BaseModel):
     """Request body for starting paper trading."""
 
-    symbols: list[str] | None = Field(
-        default=None, description="Trading symbols (default: BTC-USDT)"
-    )
-    initial_balance: float = Field(
-        default=10000.0, ge=100.0, le=1000000.0, description="Starting paper balance"
-    )
+    symbols: list[str] | None = Field(default=None, description="Trading symbols (default: BTC-USDT)")
+    initial_balance: float = Field(default=10000.0, ge=100.0, le=1000000.0, description="Starting paper balance")
 
 
 class PaperTradingStatusResponse(BaseModel):
@@ -345,9 +341,7 @@ async def get_agent_positions(
     result = await service.get_agent_positions(agent_id)
 
     if result is None:
-        raise HTTPException(
-            status_code=404, detail=f"Agent {agent_id} not actively trading"
-        )
+        raise HTTPException(status_code=404, detail=f"Agent {agent_id} not actively trading")
 
     return AgentPositionsResponse(**result)
 
@@ -468,9 +462,7 @@ class PauseResumeResponse(BaseModel):
 class CloseAllRequest(BaseModel):
     """Request body for closing all positions."""
 
-    current_prices: dict[str, float] = Field(
-        description="Dict of symbol -> current price for each open position"
-    )
+    current_prices: dict[str, float] = Field(description="Dict of symbol -> current price for each open position")
 
 
 class CloseAllResponse(BaseModel):
@@ -638,9 +630,7 @@ async def get_active_orders(
             symbol=o.symbol,
             side=o.side,
             order_type=o.order_type or "market",
-            requested_price=(
-                float(o.requested_price) if o.requested_price else None
-            ),
+            requested_price=(float(o.requested_price) if o.requested_price else None),
             size=float(o.size) if o.size else 0.0,
             status=o.status,
             created_at=o.created_at or datetime.utcnow(),
@@ -658,9 +648,7 @@ async def get_recent_trades(
     limit: int = Query(100, ge=1, le=1000, description="Maximum trades to return"),
     agent_id: str | None = Query(None, description="Filter by agent ID"),
     symbol: str | None = Query(None, description="Filter by symbol"),
-    source: str | None = Query(
-        None, description="Filter by source (paper, live, backtest)"
-    ),
+    source: str | None = Query(None, description="Filter by source (paper, live, backtest)"),
     status: str | None = Query(None, description="Filter by status (open, closed)"),
     session: AsyncSession = Depends(get_session),
 ):
@@ -725,21 +713,11 @@ async def get_recent_trades(
 class SetModeRequest(BaseModel):
     """Request body for setting trading mode."""
 
-    mode: str = Field(
-        description="Trading mode: paper_only, approval, or full_auto"
-    )
-    initial_balance: float = Field(
-        default=10000.0, ge=100.0, le=1000000.0, description="Initial balance"
-    )
-    symbols: list[str] = Field(
-        default=["BTC-USDT"], description="Trading symbols"
-    )
-    limit_buffer_pct: float = Field(
-        default=0.1, ge=0.01, le=1.0, description="Limit order buffer percentage"
-    )
-    approval_timeout_minutes: int = Field(
-        default=60, ge=5, le=1440, description="Approval timeout in minutes"
-    )
+    mode: str = Field(description="Trading mode: paper_only, approval, or full_auto")
+    initial_balance: float = Field(default=10000.0, ge=100.0, le=1000000.0, description="Initial balance")
+    symbols: list[str] = Field(default=["BTC-USDT"], description="Trading symbols")
+    limit_buffer_pct: float = Field(default=0.1, ge=0.01, le=1.0, description="Limit order buffer percentage")
+    approval_timeout_minutes: int = Field(default=60, ge=5, le=1440, description="Approval timeout in minutes")
 
 
 class SetModeResponse(BaseModel):

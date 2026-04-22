@@ -53,11 +53,13 @@ def detect_gaps(
         actual_gap = curr_ts - prev_ts
         if actual_gap > max_gap:
             missing_count = int(actual_gap / expected) - 1
-            gaps.append({
-                "start": prev_ts,
-                "end": curr_ts,
-                "missing": missing_count,
-            })
+            gaps.append(
+                {
+                    "start": prev_ts,
+                    "end": curr_ts,
+                    "missing": missing_count,
+                }
+            )
 
     return gaps
 
@@ -78,8 +80,5 @@ def warn_if_gaps(candles: list[dict], timeframe: str) -> int:
         return 0
 
     total_missing = sum(g["missing"] for g in gaps)
-    logger.warning(
-        f"Data has {len(gaps)} gap(s) ({total_missing} missing candles) "
-        f"for timeframe={timeframe}"
-    )
+    logger.warning(f"Data has {len(gaps)} gap(s) ({total_missing} missing candles) for timeframe={timeframe}")
     return total_missing

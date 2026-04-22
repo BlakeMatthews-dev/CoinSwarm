@@ -19,7 +19,7 @@ from Fast_Swarm.Agents.Services.spawn_service import (
     spawn_clone,
     validate_spawn_count,
 )
-from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS  # noqa: F401
+from Fast_Swarm.Agents.Services.trait_service import ALL_22_TRAITS
 
 # ============================================================================
 # Test Data Helpers
@@ -339,10 +339,9 @@ class TestSpawnNaming:
         see DR 2026-04-08 in spawn_service.generate_agent_name for why.
         """
         import re
+
         agent = spawn_agent(generation=5, seed=42)
-        assert re.search(r"_G5_[0-9a-f]{4}$", agent.name), (
-            f"name {agent.name!r} should end with _G5_<4 hex chars>"
-        )
+        assert re.search(r"_G5_[0-9a-f]{4}$", agent.name), f"name {agent.name!r} should end with _G5_<4 hex chars>"
 
     def test_spawn_name_unique(self):
         """CONTRACT: Each agent has unique name."""

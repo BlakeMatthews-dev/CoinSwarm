@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 from sqlalchemy import text
@@ -89,16 +89,14 @@ def enrich(df: pd.DataFrame, db_indicator_cols: set[str]):
 
 async def get_db_columns(session) -> set[str]:
     result = await session.execute(
-        text(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_name='enhanced_candles'"
-        )
+        text("SELECT column_name FROM information_schema.columns WHERE table_name='enhanced_candles'")
     )
     return {r[0] for r in result.fetchall()}
 
 
-async def upsert(session, df: pd.DataFrame, exchange: str, symbol: str, timeframe: str,
-                 ind_cols: list[str]) -> tuple[int, int]:
+async def upsert(
+    session, df: pd.DataFrame, exchange: str, symbol: str, timeframe: str, ind_cols: list[str]
+) -> tuple[int, int]:
     """Insert rows with ON CONFLICT DO NOTHING. Returns (attempted, inserted)."""
     if df.empty:
         return (0, 0)
@@ -109,7 +107,7 @@ async def upsert(session, df: pd.DataFrame, exchange: str, symbol: str, timefram
     placeholders = ", ".join(f":{c}" for c in cols)
     stmt = text(
         f"INSERT INTO enhanced_candles ({col_sql}) VALUES ({placeholders}) "
-        f"ON CONFLICT (\"time\", exchange, symbol, timeframe) DO NOTHING"
+        f'ON CONFLICT ("time", exchange, symbol, timeframe) DO NOTHING'
     )
 
     inserted = 0
@@ -132,8 +130,9 @@ async def upsert(session, df: pd.DataFrame, exchange: str, symbol: str, timefram
     return (attempted, inserted)
 
 
-async def process_pair(start: datetime, end: datetime, tick_ex: str, tick_sym: str,
-                       enh_ex: str, enh_sym: str, db_cols: set[str]) -> dict:
+async def process_pair(
+    start: datetime, end: datetime, tick_ex: str, tick_sym: str, enh_ex: str, enh_sym: str, db_cols: set[str]
+) -> dict:
     from Fast_Swarm.Database import async_session_maker
 
     print(f"\n=== {tick_ex}:{tick_sym} -> {enh_ex}:{enh_sym} ===")
@@ -170,8 +169,10 @@ async def process_pair(start: datetime, end: datetime, tick_ex: str, tick_sym: s
         async with async_session_maker() as session:
             attempted, inserted = await upsert(session, enriched, enh_ex, enh_sym, tf, ind_cols)
         summary["by_tf"][tf] = {"attempted": attempted, "inserted": inserted, "indicators": len(ind_cols)}
-        print(f"  {tf:>3}: {len(agg):>5} candles built, {inserted:>5} inserted "
-              f"({attempted - inserted} already present), {len(ind_cols)} indicator cols")
+        print(
+            f"  {tf:>3}: {len(agg):>5} candles built, {inserted:>5} inserted "
+            f"({attempted - inserted} already present), {len(ind_cols)} indicator cols"
+        )
 
     return summary
 
@@ -180,13 +181,14 @@ async def main(start_str: str, end_str: str):
     start = datetime.fromisoformat(start_str.replace(" ", "T"))
     end = datetime.fromisoformat(end_str.replace(" ", "T"))
     if start.tzinfo is None:
-        start = start.replace(tzinfo=timezone.utc)
+        start = start.replace(tzinfo=UTC)
     if end.tzinfo is None:
-        end = end.replace(tzinfo=timezone.utc)
+        end = end.replace(tzinfo=UTC)
 
     print(f"Aggregating ticks {start} -> {end}")
 
     from Fast_Swarm.Database import async_session_maker
+
     async with async_session_maker() as session:
         db_cols = await get_db_columns(session)
     print(f"enhanced_candles has {len(db_cols)} columns")

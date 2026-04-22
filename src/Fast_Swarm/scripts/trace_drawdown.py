@@ -49,10 +49,7 @@ if __name__ == "__main__":
             print("=" * 80)
 
             # Get trades
-            trades_result = session.execute(
-                text(TRADES_QUERY),
-                {"agent_id": agent.agent_id}
-            )
+            trades_result = session.execute(text(TRADES_QUERY), {"agent_id": agent.agent_id})
             trades = trades_result.fetchall()
 
             # Simulate equity curve
@@ -66,7 +63,7 @@ if __name__ == "__main__":
             for i, t in enumerate(trades[:30]):
                 pnl = float(t.pnl_pct or 0)
                 old_equity = equity
-                equity *= (1 + pnl / 100)
+                equity *= 1 + pnl / 100
 
                 if equity > peak:
                     peak = equity
@@ -79,13 +76,15 @@ if __name__ == "__main__":
                 # Show big moves
                 if abs(pnl) > 10 or i < 5 or i >= len(trades[:30]) - 3:
                     reason = t.exit_reason or "None"
-                    print(f"  [{i+1:3d}] {t.symbol:8s} | PnL: {pnl:+7.2f}% | Equity: {old_equity:8.2f} -> {equity:8.2f} | DD: {max_dd:5.1f}% | Exit: {reason}")
+                    print(
+                        f"  [{i + 1:3d}] {t.symbol:8s} | PnL: {pnl:+7.2f}% | Equity: {old_equity:8.2f} -> {equity:8.2f} | DD: {max_dd:5.1f}% | Exit: {reason}"
+                    )
 
             if len(trades) > 30:
                 # Continue simulation for all trades
                 for t in trades[30:]:
                     pnl = t.pnl_pct or 0
-                    equity *= (1 + pnl / 100)
+                    equity *= 1 + pnl / 100
                     if equity > peak:
                         peak = equity
                     if peak > 0:
@@ -100,11 +99,11 @@ if __name__ == "__main__":
             print()
 
             # Show SOL trades specifically
-            sol_trades = [t for t in trades if 'SOL' in (t.symbol or '')]
+            sol_trades = [t for t in trades if "SOL" in (t.symbol or "")]
             if sol_trades:
                 print(f"  SOL TRADES ({len(sol_trades)} total):")
                 sol_losses = [t.pnl_pct for t in sol_trades if (t.pnl_pct or 0) < -50]
                 if sol_losses:
                     print(f"    Trades with >50% loss: {len(sol_losses)}")
-                    print(f"    Average loss: {sum(sol_losses)/len(sol_losses):.1f}%")
+                    print(f"    Average loss: {sum(sol_losses) / len(sol_losses):.1f}%")
                     print(f"    Worst loss: {min(sol_losses):.1f}%")

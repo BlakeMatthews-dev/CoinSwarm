@@ -19,18 +19,22 @@ def load_mtf():
     df_1d = pl.read_parquet(DERIVATIVES_DIR / "symbol=BTC" / "timeframe=1d").sort("time")
 
     cols_to_join = [
-        "close_velocity_zscore", "close_acceleration_zscore",
-        "adx_14_jerk_zscore", "adx_14_velocity_zscore", "adx_14_acceleration_zscore",
-        "macd_histogram_velocity_zscore", "rsi_14_acceleration_zscore"
+        "close_velocity_zscore",
+        "close_acceleration_zscore",
+        "adx_14_jerk_zscore",
+        "adx_14_velocity_zscore",
+        "adx_14_acceleration_zscore",
+        "macd_histogram_velocity_zscore",
+        "rsi_14_acceleration_zscore",
     ]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")] +
-        [pl.col(c).alias(f"tf_4h_{c}") for c in cols_to_join if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")]
+        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols_to_join if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")] +
-        [pl.col(c).alias(f"tf_1d_{c}") for c in cols_to_join if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")]
+        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols_to_join if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -145,29 +149,38 @@ def run_backtest(df, exit_filter=None, entry_filter=None, min_exit_tf=1, min_ent
 def adx_jerk_neg(row, tf):
     return safe_get(row, f"tf_{tf}_adx_14_jerk_zscore") < 0
 
+
 def adx_vel_low(row, tf):
     return safe_get(row, f"tf_{tf}_adx_14_velocity_zscore") < -0.35
+
 
 def macd_vel_low(row, tf):
     return safe_get(row, f"tf_{tf}_macd_histogram_velocity_zscore") < 1.05
 
+
 def rsi_acc_low(row, tf):
     return safe_get(row, f"tf_{tf}_rsi_14_acceleration_zscore") < -1.94
+
 
 def adx_jerk_and_rsi(row, tf):
     return adx_jerk_neg(row, tf) and rsi_acc_low(row, tf)
 
+
 def adx_jerk_or_rsi(row, tf):
     return adx_jerk_neg(row, tf) or rsi_acc_low(row, tf)
+
 
 def adx_jerk_and_macd(row, tf):
     return adx_jerk_neg(row, tf) and macd_vel_low(row, tf)
 
+
 def all_three(row, tf):
     return adx_jerk_neg(row, tf) and macd_vel_low(row, tf) and rsi_acc_low(row, tf)
 
+
 def adx_jerk_or_macd(row, tf):
     return adx_jerk_neg(row, tf) or macd_vel_low(row, tf)
+
 
 def adx_vel_and_jerk(row, tf):
     return adx_vel_low(row, tf) and adx_jerk_neg(row, tf)
@@ -177,11 +190,14 @@ def adx_vel_and_jerk(row, tf):
 def entry_adx_acc_high(row, tf):
     return safe_get(row, f"tf_{tf}_adx_14_acceleration_zscore") > 0.67
 
+
 def entry_adx_jerk_neg(row, tf):
     return safe_get(row, f"tf_{tf}_adx_14_jerk_zscore") < -0.32
 
+
 def entry_both(row, tf):
     return entry_adx_acc_high(row, tf) and entry_adx_jerk_neg(row, tf)
+
 
 def entry_either(row, tf):
     return entry_adx_acc_high(row, tf) or entry_adx_jerk_neg(row, tf)
@@ -223,7 +239,9 @@ def main():
 
     for name, filt, min_tf in exit_tests:
         r = run_backtest(df, exit_filter=filt, min_exit_tf=min_tf)
-        print(f"{name:<50} {r['return']:>9.0f}% {r['alpha']:>+9.0f}% {r['max_dd']:>6.1f}% {r['sortino']:>8.2f} {r['exits']:>6}")
+        print(
+            f"{name:<50} {r['return']:>9.0f}% {r['alpha']:>+9.0f}% {r['max_dd']:>6.1f}% {r['sortino']:>8.2f} {r['exits']:>6}"
+        )
 
     # ENTRY TESTS with best exit
     print("\n" + "=" * 100)
@@ -244,7 +262,9 @@ def main():
 
     for name, filt, min_tf in entry_tests:
         r = run_backtest(df, exit_filter=adx_jerk_neg, entry_filter=filt, min_exit_tf=1, min_entry_tf=min_tf)
-        print(f"{name:<50} {r['return']:>9.0f}% {r['alpha']:>+9.0f}% {r['max_dd']:>6.1f}% {r['sortino']:>8.2f} {r['exits']:>6}")
+        print(
+            f"{name:<50} {r['return']:>9.0f}% {r['alpha']:>+9.0f}% {r['max_dd']:>6.1f}% {r['sortino']:>8.2f} {r['exits']:>6}"
+        )
 
     # FULL MATRIX: Best exits x Best entries
     print("\n" + "=" * 100)

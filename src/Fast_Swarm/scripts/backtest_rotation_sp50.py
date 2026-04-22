@@ -38,7 +38,7 @@ def compute_sortino(returns: list) -> float:
     downside_std = (sum(downside) / len(downside)) ** 0.5
     if downside_std == 0:
         return 0.0
-    return (mean_ret / downside_std) * (252 ** 0.5)
+    return (mean_ret / downside_std) * (252**0.5)
 
 
 def compute_max_drawdown(equity_curve: list) -> float:
@@ -63,8 +63,12 @@ def load_all_symbols() -> dict:
         symbol = f.stem.replace("_1d", "")
         try:
             df = pl.read_parquet(f).sort("timestamp")
-            deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                          "close_jerk_zscore", "ADX_14_jerk_zscore"]
+            deriv_cols = [
+                "close_velocity_zscore",
+                "close_acceleration_zscore",
+                "close_jerk_zscore",
+                "ADX_14_jerk_zscore",
+            ]
             actual = [c for c in deriv_cols if c in df.columns or c.lower() in df.columns]
 
             data[symbol] = {
@@ -98,21 +102,24 @@ def row_to_market_state(row: dict, symbol: str, deriv_cols: list) -> MarketState
         return None
 
     return MarketState(
-        time=ts, symbol=symbol,
+        time=ts,
+        symbol=symbol,
         tf_1h_vel=get_val("velocity"),
         tf_1h_acc=get_val("acceleration"),
         tf_1h_adx_jerk=get_val("adx"),
         tf_4h_vel=get_val("velocity"),
         tf_4h_acc=get_val("acceleration"),
         tf_4h_adx_jerk=get_val("adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
 def run_backtest():
-    print("="*80)
+    print("=" * 80)
     print("LARGE-SCALE ROTATION BACKTEST - S&P 50 + DOW 30")
-    print("="*80)
+    print("=" * 80)
     print()
 
     if not DATA_DIR.exists():
@@ -208,15 +215,14 @@ def run_backtest():
         momentum = {}
         regimes = {}
         for sym in symbols:
-            momentum[sym] = compute_momentum(prices[sym][:i+1], MOMENTUM_LOOKBACK)
+            momentum[sym] = compute_momentum(prices[sym][: i + 1], MOMENTUM_LOOKBACK)
             row = rows_by_ts[sym].get(ts, {})
             state = row_to_market_state(row, sym, data[sym]["deriv_cols"])
             regimes[sym] = services[sym].evaluate(state).regime
 
         # Rank by momentum, exclude DEFENSIVE
         ranked = sorted(
-            [(sym, mom) for sym, mom in momentum.items() if regimes[sym] != Regime.DEFENSIVE],
-            key=lambda x: -x[1]
+            [(sym, mom) for sym, mom in momentum.items() if regimes[sym] != Regime.DEFENSIVE], key=lambda x: -x[1]
         )
 
         target_symbols = [sym for sym, _ in ranked[:ROTATION_SLOTS]]
@@ -229,7 +235,9 @@ def run_backtest():
                 break
 
         if need_rotation:
-            current_value = sum(shares * prices[sym][i] for sym, shares in rot_holdings) if rot_holdings else TOTAL_CAPITAL
+            current_value = (
+                sum(shares * prices[sym][i] for sym, shares in rot_holdings) if rot_holdings else TOTAL_CAPITAL
+            )
             new_holdings = []
             per_slot = current_value / ROTATION_SLOTS
             for sym in target_symbols:
@@ -252,35 +260,45 @@ def run_backtest():
     # RESULTS
     # =========================================================================
     print()
-    print("="*80)
+    print("=" * 80)
     print("RESULTS")
-    print("="*80)
+    print("=" * 80)
     print()
 
     print(f"{'STRATEGY':<35} {'Final':>14} {'ROI':>10} {'CAGR':>8} {'Sortino':>9} {'MaxDD':>9}")
-    print("-"*90)
+    print("-" * 90)
 
     # SPY
     if spy_equity:
         spy_roi = (spy_equity[-1] / TOTAL_CAPITAL - 1) * 100
-        spy_cagr = ((spy_equity[-1] / TOTAL_CAPITAL) ** (1/years) - 1) * 100
+        spy_cagr = ((spy_equity[-1] / TOTAL_CAPITAL) ** (1 / years) - 1) * 100
         spy_sortino = compute_sortino(spy_returns)
         spy_maxdd = compute_max_drawdown(spy_equity)
-        print(f"{'SPY Buy & Hold':<35} ${spy_equity[-1]:>12,.0f} {spy_roi:>+9.1f}% {spy_cagr:>+7.1f}% {spy_sortino:>8.2f} {spy_maxdd:>8.1f}%")
+        print(
+            f"{'SPY Buy & Hold':<35} ${spy_equity[-1]:>12,.0f} {spy_roi:>+9.1f}% {spy_cagr:>+7.1f}% {spy_sortino:>8.2f} {spy_maxdd:>8.1f}%"
+        )
 
     # Equal Weight
     ew_roi = (ew_equity[-1] / TOTAL_CAPITAL - 1) * 100
-    ew_cagr = ((ew_equity[-1] / TOTAL_CAPITAL) ** (1/years) - 1) * 100
+    ew_cagr = ((ew_equity[-1] / TOTAL_CAPITAL) ** (1 / years) - 1) * 100
     ew_sortino = compute_sortino(ew_returns)
     ew_maxdd = compute_max_drawdown(ew_equity)
-    print(f"{'Equal Weight ({0} stocks)':<35} ${ew_equity[-1]:>12,.0f} {ew_roi:>+9.1f}% {ew_cagr:>+7.1f}% {ew_sortino:>8.2f} {ew_maxdd:>8.1f}%".format(len(symbols)))
+    print(
+        f"{'Equal Weight ({0} stocks)':<35} ${ew_equity[-1]:>12,.0f} {ew_roi:>+9.1f}% {ew_cagr:>+7.1f}% {ew_sortino:>8.2f} {ew_maxdd:>8.1f}%".format(
+            len(symbols)
+        )
+    )
 
     # Rotation
     rot_roi = (rot_equity[-1] / TOTAL_CAPITAL - 1) * 100
-    rot_cagr = ((rot_equity[-1] / TOTAL_CAPITAL) ** (1/years) - 1) * 100
+    rot_cagr = ((rot_equity[-1] / TOTAL_CAPITAL) ** (1 / years) - 1) * 100
     rot_sortino = compute_sortino(rot_returns)
     rot_maxdd = compute_max_drawdown(rot_equity)
-    print(f"{'Rotation (Top {0} + BP)':<35} ${rot_equity[-1]:>12,.0f} {rot_roi:>+9.1f}% {rot_cagr:>+7.1f}% {rot_sortino:>8.2f} {rot_maxdd:>8.1f}%".format(ROTATION_SLOTS))
+    print(
+        f"{'Rotation (Top {0} + BP)':<35} ${rot_equity[-1]:>12,.0f} {rot_roi:>+9.1f}% {rot_cagr:>+7.1f}% {rot_sortino:>8.2f} {rot_maxdd:>8.1f}%".format(
+            ROTATION_SLOTS
+        )
+    )
 
     print()
     print(f"Rotation trades: {rot_trades}")
@@ -288,9 +306,9 @@ def run_backtest():
 
     # Verdict
     print()
-    print("="*80)
+    print("=" * 80)
     print("VERDICT")
-    print("="*80)
+    print("=" * 80)
     best_roi = max(spy_roi if spy_equity else 0, ew_roi, rot_roi)
     best_dd = min(spy_maxdd if spy_equity else 100, ew_maxdd, rot_maxdd)
 

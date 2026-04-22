@@ -78,9 +78,7 @@ def _mock_session_with_entry(entry):
     entry_result.first.return_value = entry
 
     pattern_result = MagicMock()
-    pattern_result.all.return_value = [
-        _make_pattern(pid) for pid in (entry.assigned_patterns if entry else [])
-    ]
+    pattern_result.all.return_value = [_make_pattern(pid) for pid in (entry.assigned_patterns if entry else [])]
 
     session.exec = AsyncMock(side_effect=[entry_result, pattern_result])
     session.add = MagicMock()
@@ -133,9 +131,7 @@ class TestRunCrucibleTest:
             session.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
         return_value={},
@@ -149,9 +145,7 @@ class TestRunCrucibleTest:
             "max_drawdown_pct": 5.0,
         },
     )
-    async def test_status_running_then_completed(
-        self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory
-    ):
+    async def test_status_running_then_completed(self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory):
         """Status transitions from pending -> running -> completed."""
         entry = _make_entry(status="pending")
         session = _mock_session_with_entry(entry)
@@ -169,9 +163,7 @@ class TestRunCrucibleTest:
             {
                 "Fast_Swarm.System.Services.wisdom_service": MagicMock(
                     WisdomTransferService=MagicMock(
-                        return_value=MagicMock(
-                            generate_wisdom_from_entry=AsyncMock(return_value=None)
-                        )
+                        return_value=MagicMock(generate_wisdom_from_entry=AsyncMock(return_value=None))
                     )
                 )
             },
@@ -185,9 +177,7 @@ class TestRunCrucibleTest:
         assert result["status"] == "completed"
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
         return_value={},
@@ -196,9 +186,7 @@ class TestRunCrucibleTest:
         "Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics",
         return_value={},
     )
-    async def test_empty_trades_fitness_zero(
-        self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory
-    ):
+    async def test_empty_trades_fitness_zero(self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory):
         """No trades produced -> fitness = 0."""
         entry = _make_entry()
         session = _mock_session_with_entry(entry)
@@ -214,9 +202,7 @@ class TestRunCrucibleTest:
             {
                 "Fast_Swarm.System.Services.wisdom_service": MagicMock(
                     WisdomTransferService=MagicMock(
-                        return_value=MagicMock(
-                            generate_wisdom_from_entry=AsyncMock(return_value=None)
-                        )
+                        return_value=MagicMock(generate_wisdom_from_entry=AsyncMock(return_value=None))
                     )
                 )
             },
@@ -228,9 +214,7 @@ class TestRunCrucibleTest:
         assert result["total_trades"] == 0
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
         return_value={
@@ -249,9 +233,7 @@ class TestRunCrucibleTest:
             "max_drawdown_pct": 8.0,
         },
     )
-    async def test_successful_run(
-        self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory
-    ):
+    async def test_successful_run(self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory):
         """Full run produces valid metrics and completed status."""
         entry = _make_entry()
         session = _mock_session_with_entry(entry)
@@ -268,9 +250,7 @@ class TestRunCrucibleTest:
             {
                 "Fast_Swarm.System.Services.wisdom_service": MagicMock(
                     WisdomTransferService=MagicMock(
-                        return_value=MagicMock(
-                            generate_wisdom_from_entry=AsyncMock(return_value=None)
-                        )
+                        return_value=MagicMock(generate_wisdom_from_entry=AsyncMock(return_value=None))
                     )
                 )
             },
@@ -286,9 +266,7 @@ class TestRunCrucibleTest:
         assert entry.regime_scores is not None
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     async def test_failed_run_status(self, mock_engine_factory):
         """Exception during backtest sets status to 'failed'."""
         entry = _make_entry()
@@ -307,9 +285,7 @@ class TestRunCrucibleTest:
         assert entry.status == "failed"
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
         return_value={},
@@ -323,9 +299,7 @@ class TestRunCrucibleTest:
             "max_drawdown_pct": 3.0,
         },
     )
-    async def test_assets_parameter(
-        self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory
-    ):
+    async def test_assets_parameter(self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory):
         """Custom assets list is forwarded to the backtest engine."""
         entry = _make_entry()
         session = _mock_session_with_entry(entry)
@@ -342,9 +316,7 @@ class TestRunCrucibleTest:
             {
                 "Fast_Swarm.System.Services.wisdom_service": MagicMock(
                     WisdomTransferService=MagicMock(
-                        return_value=MagicMock(
-                            generate_wisdom_from_entry=AsyncMock(return_value=None)
-                        )
+                        return_value=MagicMock(generate_wisdom_from_entry=AsyncMock(return_value=None))
                     )
                 )
             },
@@ -353,13 +325,17 @@ class TestRunCrucibleTest:
 
         # Verify engine was called with our custom assets
         call_kwargs = engine.run.call_args
-        dataset = call_kwargs[1]["dataset"] if "dataset" in (call_kwargs[1] or {}) else call_kwargs[0][1] if len(call_kwargs[0]) > 1 else call_kwargs.kwargs.get("dataset")
+        dataset = (
+            call_kwargs[1]["dataset"]
+            if "dataset" in (call_kwargs[1] or {})
+            else call_kwargs[0][1]
+            if len(call_kwargs[0]) > 1
+            else call_kwargs.kwargs.get("dataset")
+        )
         assert dataset["assets"] == custom_assets
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
         return_value={},
@@ -373,9 +349,7 @@ class TestRunCrucibleTest:
             "max_drawdown_pct": 3.0,
         },
     )
-    async def test_default_10_assets(
-        self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory
-    ):
+    async def test_default_10_assets(self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory):
         """No assets param -> 10 default assets used."""
         entry = _make_entry()
         session = _mock_session_with_entry(entry)
@@ -391,9 +365,7 @@ class TestRunCrucibleTest:
             {
                 "Fast_Swarm.System.Services.wisdom_service": MagicMock(
                     WisdomTransferService=MagicMock(
-                        return_value=MagicMock(
-                            generate_wisdom_from_entry=AsyncMock(return_value=None)
-                        )
+                        return_value=MagicMock(generate_wisdom_from_entry=AsyncMock(return_value=None))
                     )
                 )
             },
@@ -401,7 +373,13 @@ class TestRunCrucibleTest:
             await service.run_crucible_test(session, entry_id=1, assets=None)
 
         call_kwargs = engine.run.call_args
-        dataset = call_kwargs[1]["dataset"] if "dataset" in (call_kwargs[1] or {}) else call_kwargs[0][1] if len(call_kwargs[0]) > 1 else call_kwargs.kwargs.get("dataset")
+        dataset = (
+            call_kwargs[1]["dataset"]
+            if "dataset" in (call_kwargs[1] or {})
+            else call_kwargs[0][1]
+            if len(call_kwargs[0]) > 1
+            else call_kwargs.kwargs.get("dataset")
+        )
         assert len(dataset["assets"]) == 10
 
 
@@ -453,16 +431,20 @@ class TestCrucibleMetrics:
 
         # Test upper clamp: huge positive values
         mock_bt_metrics.return_value = {
-            "sharpe_ratio": 100, "win_rate": 100,
-            "total_roi_pct": 10000, "max_drawdown_pct": 0,
+            "sharpe_ratio": 100,
+            "win_rate": 100,
+            "total_roi_pct": 10000,
+            "max_drawdown_pct": 0,
         }
         result_high = service._calculate_crucible_metrics([_make_trade()])
         assert result_high["overall_fitness"] <= 100.0
 
         # Test lower clamp: terrible values
         mock_bt_metrics.return_value = {
-            "sharpe_ratio": -50, "win_rate": 0,
-            "total_roi_pct": -500, "max_drawdown_pct": 100,
+            "sharpe_ratio": -50,
+            "win_rate": 0,
+            "total_roi_pct": -500,
+            "max_drawdown_pct": 100,
         }
         result_low = service._calculate_crucible_metrics([_make_trade()])
         assert result_low["overall_fitness"] >= 0.0
@@ -473,9 +455,7 @@ class TestCrucibleMetrics:
 
         assert result["overall_fitness"] == 0.0
         assert result["total_pnl_pct"] == 0.0
-        assert result["regime_scores"] == {
-            "bull": 0.0, "bear": 0.0, "chop": 0.0, "lowvol": 0.0
-        }
+        assert result["regime_scores"] == {"bull": 0.0, "bear": 0.0, "chop": 0.0, "lowvol": 0.0}
 
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
@@ -489,8 +469,10 @@ class TestCrucibleMetrics:
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics",
         return_value={
-            "sharpe_ratio": 1.5, "win_rate": 55,
-            "total_roi_pct": 12.0, "max_drawdown_pct": 7.0,
+            "sharpe_ratio": 1.5,
+            "win_rate": 55,
+            "total_roi_pct": 12.0,
+            "max_drawdown_pct": 7.0,
         },
     )
     def test_regime_scores_present(self, mock_bt_metrics, mock_regime_metrics):
@@ -513,8 +495,10 @@ class TestCrucibleMetrics:
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics",
         return_value={
-            "sharpe_ratio": 1.0, "win_rate": 50,
-            "total_roi_pct": 8.5, "max_drawdown_pct": 4.0,
+            "sharpe_ratio": 1.0,
+            "win_rate": 50,
+            "total_roi_pct": 8.5,
+            "max_drawdown_pct": 4.0,
         },
     )
     def test_total_pnl_pct(self, mock_bt_metrics, mock_regime_metrics):
@@ -532,9 +516,7 @@ class TestWisdomGeneration:
     """Tests for wisdom generation integration within run_crucible_test."""
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
         return_value={},
@@ -542,13 +524,13 @@ class TestWisdomGeneration:
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics",
         return_value={
-            "sharpe_ratio": 1.5, "win_rate": 60,
-            "total_roi_pct": 10.0, "max_drawdown_pct": 5.0,
+            "sharpe_ratio": 1.5,
+            "win_rate": 60,
+            "total_roi_pct": 10.0,
+            "max_drawdown_pct": 5.0,
         },
     )
-    async def test_wisdom_generated_on_success(
-        self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory
-    ):
+    async def test_wisdom_generated_on_success(self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory):
         """WisdomTransferService.generate_wisdom_from_entry called on completion."""
         entry = _make_entry()
         session = _mock_session_with_entry(entry)
@@ -560,9 +542,7 @@ class TestWisdomGeneration:
         mock_wisdom = MagicMock()
         mock_wisdom.id = 42
         mock_wisdom_service_instance = MagicMock()
-        mock_wisdom_service_instance.generate_wisdom_from_entry = AsyncMock(
-            return_value=mock_wisdom
-        )
+        mock_wisdom_service_instance.generate_wisdom_from_entry = AsyncMock(return_value=mock_wisdom)
 
         service = CrucibleTestService()
 
@@ -570,9 +550,7 @@ class TestWisdomGeneration:
             "sys.modules",
             {
                 "Fast_Swarm.System.Services.wisdom_service": MagicMock(
-                    WisdomTransferService=MagicMock(
-                        return_value=mock_wisdom_service_instance
-                    )
+                    WisdomTransferService=MagicMock(return_value=mock_wisdom_service_instance)
                 )
             },
         ):
@@ -582,9 +560,7 @@ class TestWisdomGeneration:
         assert result["wisdom_id"] == 42
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     async def test_no_wisdom_on_failure(self, mock_engine_factory):
         """Wisdom is NOT generated when the backtest fails."""
         entry = _make_entry()
@@ -603,11 +579,7 @@ class TestWisdomGeneration:
 
         with patch.dict(
             "sys.modules",
-            {
-                "Fast_Swarm.System.Services.wisdom_service": MagicMock(
-                    WisdomTransferService=mock_wisdom_service_cls
-                )
-            },
+            {"Fast_Swarm.System.Services.wisdom_service": MagicMock(WisdomTransferService=mock_wisdom_service_cls)},
         ):
             result = await service.run_crucible_test(session, entry_id=1)
 
@@ -616,9 +588,7 @@ class TestWisdomGeneration:
         mock_wisdom_service_instance.generate_wisdom_from_entry.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @patch(
-        "Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine"
-    )
+    @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",
         return_value={},
@@ -626,13 +596,13 @@ class TestWisdomGeneration:
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics",
         return_value={
-            "sharpe_ratio": 1.0, "win_rate": 55,
-            "total_roi_pct": 7.0, "max_drawdown_pct": 3.0,
+            "sharpe_ratio": 1.0,
+            "win_rate": 55,
+            "total_roi_pct": 7.0,
+            "max_drawdown_pct": 3.0,
         },
     )
-    async def test_wisdom_stored(
-        self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory
-    ):
+    async def test_wisdom_stored(self, mock_bt_metrics, mock_regime_metrics, mock_engine_factory):
         """Generated wisdom record is returned via wisdom_id in the result."""
         entry = _make_entry()
         session = _mock_session_with_entry(entry)
@@ -644,9 +614,7 @@ class TestWisdomGeneration:
         mock_wisdom = MagicMock()
         mock_wisdom.id = 99
         mock_wisdom_service_instance = MagicMock()
-        mock_wisdom_service_instance.generate_wisdom_from_entry = AsyncMock(
-            return_value=mock_wisdom
-        )
+        mock_wisdom_service_instance.generate_wisdom_from_entry = AsyncMock(return_value=mock_wisdom)
 
         service = CrucibleTestService()
 
@@ -654,9 +622,7 @@ class TestWisdomGeneration:
             "sys.modules",
             {
                 "Fast_Swarm.System.Services.wisdom_service": MagicMock(
-                    WisdomTransferService=MagicMock(
-                        return_value=mock_wisdom_service_instance
-                    )
+                    WisdomTransferService=MagicMock(return_value=mock_wisdom_service_instance)
                 )
             },
         ):

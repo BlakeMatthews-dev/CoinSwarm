@@ -13,6 +13,7 @@ import polars as pl
 
 try:
     import yfinance as yf
+
     HAS_YFINANCE = True
 except ImportError:
     HAS_YFINANCE = False
@@ -45,19 +46,19 @@ def download_and_process(symbol: str, period: str = "5y") -> pl.DataFrame:
     df = df.reset_index()
     df.columns = df.columns.str.lower()
 
-    if 'date' in df.columns:
-        df = df.rename(columns={'date': 'timestamp'})
+    if "date" in df.columns:
+        df = df.rename(columns={"date": "timestamp"})
 
-    df['timestamp'] = pd.to_datetime(df['timestamp'])
-    if df['timestamp'].dt.tz is not None:
-        df['timestamp'] = df['timestamp'].dt.tz_localize(None)
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    if df["timestamp"].dt.tz is not None:
+        df["timestamp"] = df["timestamp"].dt.tz_localize(None)
 
-    df['timestamp_ms'] = df['timestamp'].apply(lambda x: int(x.timestamp() * 1000))
-    df['symbol'] = symbol
-    df['timeframe'] = '1d'
+    df["timestamp_ms"] = df["timestamp"].apply(lambda x: int(x.timestamp() * 1000))
+    df["symbol"] = symbol
+    df["timeframe"] = "1d"
 
     # Keep OHLCV
-    keep = ['timestamp', 'timestamp_ms', 'open', 'high', 'low', 'close', 'volume', 'symbol', 'timeframe']
+    keep = ["timestamp", "timestamp_ms", "open", "high", "low", "close", "volume", "symbol", "timeframe"]
     df = df[[c for c in keep if c in df.columns]]
 
     print(f"{len(df)} days from {df['timestamp'].min().date()} to {df['timestamp'].max().date()}...", end=" ")
@@ -74,9 +75,9 @@ def download_and_process(symbol: str, period: str = "5y") -> pl.DataFrame:
 
 
 def main():
-    print("="*70)
+    print("=" * 70)
     print("DOWNLOAD 5-YEAR DAILY DATA")
-    print("="*70)
+    print("=" * 70)
     print()
 
     if not HAS_YFINANCE:

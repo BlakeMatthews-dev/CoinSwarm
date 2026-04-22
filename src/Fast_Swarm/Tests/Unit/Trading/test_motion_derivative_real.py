@@ -35,8 +35,29 @@ class TestComputeZscore:
     """Test z-score computation against recent window."""
 
     def test_zscore_of_mean_is_zero(self):
-        values = [10.0, 12.0, 11.0, 13.0, 10.5, 11.5, 12.5, 10.0, 11.0, 12.0,
-                  10.0, 12.0, 11.0, 13.0, 10.5, 11.5, 12.5, 10.0, 11.0, 12.0, 11.0]
+        values = [
+            10.0,
+            12.0,
+            11.0,
+            13.0,
+            10.5,
+            11.5,
+            12.5,
+            10.0,
+            11.0,
+            12.0,
+            10.0,
+            12.0,
+            11.0,
+            13.0,
+            10.5,
+            11.5,
+            12.5,
+            10.0,
+            11.0,
+            12.0,
+            11.0,
+        ]
         mean_val = statistics.mean(values[-ZSCORE_WINDOW:])
         result = compute_zscore(values, mean_val)
         assert result == pytest.approx(0.0, abs=1e-6)

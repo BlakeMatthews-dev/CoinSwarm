@@ -285,7 +285,9 @@ async def persist_backtest_trades(
                     entry_price=Decimal(str(record.entry_price)) if record.entry_price is not None else None,
                     exit_price=Decimal(str(record.exit_price)) if record.exit_price is not None else None,
                     # Position sizing - convert percent to USD estimate
-                    position_size_usd=Decimal(str(record.position_size_pct * 100)) if record.position_size_pct else Decimal("0"),
+                    position_size_usd=Decimal(str(record.position_size_pct * 100))
+                    if record.position_size_pct
+                    else Decimal("0"),
                     # PnL - TradeRecord has net pnl_pct (costs already applied)
                     gross_pnl_pct=None,  # Not tracked separately in TradeRecord
                     net_pnl_pct=Decimal(str(record.pnl_pct)) if record.pnl_pct is not None else None,

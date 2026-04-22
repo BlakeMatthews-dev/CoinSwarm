@@ -91,7 +91,7 @@ class TestSharpeParity:
         # Annualized should be ~sqrt(252) = ~15.87x larger
         # (unless capped at bounds)
         if abs(b) > 0.001 and abs(m) < 4.0:
-            ratio = abs(m / b) if b != 0 else float('inf')
+            ratio = abs(m / b) if b != 0 else float("inf")
             # Should be roughly sqrt(252) ~ 15.87
             assert ratio > 5, f"Annualization ratio too low: {ratio:.2f}"
 
@@ -112,9 +112,7 @@ class TestSharpeVsQuantStats:
         our_sharpe = calculate_sharpe_ratio(positive_returns)
 
         if not math.isnan(qs_sharpe):
-            assert (qs_sharpe > 0) == (our_sharpe > 0), (
-                f"Direction mismatch: QS={qs_sharpe:.4f}, ours={our_sharpe:.4f}"
-            )
+            assert (qs_sharpe > 0) == (our_sharpe > 0), f"Direction mismatch: QS={qs_sharpe:.4f}, ours={our_sharpe:.4f}"
 
     def test_negative_direction(self, negative_returns, to_series):
         """Both negative for losing series."""
@@ -124,9 +122,7 @@ class TestSharpeVsQuantStats:
         our_sharpe = calculate_sharpe_ratio(negative_returns)
 
         if not math.isnan(qs_sharpe):
-            assert (qs_sharpe < 0) == (our_sharpe < 0), (
-                f"Direction mismatch: QS={qs_sharpe:.4f}, ours={our_sharpe:.4f}"
-            )
+            assert (qs_sharpe < 0) == (our_sharpe < 0), f"Direction mismatch: QS={qs_sharpe:.4f}, ours={our_sharpe:.4f}"
 
     def test_magnitude_reasonable(self, mixed_returns, to_series):
         """Both should be in reasonable range for mixed returns."""

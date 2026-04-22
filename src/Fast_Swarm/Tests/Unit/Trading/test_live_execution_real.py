@@ -97,9 +97,7 @@ class TestExecuteLimitOrder:
         assert result["source"] == "live"
 
         # Verify DB record
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade is not None
         assert trade.agent_id == agent_id
@@ -137,9 +135,7 @@ class TestExecuteLimitOrder:
             limit_price=45000.0,
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade is not None
         # size_usd = 0.1 * 45000.0 = 4500.0
@@ -365,9 +361,7 @@ class TestSlippageCalculation:
             limit_price=45000.0,
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade is not None
         # slippage = (45100 - 45000) / 45000 * 100 = 0.222%
@@ -396,9 +390,7 @@ class TestSlippageCalculation:
             limit_price=45000.0,
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade.slippage_pct is not None
         assert trade.slippage_pct < 0  # Favorable slippage
@@ -425,9 +417,7 @@ class TestSlippageCalculation:
             limit_price=45000.0,
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade.slippage_pct == pytest.approx(0.0)
 
@@ -453,9 +443,7 @@ class TestSlippageCalculation:
             limit_price=45000.0,
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         # No fill_price => no slippage calc
         assert trade.slippage_pct is None
@@ -513,9 +501,7 @@ class TestSimulatedExecution:
             regime="bear",
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade is not None
         assert trade.source == "paper"
@@ -540,9 +526,7 @@ class TestSimulatedExecution:
             limit_price=42000.0,
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade is not None
         assert float(trade.entry_price) == pytest.approx(42000.0)
@@ -567,9 +551,7 @@ class TestSimulatedExecution:
             limit_price=45000.0,
         )
 
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade.order_id is None
 
@@ -610,9 +592,7 @@ class TestErrorHandling:
         assert result["trade_id"] == trade_id
 
         # Verify NO DB record created for failed order
-        db_result = await db_session.exec(
-            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-        )
+        db_result = await db_session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
         trade = db_result.first()
         assert trade is None
 

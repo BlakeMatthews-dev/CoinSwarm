@@ -31,6 +31,7 @@ class CryptoComExchangeClient(ExchangeClient):
         if self._client is None:
             try:
                 from Fast_Swarm.exchanges.cryptocom_rest import create_cryptocom_client
+
                 self._client = create_cryptocom_client()
             except ImportError:
                 raise ImportError("Exchange client not found in exchanges/cryptocom_rest.py")

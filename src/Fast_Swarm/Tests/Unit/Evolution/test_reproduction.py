@@ -89,6 +89,7 @@ class TestTraitCrossover:
         child_traits = crossover_traits(pa_traits, pb_traits)
         # Base traits should be averaged (derived traits are recalculated)
         from Fast_Swarm.Agents.Services.trait_service import BASE_TRAITS
+
         for t in BASE_TRAITS:
             assert abs(child_traits[t] - 0.5) < 1e-9, f"Trait {t} not averaged: {child_traits[t]}"
 
@@ -110,6 +111,7 @@ class TestTraitCrossover:
         crossed = crossover_traits(pa_traits, pb_traits, seed=42)
         # With mutation_rate=0 the output should match pure crossover
         from Fast_Swarm.Agents.Services.trait_service import BASE_TRAITS
+
         for t in BASE_TRAITS:
             assert abs(result[t] - crossed[t]) < 1e-6, f"Trait {t} differs"
 
@@ -122,6 +124,7 @@ class TestTraitMutation:
         original = dict.fromkeys(ALL_22_TRAITS, 0.5)
         mutated = mutate_traits(original, mutation_rate=0.10, seed=42)
         from Fast_Swarm.Agents.Services.trait_service import BASE_TRAITS
+
         for t in BASE_TRAITS:
             diff = abs(mutated[t] - 0.5)
             assert diff <= 0.10 + 1e-9, f"Trait {t} mutated beyond 10%: diff={diff}"
@@ -167,6 +170,7 @@ class TestCloning:
         # With mutation_rate=0, clone should match parent exactly
         clone = spawn_clone(parent, mutation_rate=0.0, seed=99)
         from Fast_Swarm.Agents.Services.trait_service import BASE_TRAITS
+
         for t in BASE_TRAITS:
             assert abs(clone.traits[t] - parent["traits"][t]) < 1e-6, (
                 f"Trait {t} not copied: clone={clone.traits[t]}, parent={parent['traits'][t]}"
@@ -177,6 +181,7 @@ class TestCloning:
         parent = _make_parent(seed=42)
         clone = spawn_clone(parent, mutation_rate=0.10, seed=55)
         from Fast_Swarm.Agents.Services.trait_service import BASE_TRAITS
+
         for t in BASE_TRAITS:
             diff = abs(clone.traits[t] - parent["traits"][t])
             assert diff <= 0.10 + 1e-9, f"Trait {t} mutated beyond 10%: diff={diff}"
@@ -227,9 +232,7 @@ class TestPatternInheritance:
         p1 = PatternFactory.rsi_oversold()
         parent = _make_parent(seed=1, patterns=[p1])
         clone = spawn_clone(parent, seed=10)
-        clone_pattern_ids = {
-            p.get("pattern_id", "") for p in clone.assigned_patterns if isinstance(p, dict)
-        }
+        clone_pattern_ids = {p.get("pattern_id", "") for p in clone.assigned_patterns if isinstance(p, dict)}
         assert p1["pattern_id"] in clone_pattern_ids
 
     def test_pattern_weights_inherited(self):
@@ -432,10 +435,7 @@ class TestReproductionMetrics:
     def test_track_memories_inherited(self):
         """CONTRACT: Track total memories inherited."""
         # Simulate memory inheritance tracking
-        parent_memories = [
-            {"memory_id": f"m{i}", "weight": 0.5 + i * 0.1}
-            for i in range(5)
-        ]
+        parent_memories = [{"memory_id": f"m{i}", "weight": 0.5 + i * 0.1} for i in range(5)]
         decay_rate = 0.2
         inherited = [
             {**m, "weight": m["weight"] * (1 - decay_rate)}

@@ -38,7 +38,6 @@ from sqlalchemy import text
 from Fast_Swarm.Agents.Services.spawn_service import calculate_pattern_affinity
 from Fast_Swarm.Metrics.regime_weights import regime_weighted_fitness
 
-
 # =============================================================================
 # Formula
 # =============================================================================
@@ -51,9 +50,7 @@ def formula(generation: int) -> tuple[int, int]:
     selector and should not call into this module.
     """
     if generation < 2:
-        raise ValueError(
-            f"Pattern selector formula only applies for gen >= 2, got {generation}"
-        )
+        raise ValueError(f"Pattern selector formula only applies for gen >= 2, got {generation}")
     return (generation + 3, generation + 1)
 
 
@@ -110,9 +107,7 @@ def _fitness_pick(
     if not narrowed or cap <= 0:
         return []
 
-    pool: list[tuple[dict[str, Any], float]] = [
-        (p, max(0.001, _pattern_weight(p))) for p in narrowed
-    ]
+    pool: list[tuple[dict[str, Any], float]] = [(p, max(0.001, _pattern_weight(p))) for p in narrowed]
     n = min(cap, len(pool))
     picked: list[dict[str, Any]] = []
 

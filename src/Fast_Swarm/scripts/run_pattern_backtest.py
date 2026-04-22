@@ -3,6 +3,7 @@ Pattern backtest - test 500 random active patterns over same windows as agents.
 """
 
 import asyncio
+import os
 import random
 import sys
 from pathlib import Path

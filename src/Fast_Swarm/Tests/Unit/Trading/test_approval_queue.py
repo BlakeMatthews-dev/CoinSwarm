@@ -141,14 +141,10 @@ class TestModeRouting:
         assert result["expires_at"] is not None
 
     @pytest.mark.asyncio
-    async def test_approval_mode_bear_protection_auto_executes(
-        self, service, mock_session, approval_config
-    ):
+    async def test_approval_mode_bear_protection_auto_executes(self, service, mock_session, approval_config):
         """Bear protection signals bypass approval queue."""
         service.configure_agent(approval_config)
-        result = await _submit_trade(
-            service, mock_session, signal_type=SignalType.EXIT_BEAR_PROTECTION
-        )
+        result = await _submit_trade(service, mock_session, signal_type=SignalType.EXIT_BEAR_PROTECTION)
         assert result["action"] == "auto_executed"
         assert result["reason"] == "bear_protection_bypass"
 

@@ -114,9 +114,7 @@ class TestPaperOnlyMode:
     """CONTRACT: PAPER_ONLY mode records trades without queuing."""
 
     @pytest.mark.asyncio
-    async def test_paper_only_returns_paper_recorded(
-        self, approval_service, mock_session, paper_only_config
-    ):
+    async def test_paper_only_returns_paper_recorded(self, approval_service, mock_session, paper_only_config):
         """CONTRACT: PAPER_ONLY mode returns paper_recorded action."""
         approval_service.configure_agent(paper_only_config)
 
@@ -138,9 +136,7 @@ class TestPaperOnlyMode:
         assert result["symbol"] == "BTC-USDT"
 
     @pytest.mark.asyncio
-    async def test_paper_only_does_not_queue(
-        self, approval_service, mock_session, paper_only_config
-    ):
+    async def test_paper_only_does_not_queue(self, approval_service, mock_session, paper_only_config):
         """CONTRACT: PAPER_ONLY mode does not add to queue."""
         approval_service.configure_agent(paper_only_config)
 
@@ -170,9 +166,7 @@ class TestApprovalModeNormalTrades:
     """CONTRACT: APPROVAL mode queues normal trades for approval."""
 
     @pytest.mark.asyncio
-    async def test_normal_trade_is_queued(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_normal_trade_is_queued(self, approval_service, mock_session, approval_config):
         """CONTRACT: Normal trades are queued in APPROVAL mode."""
         approval_service.configure_agent(approval_config)
 
@@ -194,9 +188,7 @@ class TestApprovalModeNormalTrades:
         assert "expires_at" in result
 
     @pytest.mark.asyncio
-    async def test_queued_trade_appears_in_pending(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_queued_trade_appears_in_pending(self, approval_service, mock_session, approval_config):
         """CONTRACT: Queued trades appear in pending list."""
         approval_service.configure_agent(approval_config)
 
@@ -219,9 +211,7 @@ class TestApprovalModeNormalTrades:
         assert pending[0]["status"] == "pending"
 
     @pytest.mark.asyncio
-    async def test_exit_normal_is_queued(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_exit_normal_is_queued(self, approval_service, mock_session, approval_config):
         """CONTRACT: Normal exit signals are queued."""
         approval_service.configure_agent(approval_config)
 
@@ -250,9 +240,7 @@ class TestBearProtectionBypass:
     """CONTRACT: Bear protection exits bypass approval queue."""
 
     @pytest.mark.asyncio
-    async def test_bear_protection_auto_executes(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_bear_protection_auto_executes(self, approval_service, mock_session, approval_config):
         """CONTRACT: Bear protection exits auto-execute without queuing."""
         approval_service.configure_agent(approval_config)
 
@@ -273,9 +261,7 @@ class TestBearProtectionBypass:
         assert result["reason"] == "bear_protection_bypass"
 
     @pytest.mark.asyncio
-    async def test_bear_protection_not_in_pending(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_bear_protection_not_in_pending(self, approval_service, mock_session, approval_config):
         """CONTRACT: Bear protection exits do not appear in pending queue."""
         approval_service.configure_agent(approval_config)
 
@@ -305,9 +291,7 @@ class TestFullAutoMode:
     """CONTRACT: FULL_AUTO mode auto-executes all trades."""
 
     @pytest.mark.asyncio
-    async def test_full_auto_executes_immediately(
-        self, approval_service, mock_session, full_auto_config
-    ):
+    async def test_full_auto_executes_immediately(self, approval_service, mock_session, full_auto_config):
         """CONTRACT: FULL_AUTO mode auto-executes trades."""
         approval_service.configure_agent(full_auto_config)
 
@@ -328,9 +312,7 @@ class TestFullAutoMode:
         assert result["reason"] == "full_auto_mode"
 
     @pytest.mark.asyncio
-    async def test_full_auto_does_not_queue(
-        self, approval_service, mock_session, full_auto_config
-    ):
+    async def test_full_auto_does_not_queue(self, approval_service, mock_session, full_auto_config):
         """CONTRACT: FULL_AUTO mode does not add to queue."""
         approval_service.configure_agent(full_auto_config)
 
@@ -360,9 +342,7 @@ class TestApproveRejectOperations:
     """CONTRACT: Approve and reject work correctly."""
 
     @pytest.mark.asyncio
-    async def test_approve_pending_trade(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_approve_pending_trade(self, approval_service, mock_session, approval_config):
         """CONTRACT: Approving a trade executes it."""
         approval_service.configure_agent(approval_config)
 
@@ -386,9 +366,7 @@ class TestApproveRejectOperations:
         assert "execution" in approve_result
 
     @pytest.mark.asyncio
-    async def test_reject_pending_trade(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_reject_pending_trade(self, approval_service, mock_session, approval_config):
         """CONTRACT: Rejecting a trade removes it from queue."""
         approval_service.configure_agent(approval_config)
 
@@ -439,9 +417,7 @@ class TestLimitOrderCalculation:
     """CONTRACT: Limit orders calculated with correct buffer."""
 
     @pytest.mark.asyncio
-    async def test_buy_limit_price_above_suggested(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_buy_limit_price_above_suggested(self, approval_service, mock_session, approval_config):
         """CONTRACT: Buy limit price is above suggested price."""
         approval_service.configure_agent(approval_config)
 
@@ -459,9 +435,7 @@ class TestLimitOrderCalculation:
             reason="Entry",
         )
 
-        approve_result = await approval_service.approve_trade(
-            mock_session, submit_result["trade_id"]
-        )
+        approve_result = await approval_service.approve_trade(mock_session, submit_result["trade_id"])
 
         # Buffer is 0.1%, so limit = 50000 * 1.001 = 50050
         limit_price = approve_result["execution"]["limit_price"]
@@ -469,9 +443,7 @@ class TestLimitOrderCalculation:
         assert limit_price == pytest.approx(50050.0, rel=0.001)
 
     @pytest.mark.asyncio
-    async def test_sell_limit_price_below_suggested(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_sell_limit_price_below_suggested(self, approval_service, mock_session, approval_config):
         """CONTRACT: Sell limit price is below suggested price."""
         approval_service.configure_agent(approval_config)
 
@@ -488,9 +460,7 @@ class TestLimitOrderCalculation:
             reason="Exit",
         )
 
-        approve_result = await approval_service.approve_trade(
-            mock_session, submit_result["trade_id"]
-        )
+        approve_result = await approval_service.approve_trade(mock_session, submit_result["trade_id"])
 
         # Buffer is 0.1%, so limit = 50000 * 0.999 = 49950
         limit_price = approve_result["execution"]["limit_price"]
@@ -507,9 +477,7 @@ class TestBulkOperations:
     """CONTRACT: Bulk approve/reject work correctly."""
 
     @pytest.mark.asyncio
-    async def test_approve_all_for_agent(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_approve_all_for_agent(self, approval_service, mock_session, approval_config):
         """CONTRACT: Approve all approves multiple trades."""
         approval_service.configure_agent(approval_config)
 
@@ -534,9 +502,7 @@ class TestBulkOperations:
         assert result["error_count"] == 0
 
     @pytest.mark.asyncio
-    async def test_reject_all_for_agent(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_reject_all_for_agent(self, approval_service, mock_session, approval_config):
         """CONTRACT: Reject all rejects multiple trades."""
         approval_service.configure_agent(approval_config)
 
@@ -555,9 +521,7 @@ class TestBulkOperations:
                 reason=f"Trade {i}",
             )
 
-        result = await approval_service.reject_all(
-            approval_config.agent_id, "Market changed"
-        )
+        result = await approval_service.reject_all(approval_config.agent_id, "Market changed")
 
         assert result["rejected_count"] == 3
 
@@ -584,9 +548,7 @@ class TestQueueStatistics:
         assert stats["by_agent"] == {}
 
     @pytest.mark.asyncio
-    async def test_stats_count_pending_trades(
-        self, approval_service, mock_session, approval_config
-    ):
+    async def test_stats_count_pending_trades(self, approval_service, mock_session, approval_config):
         """CONTRACT: Stats count pending trades correctly."""
         approval_service.configure_agent(approval_config)
 

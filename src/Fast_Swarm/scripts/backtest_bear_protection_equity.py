@@ -35,15 +35,16 @@ TF1, TF2 = "1h", "4h"
 
 # Position sizing by regime
 POSITION_SIZE = {
-    Regime.AGGRESSIVE: 1.0,   # 100% invested
-    Regime.NEUTRAL: 0.5,      # 50% invested
-    Regime.DEFENSIVE: 0.0,    # 0% - cash
+    Regime.AGGRESSIVE: 1.0,  # 100% invested
+    Regime.NEUTRAL: 0.5,  # 50% invested
+    Regime.DEFENSIVE: 0.0,  # 0% - cash
 }
 
 
 # =============================================================================
 # METRICS
 # =============================================================================
+
 
 def compute_sortino(returns: list, target: float = 0) -> float:
     """Compute Sortino ratio (annualized for hourly data)."""
@@ -91,6 +92,7 @@ def compute_win_rate(returns: list) -> float:
 # DATA LOADING
 # =============================================================================
 
+
 def load_symbol_mtf(symbol: str) -> pl.DataFrame:
     """Load and join MTF data."""
     path_tf1 = DATA_DIR / f"{symbol}_{TF1}.parquet"
@@ -99,8 +101,7 @@ def load_symbol_mtf(symbol: str) -> pl.DataFrame:
     df1 = pl.read_parquet(path_tf1).sort("timestamp")
     df2 = pl.read_parquet(path_tf2).sort("timestamp")
 
-    deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore",
-                  "close_jerk_zscore", "ADX_14_jerk_zscore"]
+    deriv_cols = ["close_velocity_zscore", "close_acceleration_zscore", "close_jerk_zscore", "ADX_14_jerk_zscore"]
 
     tf1_cols = [c for c in deriv_cols if c in df1.columns or c.lower() in df1.columns]
     tf2_cols = [c for c in deriv_cols if c in df2.columns or c.lower() in df2.columns]
@@ -148,20 +149,24 @@ def row_to_market_state(row: dict, symbol: str, tf1_cols: list, tf2_cols: list) 
         return None
 
     return MarketState(
-        time=ts, symbol=symbol,
+        time=ts,
+        symbol=symbol,
         tf_1h_vel=get_val("tf1", tf1_cols, "velocity"),
         tf_1h_acc=get_val("tf1", tf1_cols, "acceleration"),
         tf_1h_adx_jerk=get_val("tf1", tf1_cols, "adx"),
         tf_4h_vel=get_val("tf2", tf2_cols, "velocity"),
         tf_4h_acc=get_val("tf2", tf2_cols, "acceleration"),
         tf_4h_adx_jerk=get_val("tf2", tf2_cols, "adx"),
-        tf_1d_vel=None, tf_1d_acc=None, tf_1d_adx_jerk=None,
+        tf_1d_vel=None,
+        tf_1d_acc=None,
+        tf_1d_adx_jerk=None,
     )
 
 
 # =============================================================================
 # BACKTEST
 # =============================================================================
+
 
 def backtest_symbol(symbol: str) -> dict:
     """Run backtest for a single symbol."""
@@ -177,8 +182,8 @@ def backtest_symbol(symbol: str) -> dict:
     service = BearProtectionService()
 
     # Track equity curves
-    bh_equity = [1.0]      # Buy & Hold starts at 1.0
-    bp_equity = [1.0]      # Bear Protection starts at 1.0
+    bh_equity = [1.0]  # Buy & Hold starts at 1.0
+    bp_equity = [1.0]  # Bear Protection starts at 1.0
 
     bh_returns = []
     bp_returns = []
@@ -248,10 +253,11 @@ def backtest_symbol(symbol: str) -> dict:
 # MAIN
 # =============================================================================
 
+
 def main():
-    print("="*80)
+    print("=" * 80)
     print("BEAR PROTECTION BACKTEST - EQUITY BASKET")
-    print("="*80)
+    print("=" * 80)
     print()
     print("Strategy: AGGRESSIVE=100%, NEUTRAL=50%, DEFENSIVE=0%")
     print(f"Timeframes: TF1={TF1}, TF2={TF2}")
@@ -280,13 +286,13 @@ def main():
 
     # Summary table
     print()
-    print("="*80)
+    print("=" * 80)
     print("RESULTS COMPARISON")
-    print("="*80)
+    print("=" * 80)
     print()
     print(f"{'Symbol':<8} |{'--- BUY & HOLD ---':^30}|{'--- BEAR PROTECTION ---':^30}| {'Diff':>8}")
     print(f"{'':8} |{'ROI':>8} {'Sortino':>8} {'MaxDD':>8} |{'ROI':>8} {'Sortino':>8} {'MaxDD':>8} | {'ROI':>8}")
-    print("-"*90)
+    print("-" * 90)
 
     valid_results = [r for r in results if "error" not in r]
 
@@ -295,14 +301,16 @@ def main():
             print(f"{r['symbol']:<8} | ERROR: {r['error']}")
             continue
 
-        print(f"{r['symbol']:<8} |"
-              f"{r['bh_roi']:>+7.1f}% {r['bh_sortino']:>7.2f} {r['bh_max_dd']:>7.1f}% |"
-              f"{r['bp_roi']:>+7.1f}% {r['bp_sortino']:>7.2f} {r['bp_max_dd']:>7.1f}% |"
-              f"{r['roi_diff']:>+7.1f}%")
+        print(
+            f"{r['symbol']:<8} |"
+            f"{r['bh_roi']:>+7.1f}% {r['bh_sortino']:>7.2f} {r['bh_max_dd']:>7.1f}% |"
+            f"{r['bp_roi']:>+7.1f}% {r['bp_sortino']:>7.2f} {r['bp_max_dd']:>7.1f}% |"
+            f"{r['roi_diff']:>+7.1f}%"
+        )
 
     # Averages
     if valid_results:
-        print("-"*90)
+        print("-" * 90)
         avg_bh_roi = sum(r["bh_roi"] for r in valid_results) / len(valid_results)
         avg_bh_sortino = sum(r["bh_sortino"] for r in valid_results) / len(valid_results)
         avg_bh_dd = sum(r["bh_max_dd"] for r in valid_results) / len(valid_results)
@@ -311,16 +319,18 @@ def main():
         avg_bp_dd = sum(r["bp_max_dd"] for r in valid_results) / len(valid_results)
         avg_diff = sum(r["roi_diff"] for r in valid_results) / len(valid_results)
 
-        print(f"{'AVERAGE':<8} |"
-              f"{avg_bh_roi:>+7.1f}% {avg_bh_sortino:>7.2f} {avg_bh_dd:>7.1f}% |"
-              f"{avg_bp_roi:>+7.1f}% {avg_bp_sortino:>7.2f} {avg_bp_dd:>7.1f}% |"
-              f"{avg_diff:>+7.1f}%")
+        print(
+            f"{'AVERAGE':<8} |"
+            f"{avg_bh_roi:>+7.1f}% {avg_bh_sortino:>7.2f} {avg_bh_dd:>7.1f}% |"
+            f"{avg_bp_roi:>+7.1f}% {avg_bp_sortino:>7.2f} {avg_bp_dd:>7.1f}% |"
+            f"{avg_diff:>+7.1f}%"
+        )
 
     # Verdict
     print()
-    print("="*80)
+    print("=" * 80)
     print("VERDICT")
-    print("="*80)
+    print("=" * 80)
 
     if not valid_results:
         print("\n  [ERROR] No valid results")

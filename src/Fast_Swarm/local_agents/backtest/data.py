@@ -756,11 +756,21 @@ class OHLCVLoader:
             # columns, which silently broke the engine when the cache had
             # stored an empty result and the engine then tried to filter
             # by `candles_df["timestamp"] >= warmup_start`.
-            return pd.DataFrame(columns=[
-                "time", "exchange", "symbol", "timeframe",
-                "open", "high", "low", "close", "volume",
-                "timestamp", "asset",
-            ])
+            return pd.DataFrame(
+                columns=[
+                    "time",
+                    "exchange",
+                    "symbol",
+                    "timeframe",
+                    "open",
+                    "high",
+                    "low",
+                    "close",
+                    "volume",
+                    "timestamp",
+                    "asset",
+                ]
+            )
 
         # Convert to DataFrame
         df = pd.DataFrame(rows, columns=columns)

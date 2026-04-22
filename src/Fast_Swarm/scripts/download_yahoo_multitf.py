@@ -27,11 +27,52 @@ OUTPUT_DIR = PROJECT_ROOT / "data" / "derivatives"
 
 # Stocks to download - major liquid symbols
 SYMBOLS = [
-    "AAPL", "MSFT", "GOOGL", "NVDA", "AMZN", "META", "TSLA", "BRK-B",
-    "JPM", "V", "UNH", "XOM", "JNJ", "WMT", "MA", "PG", "HD", "CVX",
-    "MRK", "ABBV", "KO", "PEP", "COST", "BAC", "AVGO", "TMO", "MCD",
-    "CSCO", "ACN", "ABT", "LLY", "DHR", "NKE", "ORCL", "TXN", "NEE",
-    "PM", "UPS", "MS", "RTX", "HON", "IBM", "QCOM", "LOW", "GS", "CAT"
+    "AAPL",
+    "MSFT",
+    "GOOGL",
+    "NVDA",
+    "AMZN",
+    "META",
+    "TSLA",
+    "BRK-B",
+    "JPM",
+    "V",
+    "UNH",
+    "XOM",
+    "JNJ",
+    "WMT",
+    "MA",
+    "PG",
+    "HD",
+    "CVX",
+    "MRK",
+    "ABBV",
+    "KO",
+    "PEP",
+    "COST",
+    "BAC",
+    "AVGO",
+    "TMO",
+    "MCD",
+    "CSCO",
+    "ACN",
+    "ABT",
+    "LLY",
+    "DHR",
+    "NKE",
+    "ORCL",
+    "TXN",
+    "NEE",
+    "PM",
+    "UPS",
+    "MS",
+    "RTX",
+    "HON",
+    "IBM",
+    "QCOM",
+    "LOW",
+    "GS",
+    "CAT",
 ]
 
 # Timeframes to generate
@@ -55,18 +96,14 @@ def compute_adx(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: in
     tr = np.zeros(n)
     tr[0] = high[0] - low[0]
     for i in range(1, n):
-        tr[i] = max(
-            high[i] - low[i],
-            abs(high[i] - close[i-1]),
-            abs(low[i] - close[i-1])
-        )
+        tr[i] = max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1]))
 
     # +DM and -DM
     plus_dm = np.zeros(n)
     minus_dm = np.zeros(n)
     for i in range(1, n):
-        up_move = high[i] - high[i-1]
-        down_move = low[i-1] - low[i]
+        up_move = high[i] - high[i - 1]
+        down_move = low[i - 1] - low[i]
         if up_move > down_move and up_move > 0:
             plus_dm[i] = up_move
         if down_move > up_move and down_move > 0:
@@ -78,15 +115,15 @@ def compute_adx(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: in
     minus_di = np.zeros(n)
 
     # Initial values
-    atr[period] = np.mean(tr[1:period+1])
-    plus_di[period] = np.mean(plus_dm[1:period+1])
-    minus_di[period] = np.mean(minus_dm[1:period+1])
+    atr[period] = np.mean(tr[1 : period + 1])
+    plus_di[period] = np.mean(plus_dm[1 : period + 1])
+    minus_di[period] = np.mean(minus_dm[1 : period + 1])
 
     # Smoothed values
     for i in range(period + 1, n):
-        atr[i] = (atr[i-1] * (period - 1) + tr[i]) / period
-        plus_di[i] = (plus_di[i-1] * (period - 1) + plus_dm[i]) / period
-        minus_di[i] = (minus_di[i-1] * (period - 1) + minus_dm[i]) / period
+        atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period
+        plus_di[i] = (plus_di[i - 1] * (period - 1) + plus_dm[i]) / period
+        minus_di[i] = (minus_di[i - 1] * (period - 1) + minus_dm[i]) / period
 
     # DX
     dx = np.zeros(n)
@@ -99,9 +136,9 @@ def compute_adx(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: in
                 dx[i] = 100 * abs(plus_di_val - minus_di_val) / di_sum
 
     # ADX (smoothed DX)
-    adx[period * 2 - 1] = np.mean(dx[period:period*2])
+    adx[period * 2 - 1] = np.mean(dx[period : period * 2])
     for i in range(period * 2, n):
-        adx[i] = (adx[i-1] * (period - 1) + dx[i]) / period
+        adx[i] = (adx[i - 1] * (period - 1) + dx[i]) / period
 
     return adx
 
@@ -146,25 +183,27 @@ def compute_indicators(df: pl.DataFrame) -> pl.DataFrame:
 
     for i in range(window, n):
         # Close acceleration zscore
-        acc_window = close_acceleration[i-window:i]
+        acc_window = close_acceleration[i - window : i]
         acc_mean = np.nanmean(acc_window)
         acc_std = np.nanstd(acc_window)
         if acc_std > 0:
             close_acc_zscore[i] = (close_acceleration[i] - acc_mean) / acc_std
 
         # ADX jerk zscore
-        jerk_window = adx_jerk[i-window:i]
+        jerk_window = adx_jerk[i - window : i]
         jerk_mean = np.nanmean(jerk_window)
         jerk_std = np.nanstd(jerk_window)
         if jerk_std > 0:
             adx_jerk_zscore[i] = (adx_jerk[i] - jerk_mean) / jerk_std
 
     # Add to dataframe
-    df = df.with_columns([
-        pl.Series("close_acceleration_zscore", close_acc_zscore),
-        pl.Series("adx_14_jerk_zscore", adx_jerk_zscore),  # lowercase to match crypto
-        pl.Series("adx_14", adx_14),
-    ])
+    df = df.with_columns(
+        [
+            pl.Series("close_acceleration_zscore", close_acc_zscore),
+            pl.Series("adx_14_jerk_zscore", adx_jerk_zscore),  # lowercase to match crypto
+            pl.Series("adx_14", adx_14),
+        ]
+    )
 
     return df
 
@@ -187,21 +226,25 @@ def resample_to_timeframe(df_1h: pl.DataFrame, tf: str) -> pl.DataFrame:
         return df_1h
 
     # Add grouping column
-    df = df_1h.with_columns([
-        (pl.col("time").dt.epoch("s") // (hours * 3600) * (hours * 3600))
-        .cast(pl.Int64)
-        .alias("group_time")
-    ])
+    df = df_1h.with_columns(
+        [(pl.col("time").dt.epoch("s") // (hours * 3600) * (hours * 3600)).cast(pl.Int64).alias("group_time")]
+    )
 
     # Aggregate OHLCV
-    resampled = df.group_by("group_time").agg([
-        pl.col("time").first().alias("time"),
-        pl.col("open").first(),
-        pl.col("high").max(),
-        pl.col("low").min(),
-        pl.col("close").last(),
-        pl.col("volume").sum(),
-    ]).sort("time")
+    resampled = (
+        df.group_by("group_time")
+        .agg(
+            [
+                pl.col("time").first().alias("time"),
+                pl.col("open").first(),
+                pl.col("high").max(),
+                pl.col("low").min(),
+                pl.col("close").last(),
+                pl.col("volume").sum(),
+            ]
+        )
+        .sort("time")
+    )
 
     # Remove group column
     resampled = resampled.drop("group_time")
@@ -227,19 +270,19 @@ def download_symbol(symbol: str) -> dict:
 
         # Convert to polars
         df_raw = df_raw.reset_index()
-        df_1h = pl.DataFrame({
-            "time": df_raw["Datetime"].values,
-            "open": df_raw["Open"].values,
-            "high": df_raw["High"].values,
-            "low": df_raw["Low"].values,
-            "close": df_raw["Close"].values,
-            "volume": df_raw["Volume"].values,
-        })
+        df_1h = pl.DataFrame(
+            {
+                "time": df_raw["Datetime"].values,
+                "open": df_raw["Open"].values,
+                "high": df_raw["High"].values,
+                "low": df_raw["Low"].values,
+                "close": df_raw["Close"].values,
+                "volume": df_raw["Volume"].values,
+            }
+        )
 
         # Ensure time is datetime
-        df_1h = df_1h.with_columns([
-            pl.col("time").cast(pl.Datetime("us"))
-        ])
+        df_1h = df_1h.with_columns([pl.col("time").cast(pl.Datetime("us"))])
 
         # Sort by time
         df_1h = df_1h.sort("time")
@@ -275,9 +318,9 @@ def save_symbol_data(symbol: str, tf_data: dict):
 
 
 def run_download():
-    print("="*80)
+    print("=" * 80)
     print("YAHOO FINANCE MULTI-TF STOCK DATA DOWNLOADER")
-    print("="*80)
+    print("=" * 80)
     print()
     print(f"Symbols to download: {len(SYMBOLS)}")
     print(f"Timeframes: {list(TIMEFRAMES.keys())}")
@@ -297,9 +340,9 @@ def run_download():
             failed += 1
 
     print()
-    print("="*80)
+    print("=" * 80)
     print("DOWNLOAD COMPLETE")
-    print("="*80)
+    print("=" * 80)
     print(f"  Success: {success}")
     print(f"  Failed: {failed}")
     print()

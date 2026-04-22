@@ -32,13 +32,27 @@ from Fast_Swarm.Trades.Models.trade_models import BacktestTrade
 
 def _default_traits() -> dict[str, float]:
     return {
-        "risk_tolerance": 0.5, "hold_duration_bias": 0.5, "volatility_seeking": 0.5,
-        "profit_target_greed": 0.5, "win_rate_preference": 0.5, "drawdown_sensitivity": 0.5,
-        "momentum_vs_reversion": 0.5, "stop_loss_tightness": 0.5, "entry_aggression": 0.5,
-        "exit_aggression": 0.5, "lookback_preference": 0.5, "sentiment_weight": 0.5,
-        "news_reactivity": 0.5, "sentiment_contrarian": 0.5, "funding_rate_sensitivity": 0.5,
-        "correlation_awareness": 0.5, "patience": 0.5, "adaptability": 0.5,
-        "trend_following": 0.5, "mean_reversion": 0.5, "breakout_preference": 0.5,
+        "risk_tolerance": 0.5,
+        "hold_duration_bias": 0.5,
+        "volatility_seeking": 0.5,
+        "profit_target_greed": 0.5,
+        "win_rate_preference": 0.5,
+        "drawdown_sensitivity": 0.5,
+        "momentum_vs_reversion": 0.5,
+        "stop_loss_tightness": 0.5,
+        "entry_aggression": 0.5,
+        "exit_aggression": 0.5,
+        "lookback_preference": 0.5,
+        "sentiment_weight": 0.5,
+        "news_reactivity": 0.5,
+        "sentiment_contrarian": 0.5,
+        "funding_rate_sensitivity": 0.5,
+        "correlation_awareness": 0.5,
+        "patience": 0.5,
+        "adaptability": 0.5,
+        "trend_following": 0.5,
+        "mean_reversion": 0.5,
+        "breakout_preference": 0.5,
         "volume_sensitivity": 0.5,
     }
 
@@ -86,10 +100,19 @@ def _make_pattern(
 class _FakeTrade:
     """Minimal trade object returned by backtest engine."""
 
-    def __init__(self, pnl_pct=2.0, entry_price=50000.0, exit_price=51000.0,
-                 pattern_id="pat-1", agent_id="agent-1", symbol="BTC", side="long",
-                 entry_timestamp=1700000000000, exit_timestamp=1700003600000,
-                 trade_id=None):
+    def __init__(
+        self,
+        pnl_pct=2.0,
+        entry_price=50000.0,
+        exit_price=51000.0,
+        pattern_id="pat-1",
+        agent_id="agent-1",
+        symbol="BTC",
+        side="long",
+        entry_timestamp=1700000000000,
+        exit_timestamp=1700003600000,
+        trade_id=None,
+    ):
         self.pnl_pct = pnl_pct
         self.entry_price = entry_price
         self.exit_price = exit_price
@@ -119,15 +142,17 @@ class _FakeTrade:
 @pytest.mark.requires_db
 async def test_extract_pattern_refs_dict_with_embedded(db_session: AsyncSession):
     """Embedded patterns (with entry_conditions + exit_conditions) go to embedded list."""
-    agent = _make_agent(assigned_patterns={
-        "base": [
-            {
-                "pattern_id": "pat-1",
-                "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
-                "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
-            }
-        ]
-    })
+    agent = _make_agent(
+        assigned_patterns={
+            "base": [
+                {
+                    "pattern_id": "pat-1",
+                    "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
+                    "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
+                }
+            ]
+        }
+    )
     db_session.add(agent)
     await db_session.flush()
 
@@ -154,9 +179,7 @@ async def test_extract_pattern_refs_dict_with_string_ids(db_session: AsyncSessio
 @pytest.mark.requires_db
 async def test_extract_pattern_refs_partial_dict_extracts_id(db_session: AsyncSession):
     """Partial dicts (pattern_id but no conditions) yield reference IDs."""
-    agent = _make_agent(assigned_patterns={
-        "base": [{"pattern_id": "pat-partial", "name": "No conditions"}]
-    })
+    agent = _make_agent(assigned_patterns={"base": [{"pattern_id": "pat-partial", "name": "No conditions"}]})
     db_session.add(agent)
     await db_session.flush()
 
@@ -169,17 +192,19 @@ async def test_extract_pattern_refs_partial_dict_extracts_id(db_session: AsyncSe
 @pytest.mark.requires_db
 async def test_extract_pattern_refs_mixed(db_session: AsyncSession):
     """Mixed list of embedded, string refs, and partial dicts."""
-    agent = _make_agent(assigned_patterns={
-        "base": [
-            "string-ref-1",
-            {
-                "pattern_id": "embedded-1",
-                "entry_conditions": [{"indicator": "macd", "operator": ">", "value": 0}],
-                "exit_conditions": [{"indicator": "macd", "operator": "<", "value": 0}],
-            },
-            {"pattern_id": "partial-ref-1"},
-        ]
-    })
+    agent = _make_agent(
+        assigned_patterns={
+            "base": [
+                "string-ref-1",
+                {
+                    "pattern_id": "embedded-1",
+                    "entry_conditions": [{"indicator": "macd", "operator": ">", "value": 0}],
+                    "exit_conditions": [{"indicator": "macd", "operator": "<", "value": 0}],
+                },
+                {"pattern_id": "partial-ref-1"},
+            ]
+        }
+    )
     db_session.add(agent)
     await db_session.flush()
 
@@ -343,13 +368,17 @@ async def test_backtest_agents_updates_agent_stats(db_session: AsyncSession):
     await db_session.flush()
 
     # Create agent with embedded patterns
-    agent = _make_agent(assigned_patterns={
-        "base": [{
-            "pattern_id": "pat-bt-test",
-            "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
-            "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
-        }]
-    })
+    agent = _make_agent(
+        assigned_patterns={
+            "base": [
+                {
+                    "pattern_id": "pat-bt-test",
+                    "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
+                    "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
+                }
+            ]
+        }
+    )
     db_session.add(agent)
     await db_session.flush()
 
@@ -366,7 +395,13 @@ async def test_backtest_agents_updates_agent_stats(db_session: AsyncSession):
         patch("Fast_Swarm.Agents.Services.backtest_service.persist_trades", new_callable=AsyncMock) as mock_persist,
     ):
         mock_windows.return_value = [
-            {"asset": "BTC", "timeframe": "1h", "start_ts": 1700000000000, "end_ts": 1700100000000, "regime": "random_1h"},
+            {
+                "asset": "BTC",
+                "timeframe": "1h",
+                "start_ts": 1700000000000,
+                "end_ts": 1700100000000,
+                "regime": "random_1h",
+            },
         ]
         mock_preload.return_value = {}
         mock_engine_instance = MagicMock()
@@ -400,7 +435,13 @@ async def test_backtest_agents_no_patterns_skips(db_session: AsyncSession):
         patch("Fast_Swarm.Agents.Services.backtest_service.preload_candles_for_windows") as mock_preload,
     ):
         mock_windows.return_value = [
-            {"asset": "BTC", "timeframe": "1h", "start_ts": 1700000000000, "end_ts": 1700100000000, "regime": "random_1h"},
+            {
+                "asset": "BTC",
+                "timeframe": "1h",
+                "start_ts": 1700000000000,
+                "end_ts": 1700100000000,
+                "regime": "random_1h",
+            },
         ]
         mock_preload.return_value = {}
 
@@ -435,7 +476,13 @@ async def test_backtest_agents_hydrates_pattern_refs(db_session: AsyncSession):
         patch("Fast_Swarm.Agents.Services.backtest_service.persist_trades", new_callable=AsyncMock) as mock_persist,
     ):
         mock_windows.return_value = [
-            {"asset": "BTC", "timeframe": "1h", "start_ts": 1700000000000, "end_ts": 1700100000000, "regime": "random_1h"},
+            {
+                "asset": "BTC",
+                "timeframe": "1h",
+                "start_ts": 1700000000000,
+                "end_ts": 1700100000000,
+                "regime": "random_1h",
+            },
         ]
         mock_preload.return_value = {}
         mock_engine_instance = MagicMock()
@@ -462,13 +509,17 @@ async def test_backtest_agents_per_regime_fitness(db_session: AsyncSession):
     db_session.add(pattern)
     await db_session.flush()
 
-    agent = _make_agent(assigned_patterns={
-        "base": [{
-            "pattern_id": "pat-regime-test",
-            "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
-            "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
-        }]
-    })
+    agent = _make_agent(
+        assigned_patterns={
+            "base": [
+                {
+                    "pattern_id": "pat-regime-test",
+                    "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
+                    "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
+                }
+            ]
+        }
+    )
     db_session.add(agent)
     await db_session.flush()
     aid = agent.agent_id
@@ -517,13 +568,17 @@ async def test_backtest_multiple_agents(db_session: AsyncSession):
     """Backtest multiple agents in one call."""
     agents = []
     for i in range(3):
-        a = _make_agent(assigned_patterns={
-            "base": [{
-                "pattern_id": f"pat-multi-{i}",
-                "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
-                "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
-            }]
-        })
+        a = _make_agent(
+            assigned_patterns={
+                "base": [
+                    {
+                        "pattern_id": f"pat-multi-{i}",
+                        "entry_conditions": [{"indicator": "rsi", "operator": "<", "value": 30}],
+                        "exit_conditions": [{"indicator": "rsi", "operator": ">", "value": 70}],
+                    }
+                ]
+            }
+        )
         db_session.add(a)
         agents.append(a)
     await db_session.flush()
@@ -538,7 +593,13 @@ async def test_backtest_multiple_agents(db_session: AsyncSession):
         patch("Fast_Swarm.Agents.Services.backtest_service.persist_trades", new_callable=AsyncMock) as mock_persist,
     ):
         mock_windows.return_value = [
-            {"asset": "BTC", "timeframe": "1h", "start_ts": 1700000000000, "end_ts": 1700100000000, "regime": "random_1h"},
+            {
+                "asset": "BTC",
+                "timeframe": "1h",
+                "start_ts": 1700000000000,
+                "end_ts": 1700100000000,
+                "regime": "random_1h",
+            },
         ]
         mock_preload.return_value = {}
         mock_engine_instance = MagicMock()
@@ -581,9 +642,7 @@ async def test_backtest_trade_persists(db_session: AsyncSession):
     db_session.add(trade)
     await db_session.flush()
 
-    result = await db_session.scalars(
-        select(BacktestTrade).where(BacktestTrade.agent_id == "agent-1")
-    )
+    result = await db_session.scalars(select(BacktestTrade).where(BacktestTrade.agent_id == "agent-1"))
     trades = list(result.all())
     assert len(trades) == 1
     assert trades[0].symbol == "BTC"
@@ -613,9 +672,7 @@ async def test_backtest_trade_agent_link(db_session: AsyncSession):
         db_session.add(trade)
     await db_session.flush()
 
-    result = await db_session.scalars(
-        select(BacktestTrade).where(BacktestTrade.agent_id == agent.agent_id)
-    )
+    result = await db_session.scalars(select(BacktestTrade).where(BacktestTrade.agent_id == agent.agent_id))
     trades = list(result.all())
     assert len(trades) == 5
     winners = [t for t in trades if t.is_winner]

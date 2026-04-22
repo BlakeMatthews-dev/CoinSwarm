@@ -80,9 +80,7 @@ class TestDrawdownParity:
         dd_equity = calculate_max_drawdown(equity)
         dd_returns = calculate_max_drawdown_from_returns(positive_returns)
 
-        assert abs(dd_equity - dd_returns) < 0.001, (
-            f"Equity-based: {dd_equity:.6f}, Returns-based: {dd_returns:.6f}"
-        )
+        assert abs(dd_equity - dd_returns) < 0.001, f"Equity-based: {dd_equity:.6f}, Returns-based: {dd_returns:.6f}"
 
     def test_metrics_vs_pattern_backtest(self, mixed_returns):
         """metrics.py and pattern_backtest.py should give same result."""
@@ -126,9 +124,7 @@ class TestDrawdownVsQuantStats:
         # QuantStats returns negative (e.g., -0.15), ours returns positive (0.15)
         if not math.isnan(qs_dd):
             qs_dd_abs = abs(qs_dd)
-            assert abs(qs_dd_abs - our_dd) < 0.05, (
-                f"QS: {qs_dd_abs:.4f}, ours: {our_dd:.4f}"
-            )
+            assert abs(qs_dd_abs - our_dd) < 0.05, f"QS: {qs_dd_abs:.4f}, ours: {our_dd:.4f}"
 
     def test_crash_scenario(self, crash_scenario_returns, to_series):
         """Crash scenario: both detect similar magnitude."""
@@ -142,9 +138,7 @@ class TestDrawdownVsQuantStats:
             # Should be within 20% relative error
             if qs_dd_abs > 0.01:
                 relative_error = abs(qs_dd_abs - our_dd) / qs_dd_abs
-                assert relative_error < 0.2, (
-                    f"QS: {qs_dd_abs:.4f}, ours: {our_dd:.4f}, error: {relative_error:.2%}"
-                )
+                assert relative_error < 0.2, f"QS: {qs_dd_abs:.4f}, ours: {our_dd:.4f}, error: {relative_error:.2%}"
 
     def test_volatile_returns(self, volatile_returns, to_series):
         """Volatile returns: order of magnitude agreement."""

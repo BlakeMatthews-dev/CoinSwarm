@@ -31,9 +31,9 @@ class MTFConfig:
     adx_vel_threshold: float | None = None  # None = don't use ADX
 
     # Kelly multipliers (NO LEVERAGE - max 1.0x total)
-    kelly_1tf: float = 0.25   # 25% position on 1TF
-    kelly_2tf: float = 0.50   # 50% position on 2TF
-    kelly_3tf: float = 1.00   # 100% position on 3TF (max, no leverage)
+    kelly_1tf: float = 0.25  # 25% position on 1TF
+    kelly_2tf: float = 0.50  # 50% position on 2TF
+    kelly_3tf: float = 1.00  # 100% position on 3TF (max, no leverage)
 
     # Base position (multiplied by kelly)
     base_kelly: float = 0.50  # 50% base * 1.0x kelly = 50% max
@@ -160,32 +160,36 @@ def run_backtest(
             if drawdown <= -config.stop_loss_pct:
                 pnl = position["size"] * drawdown
                 capital += position["size"] + pnl
-                trades.append({
-                    "entry_time": position["entry_time"],
-                    "exit_time": current_time,
-                    "entry_price": entry_price,
-                    "exit_price": current_price,
-                    "return_pct": drawdown * 100,
-                    "pnl": pnl,
-                    "exit_reason": "STOP_LOSS",
-                    "confirmations": position["confirmations"],
-                })
+                trades.append(
+                    {
+                        "entry_time": position["entry_time"],
+                        "exit_time": current_time,
+                        "entry_price": entry_price,
+                        "exit_price": current_price,
+                        "return_pct": drawdown * 100,
+                        "pnl": pnl,
+                        "exit_reason": "STOP_LOSS",
+                        "confirmations": position["confirmations"],
+                    }
+                )
                 position = None
 
             # Exit signal
             elif check_exit(row, config):
                 pnl = position["size"] * drawdown
                 capital += position["size"] + pnl
-                trades.append({
-                    "entry_time": position["entry_time"],
-                    "exit_time": current_time,
-                    "entry_price": entry_price,
-                    "exit_price": current_price,
-                    "return_pct": drawdown * 100,
-                    "pnl": pnl,
-                    "exit_reason": "EXIT_SIGNAL",
-                    "confirmations": position["confirmations"],
-                })
+                trades.append(
+                    {
+                        "entry_time": position["entry_time"],
+                        "exit_time": current_time,
+                        "entry_price": entry_price,
+                        "exit_price": current_price,
+                        "return_pct": drawdown * 100,
+                        "pnl": pnl,
+                        "exit_reason": "EXIT_SIGNAL",
+                        "confirmations": position["confirmations"],
+                    }
+                )
                 position = None
 
         # Check for entry if not in position
@@ -226,16 +230,18 @@ def run_backtest(
         drawdown = (final_price / position["entry_price"]) - 1
         pnl = position["size"] * drawdown
         capital += position["size"] + pnl
-        trades.append({
-            "entry_time": position["entry_time"],
-            "exit_time": primary_rows[-1].get("time"),
-            "entry_price": position["entry_price"],
-            "exit_price": final_price,
-            "return_pct": drawdown * 100,
-            "pnl": pnl,
-            "exit_reason": "END_OF_DATA",
-            "confirmations": position["confirmations"],
-        })
+        trades.append(
+            {
+                "entry_time": position["entry_time"],
+                "exit_time": primary_rows[-1].get("time"),
+                "entry_price": position["entry_price"],
+                "exit_price": final_price,
+                "return_pct": drawdown * 100,
+                "pnl": pnl,
+                "exit_reason": "END_OF_DATA",
+                "confirmations": position["confirmations"],
+            }
+        )
 
     # Calculate metrics
     if not trades:
@@ -299,42 +305,53 @@ def main():
     # Test configurations (ALL NO LEVERAGE - max 50% position)
     configs = [
         # Original MTF (no ADX) - strict thresholds
-        ("Original MTF (vel<-1.5, acc>3.0)", MTFConfig(
-            vel_threshold=-1.5,
-            acc_threshold=3.0,
-            adx_vel_threshold=None,  # No ADX
-        )),
-
+        (
+            "Original MTF (vel<-1.5, acc>3.0)",
+            MTFConfig(
+                vel_threshold=-1.5,
+                acc_threshold=3.0,
+                adx_vel_threshold=None,  # No ADX
+            ),
+        ),
         # MTF + ADX with original thresholds
-        ("MTF+ADX (vel<-1.5, acc>3.0, adx<-1.0)", MTFConfig(
-            vel_threshold=-1.5,
-            acc_threshold=3.0,
-            adx_vel_threshold=-1.0,
-        )),
-
+        (
+            "MTF+ADX (vel<-1.5, acc>3.0, adx<-1.0)",
+            MTFConfig(
+                vel_threshold=-1.5,
+                acc_threshold=3.0,
+                adx_vel_threshold=-1.0,
+            ),
+        ),
         # MTF + ADX with lower thresholds (more signals)
-        ("MTF+ADX Lower (vel<-1.25, acc>1.5, adx<-1.0)", MTFConfig(
-            vel_threshold=-1.25,
-            acc_threshold=1.5,
-            adx_vel_threshold=-1.0,
-        )),
-
+        (
+            "MTF+ADX Lower (vel<-1.25, acc>1.5, adx<-1.0)",
+            MTFConfig(
+                vel_threshold=-1.25,
+                acc_threshold=1.5,
+                adx_vel_threshold=-1.0,
+            ),
+        ),
         # MTF + ADX even lower (max signals)
-        ("MTF+ADX Lowest (vel<-1.0, acc>1.0, adx<-0.5)", MTFConfig(
-            vel_threshold=-1.0,
-            acc_threshold=1.0,
-            adx_vel_threshold=-0.5,
-        )),
-
+        (
+            "MTF+ADX Lowest (vel<-1.0, acc>1.0, adx<-0.5)",
+            MTFConfig(
+                vel_threshold=-1.0,
+                acc_threshold=1.0,
+                adx_vel_threshold=-0.5,
+            ),
+        ),
         # Single TF + ADX (no MTF requirement) for comparison
-        ("Single TF+ADX (vel<-1.25, acc>1.5, adx<-1.0)", MTFConfig(
-            vel_threshold=-1.25,
-            acc_threshold=1.5,
-            adx_vel_threshold=-1.0,
-            kelly_1tf=0.50,  # Use same size regardless of TF count
-            kelly_2tf=0.50,
-            kelly_3tf=0.50,
-        )),
+        (
+            "Single TF+ADX (vel<-1.25, acc>1.5, adx<-1.0)",
+            MTFConfig(
+                vel_threshold=-1.25,
+                acc_threshold=1.5,
+                adx_vel_threshold=-1.0,
+                kelly_1tf=0.50,  # Use same size regardless of TF count
+                kelly_2tf=0.50,
+                kelly_3tf=0.50,
+            ),
+        ),
     ]
 
     print("\n" + "=" * 60)
@@ -363,7 +380,9 @@ def main():
         if result.get("by_confirmation"):
             print("\n  By Confirmation:")
             for conf, stats in sorted(result["by_confirmation"].items()):
-                print(f"    {conf}TF: {stats['count']} trades, {stats['avg_return']:.2f}% avg, {stats['win_rate']:.1f}% win")
+                print(
+                    f"    {conf}TF: {stats['count']} trades, {stats['avg_return']:.2f}% avg, {stats['win_rate']:.1f}% win"
+                )
 
         results.append((name, result))
 
@@ -375,7 +394,9 @@ def main():
     print("-" * 80)
     for name, result in results:
         if "error" not in result:
-            print(f"{name:<45} {result['trades']:>7} {result['total_return']:>7.1f}% {result['max_drawdown']:>6.1f}% {result['sortino']:>8.2f}")
+            print(
+                f"{name:<45} {result['trades']:>7} {result['total_return']:>7.1f}% {result['max_drawdown']:>6.1f}% {result['sortino']:>8.2f}"
+            )
 
 
 if __name__ == "__main__":

@@ -181,12 +181,22 @@ async def test_multiple_symbols(
 
     # Open positions on both symbols
     await trading_service._open_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", side="long", price=50000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        side="long",
+        price=50000.0,
+        candle_data={},
+        regime="bull",
     )
     await trading_service._open_position(
-        session=db_session, agent=paper_agent,
-        symbol="ETH-USDT", side="long", price=3000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="ETH-USDT",
+        side="long",
+        price=3000.0,
+        candle_data={},
+        regime="bull",
     )
 
     positions = await trading_service.get_agent_positions(paper_agent.agent_id)
@@ -198,9 +208,7 @@ async def test_multiple_symbols(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_stop_closes_all(
-    db_session: AsyncSession, paper_agent: Agent, trading_service: AgentPaperTradingService
-):
+async def test_stop_closes_all(db_session: AsyncSession, paper_agent: Agent, trading_service: AgentPaperTradingService):
     """Stopping trading should allow closing all positions first."""
     await trading_service.start_paper_trading(
         session=db_session,
@@ -210,12 +218,22 @@ async def test_stop_closes_all(
     )
 
     await trading_service._open_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", side="long", price=50000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        side="long",
+        price=50000.0,
+        candle_data={},
+        regime="bull",
     )
     await trading_service._open_position(
-        session=db_session, agent=paper_agent,
-        symbol="ETH-USDT", side="short", price=3000.0, candle_data={}, regime="bear",
+        session=db_session,
+        agent=paper_agent,
+        symbol="ETH-USDT",
+        side="short",
+        price=3000.0,
+        candle_data={},
+        regime="bear",
     )
 
     # Close all positions
@@ -234,9 +252,7 @@ async def test_stop_closes_all(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_pnl_tracking(
-    db_session: AsyncSession, paper_agent: Agent, trading_service: AgentPaperTradingService
-):
+async def test_pnl_tracking(db_session: AsyncSession, paper_agent: Agent, trading_service: AgentPaperTradingService):
     """Accumulated PnL should be tracked correctly across trades."""
     await trading_service.start_paper_trading(
         session=db_session,
@@ -247,22 +263,40 @@ async def test_pnl_tracking(
 
     # Trade 1: Win
     await trading_service._open_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", side="long", price=50000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        side="long",
+        price=50000.0,
+        candle_data={},
+        regime="bull",
     )
     close1 = await trading_service._close_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", price=52000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        price=52000.0,
+        candle_data={},
+        regime="bull",
     )
 
     # Trade 2: Loss
     await trading_service._open_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", side="long", price=52000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        side="long",
+        price=52000.0,
+        candle_data={},
+        regime="bull",
     )
     close2 = await trading_service._close_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", price=51000.0, candle_data={}, regime="bear",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        price=51000.0,
+        candle_data={},
+        regime="bear",
     )
 
     positions = await trading_service.get_agent_positions(paper_agent.agent_id)
@@ -276,9 +310,7 @@ async def test_pnl_tracking(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_balance_updates(
-    db_session: AsyncSession, paper_agent: Agent, trading_service: AgentPaperTradingService
-):
+async def test_balance_updates(db_session: AsyncSession, paper_agent: Agent, trading_service: AgentPaperTradingService):
     """Balance should change on open/close."""
     initial_balance = 10000.0
     await trading_service.start_paper_trading(
@@ -289,8 +321,13 @@ async def test_balance_updates(
     )
 
     await trading_service._open_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", side="long", price=50000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        side="long",
+        price=50000.0,
+        candle_data={},
+        regime="bull",
     )
 
     # Balance should not change on open (only tracks position)
@@ -299,8 +336,12 @@ async def test_balance_updates(
 
     # Close with profit
     await trading_service._close_position(
-        session=db_session, agent=paper_agent,
-        symbol="BTC-USDT", price=55000.0, candle_data={}, regime="bull",
+        session=db_session,
+        agent=paper_agent,
+        symbol="BTC-USDT",
+        price=55000.0,
+        candle_data={},
+        regime="bull",
     )
 
     positions = await trading_service.get_agent_positions(paper_agent.agent_id)
@@ -309,9 +350,7 @@ async def test_balance_updates(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_concurrent_agents(
-    db_session: AsyncSession, sample_traits, trading_service: AgentPaperTradingService
-):
+async def test_concurrent_agents(db_session: AsyncSession, sample_traits, trading_service: AgentPaperTradingService):
     """Multiple agents trading simultaneously should not interfere."""
     agents = []
     for i in range(3):
@@ -344,10 +383,13 @@ async def test_concurrent_agents(
     # Open positions for each
     for i, agent in enumerate(agents):
         await trading_service._open_position(
-            session=db_session, agent=agent,
-            symbol="BTC-USDT", side="long",
+            session=db_session,
+            agent=agent,
+            symbol="BTC-USDT",
+            side="long",
             price=50000.0 + i * 1000,
-            candle_data={}, regime="bull",
+            candle_data={},
+            regime="bull",
         )
 
     # Each agent should have independent positions

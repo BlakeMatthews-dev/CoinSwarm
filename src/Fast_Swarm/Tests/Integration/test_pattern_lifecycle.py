@@ -97,10 +97,7 @@ async def test_discovery_backtest_tier_assignment(db_session: AsyncSession):
 @pytest.mark.asyncio
 async def test_cull_removes_low_fitness(db_session: AsyncSession, pattern_population):
     """Low fitness patterns should be identified for cull via quintile tier 5."""
-    pattern_dicts = [
-        {"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0}
-        for p in pattern_population
-    ]
+    pattern_dicts = [{"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0} for p in pattern_population]
     tiers = get_tiers_by_quintile(pattern_dicts)
 
     # Bottom 20% should be tier 5 (CULL)
@@ -117,10 +114,7 @@ async def test_cull_removes_low_fitness(db_session: AsyncSession, pattern_popula
 @pytest.mark.asyncio
 async def test_quintile_redistribution(db_session: AsyncSession, pattern_population):
     """After removing tier 5, remaining patterns should redistribute across tiers."""
-    pattern_dicts = [
-        {"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0}
-        for p in pattern_population
-    ]
+    pattern_dicts = [{"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0} for p in pattern_population]
     tiers = get_tiers_by_quintile(pattern_dicts)
 
     # Remove tier 5 patterns
@@ -143,10 +137,7 @@ async def test_quintile_redistribution(db_session: AsyncSession, pattern_populat
 async def test_priority_recalculation(db_session: AsyncSession, pattern_population):
     """Priorities (tiers) should update after backtest changes fitness."""
     # Get initial tiers
-    pattern_dicts = [
-        {"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0}
-        for p in pattern_population
-    ]
+    pattern_dicts = [{"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0} for p in pattern_population]
     initial_tiers = get_tiers_by_quintile(pattern_dicts)
 
     # Find a tier 5 (bottom) pattern
@@ -163,10 +154,7 @@ async def test_priority_recalculation(db_session: AsyncSession, pattern_populati
     await db_session.flush()
 
     # Recalculate tiers
-    updated_dicts = [
-        {"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0}
-        for p in pattern_population
-    ]
+    updated_dicts = [{"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0} for p in pattern_population]
     new_tiers = get_tiers_by_quintile(updated_dicts)
 
     # The formerly bottom pattern should now be tier 1
@@ -177,10 +165,7 @@ async def test_priority_recalculation(db_session: AsyncSession, pattern_populati
 @pytest.mark.asyncio
 async def test_spawn_eligibility(db_session: AsyncSession, pattern_population):
     """Only tier 1-2 patterns should be spawn eligible."""
-    pattern_dicts = [
-        {"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0}
-        for p in pattern_population
-    ]
+    pattern_dicts = [{"pattern_id": p.pattern_id, "fitness_score": p.fitness_score or 0} for p in pattern_population]
     tiers = get_tiers_by_quintile(pattern_dicts)
 
     for pid, tier in tiers.items():
@@ -205,7 +190,8 @@ async def test_batch_backtest_updates_all(db_session: AsyncSession, pattern_popu
     # Verify all were updated
     all_patterns = await get_all_patterns(db_session, limit=100)
     updated_count = sum(
-        1 for p in all_patterns
+        1
+        for p in all_patterns
         if p.pattern_id in {pp.pattern_id for pp in pattern_population}
         and p.total_runs is not None
         and p.total_runs > 0

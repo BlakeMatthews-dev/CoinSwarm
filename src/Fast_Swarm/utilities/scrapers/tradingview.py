@@ -9,7 +9,7 @@ without Playwright.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
 
@@ -17,6 +17,7 @@ from Fast_Swarm.utilities.scrapers.base import BaseScraper, ScrapedArticle
 
 try:
     from playwright.async_api import async_playwright
+
     HAS_PLAYWRIGHT = True
 except ImportError:
     HAS_PLAYWRIGHT = False
@@ -54,10 +55,7 @@ class TradingViewScraper(BaseScraper):
                 browser = await pw.chromium.launch(headless=True)
                 try:
                     context = await browser.new_context(
-                        user_agent=(
-                            "Mozilla/5.0 (X11; Linux x86_64) "
-                            "AppleWebKit/537.36 CoinSwarmResearchBot/1.0"
-                        )
+                        user_agent=("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 CoinSwarmResearchBot/1.0")
                     )
                     page = await context.new_page()
                     await page.goto(url, wait_until="networkidle", timeout=15000)
@@ -99,7 +97,7 @@ class TradingViewScraper(BaseScraper):
             source=self.source_name,
             title=title,
             prose=prose,
-            fetched_at=datetime.now(timezone.utc),
+            fetched_at=datetime.now(UTC),
         )
         article.indicators_mentioned = self.detect_indicators(prose)
         return article

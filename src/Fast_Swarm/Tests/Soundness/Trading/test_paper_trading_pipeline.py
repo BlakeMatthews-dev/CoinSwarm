@@ -55,13 +55,15 @@ def make_trending_up_ohlcv(n_candles: int = 300, start_price: float = 40000.0) -
     opens = closes * (1 + np.random.normal(0, 0.001, n_candles))
     volumes = np.random.uniform(100, 1000, n_candles)
 
-    return pd.DataFrame({
-        "open": opens,
-        "high": highs,
-        "low": lows,
-        "close": closes,
-        "volume": volumes,
-    })
+    return pd.DataFrame(
+        {
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": volumes,
+        }
+    )
 
 
 def make_trending_down_ohlcv(n_candles: int = 300, start_price: float = 60000.0) -> pd.DataFrame:
@@ -83,13 +85,15 @@ def make_trending_down_ohlcv(n_candles: int = 300, start_price: float = 60000.0)
     opens = closes * (1 + np.random.normal(0, 0.001, n_candles))
     volumes = np.random.uniform(100, 1000, n_candles)
 
-    return pd.DataFrame({
-        "open": opens,
-        "high": highs,
-        "low": lows,
-        "close": closes,
-        "volume": volumes,
-    })
+    return pd.DataFrame(
+        {
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": volumes,
+        }
+    )
 
 
 def make_choppy_ohlcv(n_candles: int = 300, center_price: float = 50000.0) -> pd.DataFrame:
@@ -112,13 +116,15 @@ def make_choppy_ohlcv(n_candles: int = 300, center_price: float = 50000.0) -> pd
     opens = closes * (1 + np.random.normal(0, 0.001, n_candles))
     volumes = np.random.uniform(100, 1000, n_candles)
 
-    return pd.DataFrame({
-        "open": opens,
-        "high": highs,
-        "low": lows,
-        "close": closes,
-        "volume": volumes,
-    })
+    return pd.DataFrame(
+        {
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": volumes,
+        }
+    )
 
 
 def run_full_pipeline(df: pd.DataFrame) -> dict:
@@ -543,7 +549,9 @@ class TestSignalGenerationFromKnownConditions:
         result = evaluate_conditions(conditions, candle)
 
         assert result.confidence > 0, f"Should have positive confidence. Got: {result.confidence}"
-        assert result.conditions_met >= 2, f"Should meet most conditions. Met: {result.conditions_met}/{result.conditions_total}"
+        assert result.conditions_met >= 2, (
+            f"Should meet most conditions. Met: {result.conditions_met}/{result.conditions_total}"
+        )
 
     @pytest.mark.soundness
     def test_oversold_reversal_pattern(self):
@@ -589,8 +597,7 @@ class TestSignalGenerationFromKnownConditions:
 
         # ADX should be lower in choppy market
         assert choppy_candle["adx_14"] < trending_candle["adx_14"], (
-            f"Choppy ADX ({choppy_candle['adx_14']:.1f}) should be < "
-            f"trending ADX ({trending_candle['adx_14']:.1f})"
+            f"Choppy ADX ({choppy_candle['adx_14']:.1f}) should be < trending ADX ({trending_candle['adx_14']:.1f})"
         )
 
 
@@ -721,10 +728,21 @@ class TestMinimumDataRequirements:
         candle = run_full_pipeline(df)
 
         expected_keys = [
-            "rsi_14", "macd_line", "macd_histogram", "adx_14",
-            "bb_upper", "bb_lower", "stoch_k", "atr_14",
-            "sma_20", "sma_50", "sma_200", "ema_9", "ema_21",
-            "close_velocity_zscore", "close_acceleration_zscore",
+            "rsi_14",
+            "macd_line",
+            "macd_histogram",
+            "adx_14",
+            "bb_upper",
+            "bb_lower",
+            "stoch_k",
+            "atr_14",
+            "sma_20",
+            "sma_50",
+            "sma_200",
+            "ema_9",
+            "ema_21",
+            "close_velocity_zscore",
+            "close_acceleration_zscore",
         ]
         for key in expected_keys:
             assert key in candle, f"Missing '{key}' with 300 candles. Available: {sorted(candle.keys())}"
@@ -873,8 +891,7 @@ class TestBearProtectionTrigger:
         # defensive_trigger is only computed in SQL batch enrichment,
         # NOT in the Python compute_derived_for_candle() function
         assert "defensive_trigger" not in candle, (
-            "defensive_trigger should NOT be in live pipeline output - "
-            "it's only computed in SQL batch enrichment"
+            "defensive_trigger should NOT be in live pipeline output - it's only computed in SQL batch enrichment"
         )
 
     @pytest.mark.soundness
@@ -883,9 +900,7 @@ class TestBearProtectionTrigger:
         candle = run_full_pipeline(make_trending_down_ohlcv())
 
         # This component of defensive_trigger IS computed by calculate_indicators_fast
-        assert "close_acceleration_zscore" in candle, (
-            "close_acceleration_zscore should be in pipeline output"
-        )
+        assert "close_acceleration_zscore" in candle, "close_acceleration_zscore should be in pipeline output"
 
     @pytest.mark.soundness
     def test_manual_defensive_trigger_from_pipeline_data(self):
@@ -905,8 +920,7 @@ class TestBearProtectionTrigger:
         # adx_14_jerk_zscore is NOT available (only in DB enrichment)
         adx_jerk = candle.get("adx_14_jerk_zscore")
         assert adx_jerk is None, (
-            "adx_14_jerk_zscore should NOT be in pipeline - "
-            "only batch enrichment computes ADX derivatives"
+            "adx_14_jerk_zscore should NOT be in pipeline - only batch enrichment computes ADX derivatives"
         )
 
 
@@ -940,17 +954,19 @@ class TestEvaluatePatternsVoting:
         service = AgentPaperTradingService()
         candle = run_full_pipeline(make_trending_up_ohlcv())
 
-        agent = self._make_agent_with_patterns({
-            "pattern-001": {
-                "direction": "long",
-                "entry_conditions": {
-                    "rsi14": {"operator": ">", "value": 45},
-                    "macdLine": {"operator": ">", "value": 0},
-                    "priceAboveEma": {"operator": "==", "value": 1},
-                },
-                "exit_conditions": {},
+        agent = self._make_agent_with_patterns(
+            {
+                "pattern-001": {
+                    "direction": "long",
+                    "entry_conditions": {
+                        "rsi14": {"operator": ">", "value": 45},
+                        "macdLine": {"operator": ">", "value": 0},
+                        "priceAboveEma": {"operator": "==", "value": 1},
+                    },
+                    "exit_conditions": {},
+                }
             }
-        })
+        )
 
         signal = await service._evaluate_patterns(agent, candle)
         assert signal == "buy", f"Should produce 'buy' signal, got '{signal}'"
@@ -962,16 +978,18 @@ class TestEvaluatePatternsVoting:
         service = AgentPaperTradingService()
         candle = run_full_pipeline(make_trending_down_ohlcv())
 
-        agent = self._make_agent_with_patterns({
-            "pattern-002": {
-                "direction": "short",
-                "entry_conditions": {
-                    "rsi14": {"operator": "<", "value": 40},
-                    "macdLine": {"operator": "<", "value": 0},
-                },
-                "exit_conditions": {},
+        agent = self._make_agent_with_patterns(
+            {
+                "pattern-002": {
+                    "direction": "short",
+                    "entry_conditions": {
+                        "rsi14": {"operator": "<", "value": 40},
+                        "macdLine": {"operator": "<", "value": 0},
+                    },
+                    "exit_conditions": {},
+                }
             }
-        })
+        )
 
         signal = await service._evaluate_patterns(agent, candle)
         assert signal == "sell", f"Should produce 'sell' signal, got '{signal}'"
@@ -983,15 +1001,17 @@ class TestEvaluatePatternsVoting:
         service = AgentPaperTradingService()
         candle = run_full_pipeline(make_trending_down_ohlcv())
 
-        agent = self._make_agent_with_patterns({
-            "pattern-003": {
-                "direction": "long",
-                "entry_conditions": {},  # No entry conditions
-                "exit_conditions": {
-                    "rsi14": {"operator": "<", "value": 30},
-                },
+        agent = self._make_agent_with_patterns(
+            {
+                "pattern-003": {
+                    "direction": "long",
+                    "entry_conditions": {},  # No entry conditions
+                    "exit_conditions": {
+                        "rsi14": {"operator": "<", "value": 30},
+                    },
+                }
             }
-        })
+        )
 
         signal = await service._evaluate_patterns(agent, candle, has_position=True)
         # RSI is ~11 in our downtrend, so exit condition is met
@@ -1016,18 +1036,20 @@ class TestEvaluatePatternsVoting:
         candle = run_full_pipeline(make_choppy_ohlcv())
 
         # Two patterns with opposing directions, equal weight
-        agent = self._make_agent_with_patterns({
-            "bullish": {
-                "direction": "long",
-                "entry_conditions": {"adx14": {"operator": ">", "value": 0}},
-                "exit_conditions": {},
-            },
-            "bearish": {
-                "direction": "short",
-                "entry_conditions": {"adx14": {"operator": ">", "value": 0}},
-                "exit_conditions": {},
-            },
-        })
+        agent = self._make_agent_with_patterns(
+            {
+                "bullish": {
+                    "direction": "long",
+                    "entry_conditions": {"adx14": {"operator": ">", "value": 0}},
+                    "exit_conditions": {},
+                },
+                "bearish": {
+                    "direction": "short",
+                    "entry_conditions": {"adx14": {"operator": ">", "value": 0}},
+                    "exit_conditions": {},
+                },
+            }
+        )
 
         signal = await service._evaluate_patterns(agent, candle)
         # Equal votes in both directions -> no 1.5x majority -> hold
@@ -1068,13 +1090,15 @@ class TestEvaluatePatternsVoting:
         service = AgentPaperTradingService()
         candle = run_full_pipeline(make_trending_up_ohlcv())
 
-        agent = self._make_agent_with_patterns({
-            "impossible": {
-                "direction": "long",
-                "entry_conditions": {"rsi14": {"operator": ">", "value": 200}},  # Impossible
-                "exit_conditions": {},
+        agent = self._make_agent_with_patterns(
+            {
+                "impossible": {
+                    "direction": "long",
+                    "entry_conditions": {"rsi14": {"operator": ">", "value": 200}},  # Impossible
+                    "exit_conditions": {},
+                }
             }
-        })
+        )
 
         signal = await service._evaluate_patterns(agent, candle)
         assert signal == "hold", f"Impossible conditions should hold, got '{signal}'"
@@ -1087,16 +1111,18 @@ class TestEvaluatePatternsVoting:
         candle = run_full_pipeline(make_trending_up_ohlcv())
 
         # List format (how patterns are typically stored in DB)
-        agent = self._make_agent_with_patterns({
-            "pattern-db": {
-                "direction": "long",
-                "entry_conditions": [
-                    {"indicator": "rsi14", "operator": ">", "value": 45},
-                    {"indicator": "macdLine", "operator": ">", "value": 0},
-                ],
-                "exit_conditions": [],
+        agent = self._make_agent_with_patterns(
+            {
+                "pattern-db": {
+                    "direction": "long",
+                    "entry_conditions": [
+                        {"indicator": "rsi14", "operator": ">", "value": 45},
+                        {"indicator": "macdLine", "operator": ">", "value": 0},
+                    ],
+                    "exit_conditions": [],
+                }
             }
-        })
+        )
 
         signal = await service._evaluate_patterns(agent, candle)
         assert signal == "buy", f"List-format bullish should buy, got '{signal}'"
@@ -1109,17 +1135,19 @@ class TestEvaluatePatternsVoting:
         candle = run_full_pipeline(make_trending_down_ohlcv())
 
         # Both entry (short) and exit conditions match
-        agent = self._make_agent_with_patterns({
-            "pattern-priority": {
-                "direction": "short",
-                "entry_conditions": {
-                    "rsi14": {"operator": "<", "value": 40},
-                },
-                "exit_conditions": {
-                    "rsi14": {"operator": "<", "value": 15},  # Also met (RSI ~11)
-                },
+        agent = self._make_agent_with_patterns(
+            {
+                "pattern-priority": {
+                    "direction": "short",
+                    "entry_conditions": {
+                        "rsi14": {"operator": "<", "value": 40},
+                    },
+                    "exit_conditions": {
+                        "rsi14": {"operator": "<", "value": 15},  # Also met (RSI ~11)
+                    },
+                }
             }
-        })
+        )
 
         signal = await service._evaluate_patterns(agent, candle, has_position=True)
         assert signal == "close", f"Close should take priority, got '{signal}'"

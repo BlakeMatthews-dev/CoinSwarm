@@ -83,8 +83,7 @@ class AgentLiveTradingService:
         """
         if not self.api_key or not self.api_secret:
             logger.warning(
-                "Crypto.com API credentials not configured. "
-                "Set CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET env vars."
+                "Crypto.com API credentials not configured. Set CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET env vars."
             )
             return False
 
@@ -227,11 +226,7 @@ class AgentLiveTradingService:
             "total_pnl": agent_info["total_pnl"],
             "open_positions": open_positions,
             "orders_cancelled": cancelled,
-            "warning": (
-                f"{open_positions} positions still open on exchange!"
-                if open_positions > 0
-                else None
-            ),
+            "warning": (f"{open_positions} positions still open on exchange!" if open_positions > 0 else None),
         }
 
     # =========================================================================
@@ -299,9 +294,7 @@ class AgentLiveTradingService:
                     "BEAR PROTECTION: DEFENSIVE - force closing LIVE %s position via MARKET order",
                     symbol,
                 )
-                return await self._emergency_close(
-                    session, agent_id, symbol, current_price, "defensive_regime"
-                )
+                return await self._emergency_close(session, agent_id, symbol, current_price, "defensive_regime")
             # Block new entries during DEFENSIVE
             return None
 
@@ -317,18 +310,12 @@ class AgentLiveTradingService:
 
         # Entry signals
         if current_position is None and signal in ("buy", "long"):
-            return await self._place_entry_order(
-                session, agent, symbol, "long", current_price, candle_data, regime
-            )
+            return await self._place_entry_order(session, agent, symbol, "long", current_price, candle_data, regime)
         elif current_position is None and signal in ("sell", "short"):
-            return await self._place_entry_order(
-                session, agent, symbol, "short", current_price, candle_data, regime
-            )
+            return await self._place_entry_order(session, agent, symbol, "short", current_price, candle_data, regime)
         # Exit signal
         elif current_position is not None and signal == "close":
-            return await self._place_exit_order(
-                session, agent_id, symbol, current_price, "signal"
-            )
+            return await self._place_exit_order(session, agent_id, symbol, current_price, "signal")
 
         return None
 
@@ -684,11 +671,7 @@ class AgentLiveTradingService:
         pnl_usd = position["size_usd"] * pnl_pct
 
         # Update trade record in database
-        result = await session.exec(
-            select(LiveTradeUnified).where(
-                LiveTradeUnified.trade_id == position["trade_id"]
-            )
-        )
+        result = await session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == position["trade_id"]))
         trade = result.first()
         if trade:
             trade.exit_time = datetime.now(UTC)
@@ -696,9 +679,7 @@ class AgentLiveTradingService:
             trade.pnl_pct = pnl_pct * 100
             trade.pnl_usd = Decimal(str(pnl_usd))
             trade.realized_pnl = Decimal(str(pnl_usd))
-            trade.duration_seconds = int(
-                (datetime.now(UTC) - position["entry_time"]).total_seconds()
-            )
+            trade.duration_seconds = int((datetime.now(UTC) - position["entry_time"]).total_seconds())
             trade.status = "closed"
             trade.exit_reason = reason
             trade.updated_at = datetime.now(UTC)
@@ -768,9 +749,7 @@ class AgentLiveTradingService:
 
                 if order_status == "filled":
                     fill_price = status.get("avg_price", order_info["limit_price"])
-                    event = await self._handle_order_fill(
-                        session, agent_id, order_info, fill_price
-                    )
+                    event = await self._handle_order_fill(session, agent_id, order_info, fill_price)
                     if event:
                         events.append(event)
                     orders_to_remove.append(order_id)
@@ -784,12 +763,14 @@ class AgentLiveTradingService:
                         order_id,
                     )
                     orders_to_remove.append(order_id)
-                    events.append({
-                        "action": f"order_{order_status}",
-                        "order_id": order_id,
-                        "symbol": symbol,
-                        "agent_id": agent_id,
-                    })
+                    events.append(
+                        {
+                            "action": f"order_{order_status}",
+                            "order_id": order_id,
+                            "symbol": symbol,
+                            "agent_id": agent_id,
+                        }
+                    )
 
                 else:
                     # Check for timeout (5 min unfilled -> cancel)
@@ -803,18 +784,18 @@ class AgentLiveTradingService:
                             symbol,
                             order_id,
                         )
-                        cancelled = await self._client.cancel_order(
-                            order_id, exchange_symbol
-                        )
+                        cancelled = await self._client.cancel_order(order_id, exchange_symbol)
                         if cancelled:
                             orders_to_remove.append(order_id)
-                            events.append({
-                                "action": "order_timeout_cancelled",
-                                "order_id": order_id,
-                                "symbol": symbol,
-                                "agent_id": agent_id,
-                                "elapsed_seconds": elapsed,
-                            })
+                            events.append(
+                                {
+                                    "action": "order_timeout_cancelled",
+                                    "order_id": order_id,
+                                    "symbol": symbol,
+                                    "agent_id": agent_id,
+                                    "elapsed_seconds": elapsed,
+                                }
+                            )
 
             # Clean up processed orders
             for oid in orders_to_remove:
@@ -863,9 +844,7 @@ class AgentLiveTradingService:
             pnl_usd = position["size_usd"] * pnl_pct
 
             # Update DB record
-            result = await session.exec(
-                select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-            )
+            result = await session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
             trade = result.first()
             if trade:
                 trade.exit_time = datetime.now(UTC)
@@ -873,9 +852,7 @@ class AgentLiveTradingService:
                 trade.pnl_pct = pnl_pct * 100
                 trade.pnl_usd = Decimal(str(pnl_usd))
                 trade.realized_pnl = Decimal(str(pnl_usd))
-                trade.duration_seconds = int(
-                    (datetime.now(UTC) - position["entry_time"]).total_seconds()
-                )
+                trade.duration_seconds = int((datetime.now(UTC) - position["entry_time"]).total_seconds())
                 trade.status = "closed"
                 trade.exit_reason = "signal"
                 trade.updated_at = datetime.now(UTC)
@@ -908,9 +885,7 @@ class AgentLiveTradingService:
         else:
             # Handle entry fill
             slippage_pct = (
-                abs(fill_price - order_info["signal_price"])
-                / order_info["signal_price"]
-                * 100
+                abs(fill_price - order_info["signal_price"]) / order_info["signal_price"] * 100
                 if order_info["signal_price"] > 0
                 else 0.0
             )
@@ -927,9 +902,7 @@ class AgentLiveTradingService:
             agent_info["trades_count"] += 1
 
             # Update DB record with fill price
-            result = await session.exec(
-                select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
-            )
+            result = await session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
             trade = result.first()
             if trade:
                 trade.entry_price = Decimal(str(fill_price))
@@ -1001,13 +974,9 @@ class AgentLiveTradingService:
             return {"error": "Could not get current price", "symbol": symbol}
 
         if urgency == "urgent":
-            return await self._emergency_close(
-                session, agent_id, symbol, current_price, "manual_urgent"
-            )
+            return await self._emergency_close(session, agent_id, symbol, current_price, "manual_urgent")
         else:
-            return await self._place_exit_order(
-                session, agent_id, symbol, current_price, "manual_override"
-            )
+            return await self._place_exit_order(session, agent_id, symbol, current_price, "manual_override")
 
     async def close_all_positions(
         self,
@@ -1043,9 +1012,7 @@ class AgentLiveTradingService:
                 errors.append({"symbol": symbol, "error": "No price available"})
                 continue
 
-            result = await self._emergency_close(
-                session, agent_id, symbol, current_price, "close_all_override"
-            )
+            result = await self._emergency_close(session, agent_id, symbol, current_price, "close_all_override")
 
             if "error" in result:
                 errors.append({"symbol": symbol, "error": result["error"]})
@@ -1131,19 +1098,21 @@ class AgentLiveTradingService:
         """Get all actively live trading agents."""
         result = []
         for agent_id, info in self.active_agents.items():
-            result.append({
-                "agent_id": agent_id,
-                "agent_name": info["agent_name"],
-                "symbols": info["symbols"],
-                "positions": len(info["positions"]),
-                "open_orders": len(info["open_orders"]),
-                "trades_count": info["trades_count"],
-                "total_pnl": info["total_pnl"],
-                "daily_trades": info["daily_trades"],
-                "max_daily_trades": info["max_daily_trades"],
-                "status": "paused" if info.get("paused") else "trading",
-                "started_at": info["started_at"].isoformat(),
-            })
+            result.append(
+                {
+                    "agent_id": agent_id,
+                    "agent_name": info["agent_name"],
+                    "symbols": info["symbols"],
+                    "positions": len(info["positions"]),
+                    "open_orders": len(info["open_orders"]),
+                    "trades_count": info["trades_count"],
+                    "total_pnl": info["total_pnl"],
+                    "daily_trades": info["daily_trades"],
+                    "max_daily_trades": info["max_daily_trades"],
+                    "status": "paused" if info.get("paused") else "trading",
+                    "started_at": info["started_at"].isoformat(),
+                }
+            )
         return result
 
     async def sync_positions(self, session: AsyncSession) -> dict:
@@ -1174,28 +1143,30 @@ class AgentLiveTradingService:
                     found_locally = True
                     size_diff = abs(ex_pos["size"] - local_pos["size"])
                     if size_diff > 0.0001:
-                        discrepancies.append({
-                            "type": "size_mismatch",
-                            "symbol": local_symbol,
-                            "agent_id": agent_id,
-                            "local_size": local_pos["size"],
-                            "exchange_size": ex_pos["size"],
-                        })
+                        discrepancies.append(
+                            {
+                                "type": "size_mismatch",
+                                "symbol": local_symbol,
+                                "agent_id": agent_id,
+                                "local_size": local_pos["size"],
+                                "exchange_size": ex_pos["size"],
+                            }
+                        )
                     break
 
             if not found_locally:
-                discrepancies.append({
-                    "type": "untracked_position",
-                    "symbol": local_symbol,
-                    "exchange_side": ex_pos["side"],
-                    "exchange_size": ex_pos["size"],
-                })
+                discrepancies.append(
+                    {
+                        "type": "untracked_position",
+                        "symbol": local_symbol,
+                        "exchange_side": ex_pos["side"],
+                        "exchange_size": ex_pos["size"],
+                    }
+                )
 
         return {
             "exchange_positions": len(exchange_positions),
-            "local_positions": sum(
-                len(info["positions"]) for info in self.active_agents.values()
-            ),
+            "local_positions": sum(len(info["positions"]) for info in self.active_agents.values()),
             "discrepancies": discrepancies,
             "synced_at": datetime.now(UTC).isoformat(),
         }
@@ -1212,9 +1183,7 @@ class AgentLiveTradingService:
         balances = await self._client.get_account_balance()
         return balances.get("USD", 0.0)
 
-    async def _cancel_open_orders(
-        self, agent_id: str, agent_info: dict | None = None
-    ) -> int:
+    async def _cancel_open_orders(self, agent_id: str, agent_info: dict | None = None) -> int:
         """Cancel all open orders for an agent on the exchange."""
         if agent_info is None:
             agent_info = self.active_agents.get(agent_id)

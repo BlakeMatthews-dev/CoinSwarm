@@ -25,8 +25,7 @@ from Fast_Swarm.local_agents.backtest.pattern_matcher import (
 )
 
 spec = importlib.util.spec_from_file_location(
-    "canonical_windows",
-    Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
+    "canonical_windows", Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
 )
 canonical_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(canonical_mod)
@@ -51,20 +50,26 @@ def get_agent_from_db(agent_id: str | None = None, agent_name: str | None = None
 
     try:
         if agent_id:
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT agent_id, name, traits, assigned_patterns, pattern_weights,
                        fitness_score, total_trades, win_rate, fitness_by_regime
                 FROM agents
                 WHERE agent_id = %s AND status = 'active'
-            """, (agent_id,))
+            """,
+                (agent_id,),
+            )
         elif agent_name:
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT agent_id, name, traits, assigned_patterns, pattern_weights,
                        fitness_score, total_trades, win_rate, fitness_by_regime
                 FROM agents
                 WHERE name LIKE %s AND status = 'active'
                 LIMIT 1
-            """, (f"%{agent_name}%",))
+            """,
+                (f"%{agent_name}%",),
+            )
         else:
             # Find agent with patterns in assigned_patterns.base array
             cur.execute("""
@@ -119,9 +124,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     start_tz = start.replace(tzinfo=UTC)
     end_tz = end.replace(tzinfo=UTC)
 
-    df_1h = df_1h.filter(
-        (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
-    )
+    df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
     if len(df_1h) == 0:
         return None
@@ -129,12 +132,10 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -296,13 +297,15 @@ def simulate_agent(
                 position_value = position["size"] * (1 + pnl_pct)
                 capital = capital - position["size"] + position_value
 
-                trades.append({
-                    "entry_price": entry_price,
-                    "exit_price": price,
-                    "pnl_pct": pnl_pct * 100,
-                    "reason": exit_reason,
-                    "direction": direction,
-                })
+                trades.append(
+                    {
+                        "entry_price": entry_price,
+                        "exit_price": price,
+                        "pnl_pct": pnl_pct * 100,
+                        "reason": exit_reason,
+                        "direction": direction,
+                    }
+                )
                 position = None
 
         # If no position, look for entry
@@ -363,13 +366,15 @@ def simulate_agent(
 
         position_value = position["size"] * (1 + pnl_pct)
         capital = capital - position["size"] + position_value
-        trades.append({
-            "entry_price": entry_price,
-            "exit_price": price,
-            "pnl_pct": pnl_pct * 100,
-            "reason": "end_of_data",
-            "direction": direction,
-        })
+        trades.append(
+            {
+                "entry_price": entry_price,
+                "exit_price": price,
+                "pnl_pct": pnl_pct * 100,
+                "reason": "end_of_data",
+                "direction": direction,
+            }
+        )
 
     # Calculate stats
     final_equity = capital
@@ -406,12 +411,12 @@ def main():
 
     print(f"\nAgent: {agent['name']} ({agent['agent_id'][:8]}...)")
     print(f"  Patterns: {len(agent['patterns'])}")
-    for i, p in enumerate(agent['patterns'][:3]):  # Show first 3 patterns
-        print(f"    [{i+1}] {p.get('name', 'unknown')} ({len(p.get('entry_conditions', []))} conditions)")
+    for i, p in enumerate(agent["patterns"][:3]):  # Show first 3 patterns
+        print(f"    [{i + 1}] {p.get('name', 'unknown')} ({len(p.get('entry_conditions', []))} conditions)")
     print(f"  DB Fitness: {agent['fitness_score']:.1f}")
-    print(f"  DB Win Rate: {agent['win_rate']*100:.1f}%")
+    print(f"  DB Win Rate: {agent['win_rate'] * 100:.1f}%")
     print(f"  DB Trades: {agent['total_trades']}")
-    if agent.get('fitness_by_regime'):
+    if agent.get("fitness_by_regime"):
         print(f"  Fitness by Regime: {agent['fitness_by_regime']}")
 
     # Test windows - focus on crash periods + full cycle
@@ -439,7 +444,7 @@ def main():
             print(f"\n{window_name}: No data")
             continue
 
-        print(f"\n{'='*80}")
+        print(f"\n{'=' * 80}")
         print(f"{window_name} ({len(df):,} candles)")
         print("=" * 80)
 
@@ -447,55 +452,57 @@ def main():
         bh = calculate_buy_and_hold(df)
 
         # Run WITHOUT bear protection
-        result_no_bp = simulate_agent(
-            df, symbol, agent['patterns'], agent['traits'],
-            use_bear_protection=False
-        )
+        result_no_bp = simulate_agent(df, symbol, agent["patterns"], agent["traits"], use_bear_protection=False)
 
         # Run WITH bear protection
-        result_with_bp = simulate_agent(
-            df, symbol, agent['patterns'], agent['traits'],
-            use_bear_protection=True
-        )
+        result_with_bp = simulate_agent(df, symbol, agent["patterns"], agent["traits"], use_bear_protection=True)
 
-        delta_return = result_with_bp['total_return'] - result_no_bp['total_return']
-        delta_dd = result_no_bp['max_dd'] - result_with_bp['max_dd']
+        delta_return = result_with_bp["total_return"] - result_no_bp["total_return"]
+        delta_dd = result_no_bp["max_dd"] - result_with_bp["max_dd"]
 
         # Alpha vs buy-and-hold
-        alpha_no_bp = result_no_bp['total_return'] - bh['return']
-        alpha_with_bp = result_with_bp['total_return'] - bh['return']
+        alpha_no_bp = result_no_bp["total_return"] - bh["return"]
+        alpha_with_bp = result_with_bp["total_return"] - bh["return"]
 
         print(f"\n  {'Metric':<20} {'Buy&Hold':>12} {'Agent':>12} {'Agent+BP':>12} {'BP Delta':>12}")
         print("  " + "-" * 70)
-        print(f"  {'Total Return':<20} {bh['return']:>11.1f}% {result_no_bp['total_return']:>11.1f}% {result_with_bp['total_return']:>11.1f}% {delta_return:>+11.1f}%")
-        print(f"  {'Max Drawdown':<20} {bh['max_dd']:>11.1f}% {result_no_bp['max_dd']:>11.1f}% {result_with_bp['max_dd']:>11.1f}% {-delta_dd:>+11.1f}%")
+        print(
+            f"  {'Total Return':<20} {bh['return']:>11.1f}% {result_no_bp['total_return']:>11.1f}% {result_with_bp['total_return']:>11.1f}% {delta_return:>+11.1f}%"
+        )
+        print(
+            f"  {'Max Drawdown':<20} {bh['max_dd']:>11.1f}% {result_no_bp['max_dd']:>11.1f}% {result_with_bp['max_dd']:>11.1f}% {-delta_dd:>+11.1f}%"
+        )
         print(f"  {'Trades':<20} {'--':>12} {result_no_bp['trades']:>12} {result_with_bp['trades']:>12}")
         print(f"  {'Win Rate':<20} {'--':>12} {result_no_bp['win_rate']:>11.1f}% {result_with_bp['win_rate']:>11.1f}%")
         print(f"  {'Alpha vs B&H':<20} {'--':>12} {alpha_no_bp:>+11.1f}% {alpha_with_bp:>+11.1f}%")
 
         is_crash = any(x in window_key for x in ["crash", "collapse", "bear"])
 
-        results.append({
-            "window": window_name,
-            "type": "crash" if is_crash else "bull",
-            "bh_return": bh['return'],
-            "bh_dd": bh['max_dd'],
-            "no_bp_return": result_no_bp['total_return'],
-            "with_bp_return": result_with_bp['total_return'],
-            "no_bp_dd": result_no_bp['max_dd'],
-            "with_bp_dd": result_with_bp['max_dd'],
-            "delta_return": delta_return,
-            "delta_dd": delta_dd,
-            "alpha_no_bp": alpha_no_bp,
-            "alpha_with_bp": alpha_with_bp,
-        })
+        results.append(
+            {
+                "window": window_name,
+                "type": "crash" if is_crash else "bull",
+                "bh_return": bh["return"],
+                "bh_dd": bh["max_dd"],
+                "no_bp_return": result_no_bp["total_return"],
+                "with_bp_return": result_with_bp["total_return"],
+                "no_bp_dd": result_no_bp["max_dd"],
+                "with_bp_dd": result_with_bp["max_dd"],
+                "delta_return": delta_return,
+                "delta_dd": delta_dd,
+                "alpha_no_bp": alpha_no_bp,
+                "alpha_with_bp": alpha_with_bp,
+            }
+        )
 
     # Summary
     print("\n" + "=" * 110)
     print("SUMMARY: ALL STRATEGIES COMPARED")
     print("=" * 110)
 
-    print(f"\n{'Window':<22} {'Type':<7} {'Buy&Hold':>10} {'Agent':>10} {'Agent+BP':>10} {'BP Delta':>10} {'Alpha':>10}")
+    print(
+        f"\n{'Window':<22} {'Type':<7} {'Buy&Hold':>10} {'Agent':>10} {'Agent+BP':>10} {'BP Delta':>10} {'Alpha':>10}"
+    )
     print("-" * 110)
 
     total_delta = 0
@@ -503,11 +510,13 @@ def main():
     total_alpha = 0
 
     for r in results:
-        marker = "[C]" if r['type'] == 'crash' else "[B]"
-        print(f"{marker} {r['window']:<20} {r['type']:<7} {r['bh_return']:>9.1f}% {r['no_bp_return']:>9.1f}% {r['with_bp_return']:>9.1f}% {r['delta_return']:>+9.1f}% {r['alpha_with_bp']:>+9.1f}%")
-        total_delta += r['delta_return']
-        total_dd_saved += r['delta_dd']
-        total_alpha += r['alpha_with_bp']
+        marker = "[C]" if r["type"] == "crash" else "[B]"
+        print(
+            f"{marker} {r['window']:<20} {r['type']:<7} {r['bh_return']:>9.1f}% {r['no_bp_return']:>9.1f}% {r['with_bp_return']:>9.1f}% {r['delta_return']:>+9.1f}% {r['alpha_with_bp']:>+9.1f}%"
+        )
+        total_delta += r["delta_return"]
+        total_dd_saved += r["delta_dd"]
+        total_alpha += r["alpha_with_bp"]
 
     print("-" * 110)
     print(f"{'TOTAL':<32} {'':<7} {'':<10} {'':<10} {'':<10} {total_delta:>+9.1f}% {total_alpha:>+9.1f}%")
@@ -521,8 +530,10 @@ def main():
     print("-" * 90)
 
     for r in results:
-        marker = "[C]" if r['type'] == 'crash' else "[B]"
-        print(f"{marker} {r['window']:<20} {r['type']:<7} {r['bh_dd']:>9.1f}% {r['no_bp_dd']:>9.1f}% {r['with_bp_dd']:>9.1f}% {r['delta_dd']:>+9.1f}%")
+        marker = "[C]" if r["type"] == "crash" else "[B]"
+        print(
+            f"{marker} {r['window']:<20} {r['type']:<7} {r['bh_dd']:>9.1f}% {r['no_bp_dd']:>9.1f}% {r['with_bp_dd']:>9.1f}% {r['delta_dd']:>+9.1f}%"
+        )
 
     print("-" * 90)
     print(f"{'TOTAL DD SAVED':<42} {'':<7} {'':<10} {'':<10} {total_dd_saved:>+9.1f}%")

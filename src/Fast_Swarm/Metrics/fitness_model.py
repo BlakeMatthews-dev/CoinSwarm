@@ -246,8 +246,10 @@ def apply_interaction_penalties(
     config = INTERACTION_PENALTIES
 
     # Fragile: high Sortino but huge drawdown
-    if (specialist_sortino > config["fragile"]["sortino_threshold"] and
-            specialist_max_dd > config["fragile"]["drawdown_threshold"]):
+    if (
+        specialist_sortino > config["fragile"]["sortino_threshold"]
+        and specialist_max_dd > config["fragile"]["drawdown_threshold"]
+    ):
         penalty *= config["fragile"]["penalty_factor"]
 
     # High ruin probability
@@ -284,9 +286,7 @@ def classify_specialist_regime(fitness_by_regime: dict[str, float]) -> str:
 
     # Filter to specialist regimes only
     specialist_scores = {
-        regime: score
-        for regime, score in fitness_by_regime.items()
-        if regime in SPECIALIST_REGIMES and score > 0
+        regime: score for regime, score in fitness_by_regime.items() if regime in SPECIALIST_REGIMES and score > 0
     }
 
     if not specialist_scores:

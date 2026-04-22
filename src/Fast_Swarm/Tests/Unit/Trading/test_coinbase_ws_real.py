@@ -237,9 +237,9 @@ class TestOrderBookUpdate:
             "type": "l2update",
             "product_id": "BTC-USD",
             "changes": [
-                ["buy", "42000.00", "2.0"],   # Update bid
-                ["sell", "42001.00", "0"],     # Remove ask
-                ["sell", "42003.00", "0.5"],   # Add new ask
+                ["buy", "42000.00", "2.0"],  # Update bid
+                ["sell", "42001.00", "0"],  # Remove ask
+                ["sell", "42003.00", "0.5"],  # Add new ask
             ],
         }
 

@@ -97,9 +97,11 @@ def no_downside_returns() -> list[float]:
 @pytest.fixture
 def to_series():
     """Convert list to pandas Series with DatetimeIndex (QuantStats requires it)."""
+
     def _convert(returns: list[float]) -> pd.Series:
         index = pd.date_range(start="2020-01-01", periods=len(returns), freq="D")
         return pd.Series(returns, index=index, dtype=float)
+
     return _convert
 
 
@@ -111,11 +113,13 @@ def to_series():
 @pytest.fixture
 def equity_from_returns():
     """Build equity curve from returns list."""
+
     def _build(returns: list[float], start: float = 1.0) -> list[float]:
         equity = [start]
         for r in returns:
             equity.append(equity[-1] * (1 + r))
         return equity
+
     return _build
 
 
@@ -132,7 +136,7 @@ def winning_trades() -> list[float]:
     losses = rng.uniform(-4.0, -0.3, 30).tolist()
     trades = wins + losses
     rng.shuffle(trades)
-    return trades.tolist() if hasattr(trades, 'tolist') else list(trades)
+    return trades.tolist() if hasattr(trades, "tolist") else list(trades)
 
 
 @pytest.fixture
@@ -143,7 +147,7 @@ def losing_trades() -> list[float]:
     losses = rng.uniform(-5.0, -0.5, 70).tolist()
     trades = wins + losses
     rng.shuffle(trades)
-    return trades.tolist() if hasattr(trades, 'tolist') else list(trades)
+    return trades.tolist() if hasattr(trades, "tolist") else list(trades)
 
 
 @pytest.fixture
@@ -154,4 +158,4 @@ def breakeven_trades() -> list[float]:
     losses = rng.uniform(-2.0, -0.5, 50).tolist()
     trades = wins + losses
     rng.shuffle(trades)
-    return trades.tolist() if hasattr(trades, 'tolist') else list(trades)
+    return trades.tolist() if hasattr(trades, "tolist") else list(trades)

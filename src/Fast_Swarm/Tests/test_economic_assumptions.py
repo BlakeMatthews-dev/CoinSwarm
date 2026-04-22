@@ -5,7 +5,6 @@ Source of truth: Master_plan.md (Economic Assumptions)
 Tests that verify economic assumptions about fees, spreads, and data.
 """
 
-
 from Fast_Swarm.Agents.Services.fitness_service import calculate_fitness
 from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
 

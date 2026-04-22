@@ -228,7 +228,7 @@ class TestOrderBookDelta:
                     {
                         "update": {
                             "bids": [[42000.0, 2.0, 4]],  # Update bid size
-                            "asks": [[42001.0, 0, 0]],    # Remove ask level
+                            "asks": [[42001.0, 0, 0]],  # Remove ask level
                         },
                         "t": 1700000000001,
                     }

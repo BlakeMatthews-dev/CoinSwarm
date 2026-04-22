@@ -431,10 +431,7 @@ class TestStatisticalSoundness:
         assert stdev > 0
 
         # Check that most values are within 3 standard deviations
-        within_3std = sum(
-            1 for v in slippage_values
-            if mean - 3 * stdev <= v <= mean + 3 * stdev
-        )
+        within_3std = sum(1 for v in slippage_values if mean - 3 * stdev <= v <= mean + 3 * stdev)
         pct_within_3std = within_3std / len(slippage_values)
 
         # 99.7% should be within 3 std for normal distribution

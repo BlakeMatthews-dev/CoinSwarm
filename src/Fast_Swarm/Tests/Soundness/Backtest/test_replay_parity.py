@@ -52,10 +52,10 @@ class TestMetricsCalculation:
     def test_mixed_trades_win_rate(self):
         """CONTRACT: Mixed trades should calculate correct win rate."""
         trades = [
-            TradeFactory.create(pnl_pct=5.0),   # win
-            TradeFactory.create(pnl_pct=-3.0),   # loss
-            TradeFactory.create(pnl_pct=2.0),    # win
-            TradeFactory.create(pnl_pct=-1.0),   # loss
+            TradeFactory.create(pnl_pct=5.0),  # win
+            TradeFactory.create(pnl_pct=-3.0),  # loss
+            TradeFactory.create(pnl_pct=2.0),  # win
+            TradeFactory.create(pnl_pct=-1.0),  # loss
         ]
         wr = calculate_win_rate(trades)
         assert wr == pytest.approx(50.0)
@@ -71,9 +71,7 @@ class TestMetricsCalculation:
         ]
         for trades in scenarios:
             result = calculate_fitness(trades)
-            assert 0.0 <= result.fitness_score <= 100.0, (
-                f"Fitness {result.fitness_score} out of bounds"
-            )
+            assert 0.0 <= result.fitness_score <= 100.0, f"Fitness {result.fitness_score} out of bounds"
 
     def test_inf_pnl_filtered(self):
         """CONTRACT: Infinite PnL values should be filtered."""

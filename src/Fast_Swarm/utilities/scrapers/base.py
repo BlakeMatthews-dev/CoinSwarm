@@ -20,19 +20,18 @@ import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
 try:
     import httpx
+
     HAS_HTTPX = True
 except ImportError:
     HAS_HTTPX = False
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-
 
 # ============================================================================
 # Data shape: one parsed TA article
@@ -42,19 +41,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 @dataclass
 class ScrapedArticle:
     """One parsed TA article ready for prose-to-pattern extraction."""
+
     url: str
     source: str
     title: str
-    prose: str                          # cleaned body text, max ~8000 chars
+    prose: str  # cleaned body text, max ~8000 chars
     indicators_mentioned: list[str] = field(default_factory=list)
     fetched_at: datetime | None = None
     content_hash: str = ""
 
     def __post_init__(self):
         if not self.content_hash:
-            self.content_hash = hashlib.sha256(
-                (self.url + self.prose).encode("utf-8", "ignore")
-            ).hexdigest()
+            self.content_hash = hashlib.sha256((self.url + self.prose).encode("utf-8", "ignore")).hexdigest()
 
 
 # ============================================================================
@@ -62,15 +60,12 @@ class ScrapedArticle:
 # ============================================================================
 
 
-CACHE_TTL_SECONDS = 7 * 24 * 3600   # 7-day cache
+CACHE_TTL_SECONDS = 7 * 24 * 3600  # 7-day cache
 # Use a real browser UA — bot-style UAs get 403'd by every CDN-fronted
 # TA site (Investopedia, StockCharts, ...). Politeness comes from rate
 # limiting (1 req/sec/domain) and robots.txt compliance, not from
 # advertising as a bot in the header.
-USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-)
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 HTTP_TIMEOUT_SECONDS = 15.0
 
 
@@ -162,15 +157,14 @@ class BaseScraper(ABC):
         """Fetch via Stronghold's Ranger Elite browser_fetch tool."""
         try:
             from Fast_Swarm.utilities.stronghold_client import StrongholdClient
+
             sc = StrongholdClient()
             return await sc.fetch(url)
         except Exception as e:
             print(f"[{self.source_name}] remote fetch failed {url}: {e}")
             return "", 0
 
-    async def get_or_fetch(
-        self, session: AsyncSession, url: str
-    ) -> tuple[str, bool, int]:
+    async def get_or_fetch(self, session: AsyncSession, url: str) -> tuple[str, bool, int]:
         """
         Cache-aware fetch. Returns (html, from_cache, http_status).
 
@@ -267,6 +261,7 @@ class BaseScraper(ABC):
         the prose? Used as a hint for the LLM extractor and for logging.
         """
         from Fast_Swarm.local_agents.backtest.pattern_matcher import INDICATOR_ALIASES
+
         canonical = set(INDICATOR_ALIASES.values())
         # Also scan for the human-friendly aliases (RSI, MACD, etc.) — map
         # back to canonical for the result.

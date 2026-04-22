@@ -15,7 +15,6 @@ from sqlmodel import desc, select
 
 from ..Models.pattern_models import Pattern
 
-
 # ============================================================================
 # Adaptive cull configuration
 # ============================================================================
@@ -111,10 +110,7 @@ class PatternCullService:
                 "remaining_count": total_patterns,
                 "total_active": total_patterns,
                 "eligible_for_cull": 0,
-                "message": (
-                    f"Population ({total_patterns}) at or below minimum "
-                    f"({min_population}), skipping cull"
-                ),
+                "message": (f"Population ({total_patterns}) at or below minimum ({min_population}), skipping cull"),
             }
 
         # Subset eligible for cull: enough backtest runs to be judged.
@@ -136,8 +132,7 @@ class PatternCullService:
                 "total_active": total_patterns,
                 "eligible_for_cull": eligible_count,
                 "message": (
-                    f"Nothing to cull: target={target_cull}, "
-                    f"eligible={eligible_count}, max_removable={max_removable}"
+                    f"Nothing to cull: target={target_cull}, eligible={eligible_count}, max_removable={max_removable}"
                 ),
             }
 
@@ -170,9 +165,7 @@ class PatternCullService:
             "eligible_for_cull": eligible_count,
             "cull_percentile": cull_percentile,
             "min_total_runs": min_total_runs,
-            "lowest_culled_fitness": (
-                patterns_to_cull[-1].fitness_score if patterns_to_cull else None
-            ),
+            "lowest_culled_fitness": (patterns_to_cull[-1].fitness_score if patterns_to_cull else None),
             "lowest_survivor_fitness": survivor_threshold,
         }
 
@@ -206,9 +199,7 @@ class PatternCullService:
                 "remaining_count": total_active,
                 "total_active": total_active,
                 "cull_percentile": 0.0,
-                "message": (
-                    f"Below adaptive floor ({ADAPTIVE_CULL_FLOOR}), skipping cull"
-                ),
+                "message": (f"Below adaptive floor ({ADAPTIVE_CULL_FLOOR}), skipping cull"),
             }
 
         return await self.cull_patterns(
@@ -247,9 +238,7 @@ class PatternCullService:
         Returns:
             Dict with decaying pattern IDs and stats
         """
-        result = await session.exec(
-            select(Pattern).where(Pattern.is_active.is_(True))
-        )
+        result = await session.exec(select(Pattern).where(Pattern.is_active.is_(True)))
         patterns = result.all()
 
         decaying = []
@@ -262,26 +251,30 @@ class PatternCullService:
                 # Pattern has been tested extensively but scores poorly now
                 pattern.tier = 3
                 session.add(pattern)
-                decaying.append({
-                    "pattern_id": pattern.pattern_id,
-                    "name": pattern.name,
-                    "fitness": current,
-                    "peak": peak,
-                    "runs": runs,
-                    "reason": "low_fitness_after_many_runs",
-                })
+                decaying.append(
+                    {
+                        "pattern_id": pattern.pattern_id,
+                        "name": pattern.name,
+                        "fitness": current,
+                        "peak": peak,
+                        "runs": runs,
+                        "reason": "low_fitness_after_many_runs",
+                    }
+                )
             elif peak - current >= fitness_drop_threshold and runs > 10:
                 pattern.tier = 3
                 session.add(pattern)
-                decaying.append({
-                    "pattern_id": pattern.pattern_id,
-                    "name": pattern.name,
-                    "fitness": current,
-                    "peak": peak,
-                    "drop": peak - current,
-                    "runs": runs,
-                    "reason": "fitness_decay",
-                })
+                decaying.append(
+                    {
+                        "pattern_id": pattern.pattern_id,
+                        "name": pattern.name,
+                        "fitness": current,
+                        "peak": peak,
+                        "drop": peak - current,
+                        "runs": runs,
+                        "reason": "fitness_decay",
+                    }
+                )
 
         if decaying:
             await session.commit()

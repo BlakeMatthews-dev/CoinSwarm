@@ -468,11 +468,14 @@ def perform_backtest_sync(agent_ids: list[str] | None = None, limit: int | None 
 async def trigger_backtest(background_tasks, agent_ids: list[str] | None = None):
     def start_func():
         return perform_backtest_sync(agent_ids)
+
     background_tasks.add_task(start_func)
     return {"message": "Backtest started in background"}
 
 
-def perform_backtest_canonical_sync(agent_ids: list[str] | None = None, regimes: list[str] | None = None, limit: int | None = None):
+def perform_backtest_canonical_sync(
+    agent_ids: list[str] | None = None, regimes: list[str] | None = None, limit: int | None = None
+):
     """
     Run backtest on CANONICAL PERIODS ONLY (historical market events).
 
@@ -636,7 +639,10 @@ def perform_backtest_canonical_sync(agent_ids: list[str] | None = None, regimes:
 
 
 def perform_backtest_random_sync(
-    agent_ids: list[str] | None = None, timeframes: list[str] | None = None, windows_per_asset: int = 20, limit: int | None = None
+    agent_ids: list[str] | None = None,
+    timeframes: list[str] | None = None,
+    windows_per_asset: int = 20,
+    limit: int | None = None,
 ):
     """
     Run backtest on RANDOM WINDOWS ONLY (diverse market conditions).

@@ -5,7 +5,6 @@ Source of truth: EDD Rules (Economic Realism Category)
 Profits must not come from impossible scenarios. Real-world constraints enforced.
 """
 
-
 import pytest
 
 from Fast_Swarm.Tests.Fixtures.factories import TradeFactory
@@ -22,8 +21,14 @@ class TestNoLookaheadBias:
         """CONTRACT: Cannot access prices after current candle."""
         # Simulate a sequential candle feed; decisions at index i can only see candles[:i+1]
         candles = [
-            {"timestamp": 1000 + i * 3600, "open": 100 + i, "high": 105 + i,
-             "low": 95 + i, "close": 102 + i, "volume": 500}
+            {
+                "timestamp": 1000 + i * 3600,
+                "open": 100 + i,
+                "high": 105 + i,
+                "low": 95 + i,
+                "close": 102 + i,
+                "volume": 500,
+            }
             for i in range(20)
         ]
         for i in range(len(candles)):
@@ -399,7 +404,7 @@ class TestMultiWindowValidation:
         avg = sum(window_scores) / len(window_scores)
         # Check variance isn't extreme (std < 50% of mean)
         variance = sum((s - avg) ** 2 for s in window_scores) / len(window_scores)
-        std = variance ** 0.5
+        std = variance**0.5
         assert std < avg * 0.5, "Performance should be reasonably consistent across windows"
 
 

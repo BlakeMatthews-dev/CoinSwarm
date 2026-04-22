@@ -5,7 +5,6 @@ Source of truth: Master_plan.md (Fitness Model)
 Hypothesis-based property tests for fitness calculation invariants.
 """
 
-
 from hypothesis import given, settings
 
 from Fast_Swarm.Agents.Services.fitness_service import (
@@ -53,14 +52,16 @@ class TestFitnessInvariants:
         boosted = []
         for t in trades:
             new_pnl_pct = t.pnl_pct + 10.0
-            boosted.append(TradeData(
-                pnl=new_pnl_pct * t.size,
-                pnl_pct=new_pnl_pct,
-                is_win=True,
-                entry_price=t.entry_price,
-                exit_price=t.entry_price * (1 + new_pnl_pct / 100),
-                size=t.size,
-            ))
+            boosted.append(
+                TradeData(
+                    pnl=new_pnl_pct * t.size,
+                    pnl_pct=new_pnl_pct,
+                    is_win=True,
+                    entry_price=t.entry_price,
+                    exit_price=t.entry_price * (1 + new_pnl_pct / 100),
+                    size=t.size,
+                )
+            )
         r_original = calculate_fitness(trades)
         r_boosted = calculate_fitness(boosted)
         # Boosted PnL should yield >= fitness (EV multiplier increases)
@@ -109,6 +110,7 @@ class TestTraitInvariants:
         """PROPERTY: Crossover of valid parents produces valid child."""
         # Simple uniform crossover
         import random
+
         random.seed(42)
         child = {}
         for key in parent_a:

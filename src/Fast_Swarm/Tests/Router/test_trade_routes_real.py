@@ -98,9 +98,7 @@ class TestListTrades:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_list_trades_returns_results(
-        self, db_session: AsyncSession, backtest_trades
-    ):
+    async def test_list_trades_returns_results(self, db_session: AsyncSession, backtest_trades):
         """Listing trades returns non-empty list when trades exist."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
@@ -109,9 +107,7 @@ class TestListTrades:
         assert len(result) >= 15
 
     @pytest.mark.asyncio
-    async def test_list_trades_pagination_limit(
-        self, db_session: AsyncSession, backtest_trades
-    ):
+    async def test_list_trades_pagination_limit(self, db_session: AsyncSession, backtest_trades):
         """Limit parameter restricts number of returned trades."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
@@ -120,9 +116,7 @@ class TestListTrades:
         assert len(result) <= 5
 
     @pytest.mark.asyncio
-    async def test_list_trades_pagination_offset(
-        self, db_session: AsyncSession, backtest_trades
-    ):
+    async def test_list_trades_pagination_offset(self, db_session: AsyncSession, backtest_trades):
         """Offset parameter skips trades for pagination."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
@@ -135,23 +129,17 @@ class TestListTrades:
         assert page1_ids.isdisjoint(page2_ids)
 
     @pytest.mark.asyncio
-    async def test_list_trades_filter_by_agent_id(
-        self, db_session: AsyncSession, backtest_trades, trade_agent
-    ):
+    async def test_list_trades_filter_by_agent_id(self, db_session: AsyncSession, backtest_trades, trade_agent):
         """Filter by agent_id returns only that agent's trades."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
-        result = await get_all_trades(
-            db_session, limit=100, agent_id=trade_agent.agent_id
-        )
+        result = await get_all_trades(db_session, limit=100, agent_id=trade_agent.agent_id)
 
         assert len(result) >= 15
         assert all(t.agent_id == trade_agent.agent_id for t in result)
 
     @pytest.mark.asyncio
-    async def test_list_trades_filter_by_symbol(
-        self, db_session: AsyncSession, backtest_trades
-    ):
+    async def test_list_trades_filter_by_symbol(self, db_session: AsyncSession, backtest_trades):
         """Filter by symbol returns only matching trades."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
@@ -161,36 +149,26 @@ class TestListTrades:
         assert all(t.symbol == "BTC" for t in result)
 
     @pytest.mark.asyncio
-    async def test_list_trades_filter_by_source(
-        self, db_session: AsyncSession, backtest_trades
-    ):
+    async def test_list_trades_filter_by_source(self, db_session: AsyncSession, backtest_trades):
         """Filter by source returns only matching trades."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
-        result = await get_all_trades(
-            db_session, limit=100, source="pattern_backtest"
-        )
+        result = await get_all_trades(db_session, limit=100, source="pattern_backtest")
 
         assert len(result) >= 1
         assert all(t.source == "pattern_backtest" for t in result)
 
     @pytest.mark.asyncio
-    async def test_list_trades_filter_nonexistent_agent(
-        self, db_session: AsyncSession, backtest_trades
-    ):
+    async def test_list_trades_filter_nonexistent_agent(self, db_session: AsyncSession, backtest_trades):
         """Filtering by nonexistent agent returns empty."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
-        result = await get_all_trades(
-            db_session, limit=100, agent_id="does-not-exist"
-        )
+        result = await get_all_trades(db_session, limit=100, agent_id="does-not-exist")
 
         assert len(result) == 0
 
     @pytest.mark.asyncio
-    async def test_list_trades_combined_filters(
-        self, db_session: AsyncSession, backtest_trades, trade_agent
-    ):
+    async def test_list_trades_combined_filters(self, db_session: AsyncSession, backtest_trades, trade_agent):
         """Multiple filters combine (AND logic)."""
         from Fast_Swarm.Trades.Services.trade_service import get_all_trades
 
@@ -218,9 +196,7 @@ class TestGetTradeById:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_get_trade_by_id_found(
-        self, db_session: AsyncSession, backtest_trades
-    ):
+    async def test_get_trade_by_id_found(self, db_session: AsyncSession, backtest_trades):
         """Getting a trade by valid ID returns the trade."""
         from Fast_Swarm.Trades.Services.trade_service import get_trade_by_id
 
@@ -250,9 +226,7 @@ class TestAgentTradeStats:
 
     @pytest.mark.asyncio
     @pytest.mark.critical
-    async def test_agent_trade_stats_returns_dict(
-        self, db_session: AsyncSession, backtest_trades, trade_agent
-    ):
+    async def test_agent_trade_stats_returns_dict(self, db_session: AsyncSession, backtest_trades, trade_agent):
         """Agent trade stats returns a dict with expected keys."""
         from Fast_Swarm.Trades.Services.trade_service import get_agent_trade_stats
 
@@ -263,9 +237,7 @@ class TestAgentTradeStats:
         assert "win_count" in result or "win_rate" in result
 
     @pytest.mark.asyncio
-    async def test_agent_trade_stats_counts_correct(
-        self, db_session: AsyncSession, backtest_trades, trade_agent
-    ):
+    async def test_agent_trade_stats_counts_correct(self, db_session: AsyncSession, backtest_trades, trade_agent):
         """Agent trade stats counts trades accurately."""
         from Fast_Swarm.Trades.Services.trade_service import get_agent_trade_stats
 
@@ -275,9 +247,7 @@ class TestAgentTradeStats:
         assert result["total_trades"] >= 15
 
     @pytest.mark.asyncio
-    async def test_agent_trade_stats_nonexistent_agent(
-        self, db_session: AsyncSession
-    ):
+    async def test_agent_trade_stats_nonexistent_agent(self, db_session: AsyncSession):
         """Stats for nonexistent agent returns zero counts (not error)."""
         from Fast_Swarm.Trades.Services.trade_service import get_agent_trade_stats
 

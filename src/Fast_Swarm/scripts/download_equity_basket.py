@@ -22,6 +22,7 @@ import polars as pl
 
 try:
     import yfinance as yf
+
     HAS_YFINANCE = True
 except ImportError:
     HAS_YFINANCE = False
@@ -44,19 +45,19 @@ OUTPUT_DIR = PROJECT_ROOT / "data" / "test_data" / "EQUITY_BASKET"
 
 # Diverse stock basket
 SYMBOLS = [
-    "AAPL",   # Mag7, large cap quality tech
-    "NVDA",   # Mag7, AI/growth leader
-    "TSLA",   # Growth, high volatility
-    "PLTR",   # Startup-ish, volatile
-    "JPM",    # Value, financials
-    "XOM",    # Value, energy
-    "SPY",    # Benchmark ETF
+    "AAPL",  # Mag7, large cap quality tech
+    "NVDA",  # Mag7, AI/growth leader
+    "TSLA",  # Growth, high volatility
+    "PLTR",  # Startup-ish, volatile
+    "JPM",  # Value, financials
+    "XOM",  # Value, energy
+    "SPY",  # Benchmark ETF
 ]
 
 # Timeframes to download/generate
 TIMEFRAMES = {
-    "1h": {"period": "2y", "interval": "1h"},      # 2 years hourly
-    "1d": {"period": "5y", "interval": "1d"},      # 5 years daily
+    "1h": {"period": "2y", "interval": "1h"},  # 2 years hourly
+    "1d": {"period": "5y", "interval": "1d"},  # 5 years daily
 }
 
 # Resampling targets (from 1h)
@@ -66,6 +67,7 @@ RESAMPLE_TARGETS = ["4h", "6h"]
 # =============================================================================
 # DOWNLOAD FUNCTIONS
 # =============================================================================
+
 
 def download_symbol(symbol: str, period: str, interval: str) -> pd.DataFrame:
     """Download OHLCV data for a symbol from Yahoo Finance."""
@@ -82,23 +84,23 @@ def download_symbol(symbol: str, period: str, interval: str) -> pd.DataFrame:
     df.columns = df.columns.str.lower()
 
     # Rename 'date' or 'datetime' to 'timestamp'
-    if 'date' in df.columns:
-        df = df.rename(columns={'date': 'timestamp'})
-    elif 'datetime' in df.columns:
-        df = df.rename(columns={'datetime': 'timestamp'})
+    if "date" in df.columns:
+        df = df.rename(columns={"date": "timestamp"})
+    elif "datetime" in df.columns:
+        df = df.rename(columns={"datetime": "timestamp"})
 
     # Ensure timestamp is datetime
-    df['timestamp'] = pd.to_datetime(df['timestamp'])
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
 
     # Remove timezone info for consistency
-    if df['timestamp'].dt.tz is not None:
-        df['timestamp'] = df['timestamp'].dt.tz_localize(None)
+    if df["timestamp"].dt.tz is not None:
+        df["timestamp"] = df["timestamp"].dt.tz_localize(None)
 
     # Add timestamp_ms
-    df['timestamp_ms'] = df['timestamp'].apply(lambda x: int(x.timestamp() * 1000))
+    df["timestamp_ms"] = df["timestamp"].apply(lambda x: int(x.timestamp() * 1000))
 
     # Keep only OHLCV columns
-    keep_cols = ['timestamp', 'timestamp_ms', 'open', 'high', 'low', 'close', 'volume']
+    keep_cols = ["timestamp", "timestamp_ms", "open", "high", "low", "close", "volume"]
     df = df[[c for c in keep_cols if c in df.columns]]
 
     print(f"      Got {len(df):,} candles from {df['timestamp'].min()} to {df['timestamp'].max()}")
@@ -109,8 +111,8 @@ def download_symbol(symbol: str, period: str, interval: str) -> pd.DataFrame:
 def resample_ohlcv(df: pd.DataFrame, target_tf: str) -> pd.DataFrame:
     """Resample OHLCV data to target timeframe."""
     tf_to_pandas = {
-        '4h': '4h',
-        '6h': '6h',
+        "4h": "4h",
+        "6h": "6h",
     }
 
     if target_tf not in tf_to_pandas:
@@ -119,18 +121,16 @@ def resample_ohlcv(df: pd.DataFrame, target_tf: str) -> pd.DataFrame:
     resample_rule = tf_to_pandas[target_tf]
 
     df_copy = df.copy()
-    df_copy = df_copy.set_index('timestamp')
+    df_copy = df_copy.set_index("timestamp")
 
-    resampled = df_copy.resample(resample_rule).agg({
-        'open': 'first',
-        'high': 'max',
-        'low': 'min',
-        'close': 'last',
-        'volume': 'sum'
-    }).dropna()
+    resampled = (
+        df_copy.resample(resample_rule)
+        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+        .dropna()
+    )
 
     resampled = resampled.reset_index()
-    resampled['timestamp_ms'] = resampled['timestamp'].apply(lambda x: int(x.timestamp() * 1000))
+    resampled["timestamp_ms"] = resampled["timestamp"].apply(lambda x: int(x.timestamp() * 1000))
 
     return resampled
 
@@ -138,6 +138,7 @@ def resample_ohlcv(df: pd.DataFrame, target_tf: str) -> pd.DataFrame:
 # =============================================================================
 # PROCESSING FUNCTIONS
 # =============================================================================
+
 
 def process_dataframe(df: pd.DataFrame, symbol: str, timeframe: str, verbose: bool = True) -> pl.DataFrame:
     """
@@ -154,9 +155,9 @@ def process_dataframe(df: pd.DataFrame, symbol: str, timeframe: str, verbose: bo
 
     # Add metadata
     df = df.copy()
-    df['symbol'] = symbol
-    df['timeframe'] = timeframe
-    df['exchange'] = 'EQUITY'
+    df["symbol"] = symbol
+    df["timeframe"] = timeframe
+    df["exchange"] = "EQUITY"
 
     # Step 1: Base indicators
     if verbose:
@@ -177,7 +178,7 @@ def process_dataframe(df: pd.DataFrame, symbol: str, timeframe: str, verbose: bo
     result = pl.from_pandas(df)
 
     if verbose:
-        deriv_cols = len([c for c in result.columns if '_jerk' in c or '_velocity' in c])
+        deriv_cols = len([c for c in result.columns if "_jerk" in c or "_velocity" in c])
         print(f"      Done: {len(result.columns)} cols ({deriv_cols} derivative cols)")
 
     return result
@@ -187,10 +188,11 @@ def process_dataframe(df: pd.DataFrame, symbol: str, timeframe: str, verbose: bo
 # MAIN
 # =============================================================================
 
+
 def main():
-    print("="*70)
+    print("=" * 70)
     print("EQUITY BASKET DOWNLOADER")
-    print("="*70)
+    print("=" * 70)
     print()
     print("*** FORWARD VALIDATION DATA FOR BEAR PROTECTION ***")
     print()
@@ -217,9 +219,9 @@ def main():
 
     # Process each symbol
     for symbol in SYMBOLS:
-        print(f"\n{'='*70}")
+        print(f"\n{'=' * 70}")
         print(f"PROCESSING: {symbol}")
-        print("="*70)
+        print("=" * 70)
 
         symbol_results = {}
         raw_1h_df = None
@@ -273,9 +275,9 @@ def main():
         all_results[symbol] = symbol_results
 
     # Summary
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("DOWNLOAD COMPLETE")
-    print("="*70)
+    print("=" * 70)
     print(f"\nOutput directory: {OUTPUT_DIR}")
     print("\nFiles created:")
 

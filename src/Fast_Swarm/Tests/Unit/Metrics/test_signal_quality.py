@@ -8,8 +8,6 @@ Components:
 3. Skew evaluation: appropriate skew for specialist type
 """
 
-
-
 from Fast_Swarm.Metrics.signal_quality import (
     calculate_confidence_factor,
     calculate_mutual_information,
@@ -65,24 +63,16 @@ class TestMutualInformation:
 
     def test_perfect_correlation_high_mi(self):
         """High confidence = win, low confidence = loss -> high MI."""
-        trades = (
-            [{"entry_confidence": 0.9, "outcome": 0.05}] * 50 +
-            [{"entry_confidence": 0.1, "outcome": -0.05}] * 50
-        )
+        trades = [{"entry_confidence": 0.9, "outcome": 0.05}] * 50 + [{"entry_confidence": 0.1, "outcome": -0.05}] * 50
         result = calculate_mutual_information(trades)
         assert result > 0.3
 
     def test_random_correlation_low_mi(self):
         """Random confidence vs outcome -> near-zero MI."""
         import numpy as np
+
         rng = np.random.default_rng(90)
-        trades = [
-            {
-                "entry_confidence": rng.uniform(0, 1),
-                "outcome": rng.choice([-0.02, 0.02])
-            }
-            for _ in range(200)
-        ]
+        trades = [{"entry_confidence": rng.uniform(0, 1), "outcome": rng.choice([-0.02, 0.02])} for _ in range(200)]
         result = calculate_mutual_information(trades)
         assert result < 0.15
 
@@ -156,20 +146,15 @@ class TestSignalQualityFull:
 
     def test_high_quality_signal(self):
         """Good confidence, many trades, right skew -> high score."""
-        trades = (
-            [{"entry_confidence": 0.85, "outcome": 0.03}] * 80 +
-            [{"entry_confidence": 0.3, "outcome": -0.01}] * 20
-        )
+        trades = [{"entry_confidence": 0.85, "outcome": 0.03}] * 80 + [{"entry_confidence": 0.3, "outcome": -0.01}] * 20
         result = calculate_signal_quality(trades, n_trades=100, specialist_type="bull")
         assert result > 12.0
 
     def test_low_quality_signal(self):
         """Random confidence, few trades -> low score."""
         import numpy as np
+
         rng = np.random.default_rng(91)
-        trades = [
-            {"entry_confidence": rng.uniform(0, 1), "outcome": rng.choice([-0.02, 0.02])}
-            for _ in range(10)
-        ]
+        trades = [{"entry_confidence": rng.uniform(0, 1), "outcome": rng.choice([-0.02, 0.02])} for _ in range(10)]
         result = calculate_signal_quality(trades, n_trades=10, specialist_type="bull")
         assert result < 12.0

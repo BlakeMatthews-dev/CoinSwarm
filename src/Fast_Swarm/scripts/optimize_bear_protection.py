@@ -25,8 +25,7 @@ from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
 )
 
 spec = importlib.util.spec_from_file_location(
-    "canonical_windows",
-    Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
+    "canonical_windows", Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
 )
 canonical_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(canonical_mod)
@@ -46,9 +45,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     start_tz = start.replace(tzinfo=UTC)
     end_tz = end.replace(tzinfo=UTC)
 
-    df_1h = df_1h.filter(
-        (pl.col("time") >= start_tz) & (pl.col("time") <= end_tz)
-    )
+    df_1h = df_1h.filter((pl.col("time") >= start_tz) & (pl.col("time") <= end_tz))
 
     if len(df_1h) == 0:
         return None
@@ -56,12 +53,10 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
     cols = ["close_velocity_zscore", "close_acceleration_zscore", "adx_14_jerk_zscore"]
 
     df_4h_join = df_4h.select(
-        [pl.col("time").alias("tf_4h_time")]
-        + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
+        [pl.col("time").alias("tf_4h_time")] + [pl.col(c).alias(f"tf_4h_{c}") for c in cols if c in df_4h.columns]
     )
     df_1d_join = df_1d.select(
-        [pl.col("time").alias("tf_1d_time")]
-        + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
+        [pl.col("time").alias("tf_1d_time")] + [pl.col(c).alias(f"tf_1d_{c}") for c in cols if c in df_1d.columns]
     )
 
     result = df_1h.join_asof(df_4h_join, left_on="time", right_on="tf_4h_time", strategy="backward")
@@ -200,7 +195,9 @@ def main():
     # Test all combinations
     results = []
 
-    print(f"\nTesting {len(exit_vel_range) * len(exit_acc_range) * len(entry_vel_range) * len(entry_acc_range)} parameter combinations...")
+    print(
+        f"\nTesting {len(exit_vel_range) * len(exit_acc_range) * len(entry_vel_range) * len(entry_acc_range)} parameter combinations..."
+    )
 
     for exit_vel, exit_acc, entry_vel, entry_acc in product(
         exit_vel_range, exit_acc_range, entry_vel_range, entry_acc_range
@@ -221,14 +218,16 @@ def main():
             total_protection += metrics["protection_value"]
             # Compare DD vs baseline (we'll compute baseline separately)
 
-        results.append({
-            "exit_vel": exit_vel,
-            "exit_acc": exit_acc,
-            "entry_vel": entry_vel,
-            "entry_acc": entry_acc,
-            "total_protection": total_protection,
-            "periods": period_results,
-        })
+        results.append(
+            {
+                "exit_vel": exit_vel,
+                "exit_acc": exit_acc,
+                "entry_vel": entry_vel,
+                "entry_acc": entry_acc,
+                "total_protection": total_protection,
+                "periods": period_results,
+            }
+        )
 
     # Sort by total protection value
     results.sort(key=lambda x: -x["total_protection"])
@@ -238,11 +237,15 @@ def main():
     print("TOP 10 PARAMETER COMBINATIONS (by total protection across crash periods)")
     print("=" * 100)
 
-    print(f"\n{'Rank':<5} {'Exit Vel':<10} {'Exit Acc':<10} {'Entry Vel':<10} {'Entry Acc':<10} {'Total Protection':>18}")
+    print(
+        f"\n{'Rank':<5} {'Exit Vel':<10} {'Exit Acc':<10} {'Entry Vel':<10} {'Entry Acc':<10} {'Total Protection':>18}"
+    )
     print("-" * 70)
 
     for i, r in enumerate(results[:10], 1):
-        print(f"{i:<5} {r['exit_vel']:<10.2f} {r['exit_acc']:<10.2f} {r['entry_vel']:<10.2f} {r['entry_acc']:<10.2f} {r['total_protection']:>+17.1f}%")
+        print(
+            f"{i:<5} {r['exit_vel']:<10.2f} {r['exit_acc']:<10.2f} {r['entry_vel']:<10.2f} {r['entry_acc']:<10.2f} {r['total_protection']:>+17.1f}%"
+        )
 
     # Show detailed breakdown for #1
     best = results[0]
@@ -257,7 +260,9 @@ def main():
     print("-" * 70)
 
     for name, metrics in best["periods"].items():
-        print(f"{name:<15} {metrics['bh_return']:>9.1f}% {metrics['strategy_return']:>9.1f}% {metrics['protection_value']:>+11.1f}% {metrics['max_dd']:>9.1f}% {metrics['trades']:>8}")
+        print(
+            f"{name:<15} {metrics['bh_return']:>9.1f}% {metrics['strategy_return']:>9.1f}% {metrics['protection_value']:>+11.1f}% {metrics['max_dd']:>9.1f}% {metrics['trades']:>8}"
+        )
 
     # Compare to current baseline
     print("\n" + "=" * 100)
@@ -278,7 +283,9 @@ def main():
         improvement = best_period["protection_value"] - current["protection_value"]
         current_total += current["protection_value"]
 
-        print(f"{name:<15} {current['protection_value']:>+11.1f}% {best_period['protection_value']:>+11.1f}% {improvement:>+11.1f}%")
+        print(
+            f"{name:<15} {current['protection_value']:>+11.1f}% {best_period['protection_value']:>+11.1f}% {improvement:>+11.1f}%"
+        )
 
     print("-" * 55)
     print(f"{'TOTAL':<15} {current_total:>+11.1f}% {best_total:>+11.1f}% {best_total - current_total:>+11.1f}%")
@@ -288,11 +295,15 @@ def main():
     print("WORST 5 CONFIGURATIONS (to show the range)")
     print("=" * 100)
 
-    print(f"\n{'Rank':<5} {'Exit Vel':<10} {'Exit Acc':<10} {'Entry Vel':<10} {'Entry Acc':<10} {'Total Protection':>18}")
+    print(
+        f"\n{'Rank':<5} {'Exit Vel':<10} {'Exit Acc':<10} {'Entry Vel':<10} {'Entry Acc':<10} {'Total Protection':>18}"
+    )
     print("-" * 70)
 
     for i, r in enumerate(results[-5:], len(results) - 4):
-        print(f"{i:<5} {r['exit_vel']:<10.2f} {r['exit_acc']:<10.2f} {r['entry_vel']:<10.2f} {r['entry_acc']:<10.2f} {r['total_protection']:>+17.1f}%")
+        print(
+            f"{i:<5} {r['exit_vel']:<10.2f} {r['exit_acc']:<10.2f} {r['entry_vel']:<10.2f} {r['entry_acc']:<10.2f} {r['total_protection']:>+17.1f}%"
+        )
 
     # Recommendations
     print("\n" + "=" * 100)
@@ -301,15 +312,15 @@ def main():
 
     print(f"""
 Current thresholds: exit_vel=0.5, exit_acc=-1.5
-Best thresholds:    exit_vel={best['exit_vel']}, exit_acc={best['exit_acc']}
+Best thresholds:    exit_vel={best["exit_vel"]}, exit_acc={best["exit_acc"]}
 
 To apply the best thresholds, update RegimeConfig:
 
     config = RegimeConfig(
-        exit_vel_threshold={best['exit_vel']},
-        exit_acc_threshold={best['exit_acc']},
-        entry_vel_threshold={best['entry_vel']},
-        entry_acc_threshold={best['entry_acc']},
+        exit_vel_threshold={best["exit_vel"]},
+        exit_acc_threshold={best["exit_acc"]},
+        entry_vel_threshold={best["entry_vel"]},
+        entry_acc_threshold={best["entry_acc"]},
     )
 
 Or update the defaults in bear_protection_service.py

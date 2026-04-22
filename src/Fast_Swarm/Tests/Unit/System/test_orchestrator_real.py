@@ -57,6 +57,7 @@ class _SharedSessionFactory:
     async def __aexit__(self, *exc):
         return None
 
+
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Patterns.Models.pattern_models import Pattern
 from Fast_Swarm.System.Services.orchestrator import (
@@ -70,15 +71,30 @@ from Fast_Swarm.System.Services.orchestrator import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _default_traits() -> dict[str, float]:
     return {
-        "risk_tolerance": 0.5, "hold_duration_bias": 0.5, "volatility_seeking": 0.5,
-        "profit_target_greed": 0.5, "win_rate_preference": 0.5, "drawdown_sensitivity": 0.5,
-        "momentum_vs_reversion": 0.5, "stop_loss_tightness": 0.5, "entry_aggression": 0.5,
-        "exit_aggression": 0.5, "lookback_preference": 0.5, "sentiment_weight": 0.5,
-        "news_reactivity": 0.5, "sentiment_contrarian": 0.5, "funding_rate_sensitivity": 0.5,
-        "correlation_awareness": 0.5, "patience": 0.5, "adaptability": 0.5,
-        "trend_following": 0.5, "mean_reversion": 0.5, "breakout_preference": 0.5,
+        "risk_tolerance": 0.5,
+        "hold_duration_bias": 0.5,
+        "volatility_seeking": 0.5,
+        "profit_target_greed": 0.5,
+        "win_rate_preference": 0.5,
+        "drawdown_sensitivity": 0.5,
+        "momentum_vs_reversion": 0.5,
+        "stop_loss_tightness": 0.5,
+        "entry_aggression": 0.5,
+        "exit_aggression": 0.5,
+        "lookback_preference": 0.5,
+        "sentiment_weight": 0.5,
+        "news_reactivity": 0.5,
+        "sentiment_contrarian": 0.5,
+        "funding_rate_sensitivity": 0.5,
+        "correlation_awareness": 0.5,
+        "patience": 0.5,
+        "adaptability": 0.5,
+        "trend_following": 0.5,
+        "mean_reversion": 0.5,
+        "breakout_preference": 0.5,
         "volume_sensitivity": 0.5,
     }
 
@@ -152,6 +168,7 @@ async def _seed_agents(session: AsyncSession, count: int = 5) -> list[Agent]:
 # Tests: PipelineState / PipelinePhase
 # ---------------------------------------------------------------------------
 
+
 class TestPipelineState:
     """Tests for the PipelineState dataclass and PipelinePhase enum."""
 
@@ -192,6 +209,7 @@ class TestPipelineState:
 # ---------------------------------------------------------------------------
 # Tests: BacktestOrchestrator initialization and status
 # ---------------------------------------------------------------------------
+
 
 class TestOrchestratorInit:
     """Tests for orchestrator construction and configuration."""
@@ -239,6 +257,7 @@ class TestOrchestratorInit:
 # Tests: start / stop lifecycle
 # ---------------------------------------------------------------------------
 
+
 class TestOrchestratorLifecycle:
     """Tests for start/stop behavior."""
 
@@ -285,6 +304,7 @@ class TestOrchestratorLifecycle:
 # Tests: _phase_load_windows
 # ---------------------------------------------------------------------------
 
+
 class TestPhaseLoadWindows:
     """Tests for Phase 1: loading windows from pool."""
 
@@ -315,18 +335,23 @@ class TestPhaseLoadWindows:
         mock_cache.__getitem__ = MagicMock(return_value=_candle_df_with_indicators())
 
         orch = BacktestOrchestrator()
-        with patch(
-            "Fast_Swarm.local_agents.backtest.windows.is_initialized",
-            return_value=True,
-        ), patch(
-            "Fast_Swarm.local_agents.backtest.windows.get_windows",
-            return_value=[mock_window],
-        ), patch(
-            "Fast_Swarm.local_agents.backtest.windows.get_pool_stats",
-            return_value={"total": 100},
-        ), patch(
-            "Fast_Swarm.local_agents.backtest.data.LazyCandleCache",
-            return_value=mock_cache,
+        with (
+            patch(
+                "Fast_Swarm.local_agents.backtest.windows.is_initialized",
+                return_value=True,
+            ),
+            patch(
+                "Fast_Swarm.local_agents.backtest.windows.get_windows",
+                return_value=[mock_window],
+            ),
+            patch(
+                "Fast_Swarm.local_agents.backtest.windows.get_pool_stats",
+                return_value={"total": 100},
+            ),
+            patch(
+                "Fast_Swarm.local_agents.backtest.data.LazyCandleCache",
+                return_value=mock_cache,
+            ),
         ):
             await orch._phase_load_windows(db_session)
 
@@ -338,6 +363,7 @@ class TestPhaseLoadWindows:
 # ---------------------------------------------------------------------------
 # Tests: _phase_test_patterns
 # ---------------------------------------------------------------------------
+
 
 class TestPhaseTestPatterns:
     """Tests for Phase 2: testing patterns on windows."""
@@ -393,6 +419,7 @@ class TestPhaseTestPatterns:
 
         def _slow_test(*args, **kwargs):
             import time
+
             time.sleep(10)
             return {"total_trades": 0}
 
@@ -439,6 +466,7 @@ class TestPhaseTestPatterns:
 # Tests: _phase_test_agents
 # ---------------------------------------------------------------------------
 
+
 class TestPhaseTestAgents:
     """Tests for Phase 3: testing agents on windows."""
 
@@ -467,12 +495,15 @@ class TestPhaseTestAgents:
         # async_session_maker() — that's on a new connection and can't see
         # the seeded rows held in db_session's SAVEPOINT. Route both calls
         # back to db_session for the duration of the test.
-        with patch(
-            "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
-            return_value=mock_service,
-        ), patch(
-            "Fast_Swarm.Database.async_session_maker",
-            new=_SharedSessionFactory(db_session),
+        with (
+            patch(
+                "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
+                return_value=mock_service,
+            ),
+            patch(
+                "Fast_Swarm.Database.async_session_maker",
+                new=_SharedSessionFactory(db_session),
+            ),
         ):
             await orch._phase_test_agents(db_session)
 
@@ -497,12 +528,15 @@ class TestPhaseTestAgents:
         mock_service = MagicMock()
         mock_service.backtest_agent_on_windows = AsyncMock(return_value=None)
 
-        with patch(
-            "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
-            return_value=mock_service,
-        ), patch(
-            "Fast_Swarm.Database.async_session_maker",
-            new=_SharedSessionFactory(db_session),
+        with (
+            patch(
+                "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
+                return_value=mock_service,
+            ),
+            patch(
+                "Fast_Swarm.Database.async_session_maker",
+                new=_SharedSessionFactory(db_session),
+            ),
         ):
             await orch._phase_test_agents(db_session)
 
@@ -529,12 +563,15 @@ class TestPhaseTestAgents:
         mock_service = MagicMock()
         mock_service.backtest_agent_on_windows = _fail_second
 
-        with patch(
-            "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
-            return_value=mock_service,
-        ), patch(
-            "Fast_Swarm.Database.async_session_maker",
-            new=_SharedSessionFactory(db_session),
+        with (
+            patch(
+                "Fast_Swarm.Agents.Services.backtest_service.AgentBacktestService",
+                return_value=mock_service,
+            ),
+            patch(
+                "Fast_Swarm.Database.async_session_maker",
+                new=_SharedSessionFactory(db_session),
+            ),
         ):
             await orch._phase_test_agents(db_session)
 
@@ -545,6 +582,7 @@ class TestPhaseTestAgents:
 # ---------------------------------------------------------------------------
 # Tests: _phase_evolution
 # ---------------------------------------------------------------------------
+
 
 class TestPhaseEvolution:
     """Tests for Phase 4: evolution."""
@@ -584,6 +622,7 @@ class TestPhaseEvolution:
 # Tests: _phase_pattern_discovery
 # ---------------------------------------------------------------------------
 
+
 class TestPhasePatternDiscovery:
     """Tests for Phase 5: pattern discovery."""
 
@@ -621,6 +660,7 @@ class TestPhasePatternDiscovery:
 # Tests: _phase_cooldown
 # ---------------------------------------------------------------------------
 
+
 class TestPhaseCooldown:
     """Tests for cooldown phase."""
 
@@ -647,11 +687,13 @@ class TestPhaseCooldown:
 # Tests: get_orchestrator singleton
 # ---------------------------------------------------------------------------
 
+
 class TestGetOrchestrator:
     """Tests for the global singleton factory."""
 
     def test_returns_same_instance(self):
         import Fast_Swarm.System.Services.orchestrator as mod
+
         # Reset singleton
         mod._orchestrator = None
         orch1 = get_orchestrator()
@@ -662,6 +704,7 @@ class TestGetOrchestrator:
 
     def test_creates_instance_if_none(self):
         import Fast_Swarm.System.Services.orchestrator as mod
+
         mod._orchestrator = None
         orch = get_orchestrator()
         assert isinstance(orch, BacktestOrchestrator)
@@ -671,6 +714,7 @@ class TestGetOrchestrator:
 # ---------------------------------------------------------------------------
 # Tests: get_status reflects phase changes
 # ---------------------------------------------------------------------------
+
 
 class TestGetStatusReflectsState:
     """Verify get_status accurately mirrors internal state."""

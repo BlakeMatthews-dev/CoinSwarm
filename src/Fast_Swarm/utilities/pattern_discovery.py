@@ -280,14 +280,30 @@ class PatternDiscoveryScheduler:
         # than what that helper returns, so we issue our own query per
         # (symbol, timeframe) group with time = ANY(:ts_list).
         DISCOVERY_INDICATOR_COLUMNS = (
-            "rsi_7", "rsi_14", "rsi_21",
-            "macd_line", "macd_signal", "macd_histogram",
-            "bb_upper", "bb_lower", "bb_pct",
-            "atr_14", "adx_14", "plus_di", "minus_di",
-            "stoch_k", "stoch_d",
-            "obv", "cci_14", "cmf_20", "mfi_14",
-            "sma_20", "ema_9", "ema_21",
-            "fear_greed_value", "regime_encoded",
+            "rsi_7",
+            "rsi_14",
+            "rsi_21",
+            "macd_line",
+            "macd_signal",
+            "macd_histogram",
+            "bb_upper",
+            "bb_lower",
+            "bb_pct",
+            "atr_14",
+            "adx_14",
+            "plus_di",
+            "minus_di",
+            "stoch_k",
+            "stoch_d",
+            "obv",
+            "cci_14",
+            "cmf_20",
+            "mfi_14",
+            "sma_20",
+            "ema_9",
+            "ema_21",
+            "fear_greed_value",
+            "regime_encoded",
         )
 
         # Group raw_trades by (symbol, timeframe). Each group becomes one query.
@@ -368,11 +384,7 @@ class PatternDiscoveryScheduler:
             # Look up indicators for this trade from the pre-built map.
             if entry_timestamp is None:
                 continue
-            ts_seconds = (
-                entry_timestamp / 1000.0
-                if entry_timestamp > 10_000_000_000
-                else float(entry_timestamp)
-            )
+            ts_seconds = entry_timestamp / 1000.0 if entry_timestamp > 10_000_000_000 else float(entry_timestamp)
             entry_indicators = indicator_lookup.get((symbol, ts_seconds, timeframe))
             if not entry_indicators:
                 continue
@@ -729,6 +741,7 @@ Output ONLY valid JSON:
 
         class _LLMPatternProposal(BaseModel):
             """Strict validation for one pattern proposal from the LLM."""
+
             name: str
             entry_conditions: list | dict
             exit_conditions: list | dict
@@ -840,9 +853,7 @@ Output ONLY valid JSON:
                 exit_conditions = p.get("exit_conditions", [])
                 symbol = p.get("symbol")
                 timeframe = p.get("timeframe")
-                entry_hash = canonical_pattern_hash(
-                    entry_conditions, exit_conditions, symbol, timeframe
-                )
+                entry_hash = canonical_pattern_hash(entry_conditions, exit_conditions, symbol, timeframe)
 
                 result = await session.execute(
                     text("""

@@ -126,17 +126,19 @@ def _generate_candle_history(count: int, base_price: float = 50000.0) -> list[di
         c = price + change
         h = max(o, c) + abs(change) * 0.2
         lo = min(o, c) - abs(change) * 0.2
-        candles.append({
-            "timestamp": 1700000000 + i * 60,
-            "open": o,
-            "high": h,
-            "low": lo,
-            "close": c,
-            "volume": 100.0 + i,
-            "trade_count": 10 + i,
-            "buy_volume": 50.0 + i * 0.5,
-            "sell_volume": 50.0 + i * 0.5,
-        })
+        candles.append(
+            {
+                "timestamp": 1700000000 + i * 60,
+                "open": o,
+                "high": h,
+                "low": lo,
+                "close": c,
+                "volume": 100.0 + i,
+                "trade_count": 10 + i,
+                "buy_volume": 50.0 + i * 0.5,
+                "sell_volume": 50.0 + i * 0.5,
+            }
+        )
         price = c
     return candles
 
@@ -151,9 +153,15 @@ class TestLiveCandle:
 
     def test_update_buy(self):
         candle = LiveCandle(
-            symbol="BTCUSDT", exchange="binance", timeframe="1m",
-            timestamp=1700000000, open=50000.0, high=50000.0,
-            low=50000.0, close=50000.0, volume=0.0,
+            symbol="BTCUSDT",
+            exchange="binance",
+            timeframe="1m",
+            timestamp=1700000000,
+            open=50000.0,
+            high=50000.0,
+            low=50000.0,
+            close=50000.0,
+            volume=0.0,
         )
         candle.update(50100.0, 0.5, "buy")
         assert candle.high == 50100.0
@@ -164,9 +172,15 @@ class TestLiveCandle:
 
     def test_update_sell(self):
         candle = LiveCandle(
-            symbol="BTCUSDT", exchange="binance", timeframe="1m",
-            timestamp=1700000000, open=50000.0, high=50000.0,
-            low=50000.0, close=50000.0, volume=0.0,
+            symbol="BTCUSDT",
+            exchange="binance",
+            timeframe="1m",
+            timestamp=1700000000,
+            open=50000.0,
+            high=50000.0,
+            low=50000.0,
+            close=50000.0,
+            volume=0.0,
         )
         candle.update(49900.0, 0.3, "sell")
         assert candle.low == 49900.0
@@ -176,9 +190,15 @@ class TestLiveCandle:
 
     def test_update_preserves_high_low(self):
         candle = LiveCandle(
-            symbol="BTCUSDT", exchange="binance", timeframe="1m",
-            timestamp=1700000000, open=50000.0, high=50200.0,
-            low=49800.0, close=50000.0, volume=1.0,
+            symbol="BTCUSDT",
+            exchange="binance",
+            timeframe="1m",
+            timestamp=1700000000,
+            open=50000.0,
+            high=50200.0,
+            low=49800.0,
+            close=50000.0,
+            volume=1.0,
         )
         candle.update(50050.0, 0.1, "buy")
         assert candle.high == 50200.0
@@ -186,10 +206,18 @@ class TestLiveCandle:
 
     def test_to_dict(self):
         candle = LiveCandle(
-            symbol="BTCUSDT", exchange="binance", timeframe="1m",
-            timestamp=1700000000, open=50000.0, high=50100.0,
-            low=49900.0, close=50050.0, volume=1.5,
-            trade_count=5, buy_volume=0.8, sell_volume=0.7,
+            symbol="BTCUSDT",
+            exchange="binance",
+            timeframe="1m",
+            timestamp=1700000000,
+            open=50000.0,
+            high=50100.0,
+            low=49900.0,
+            close=50050.0,
+            volume=1.5,
+            trade_count=5,
+            buy_volume=0.8,
+            sell_volume=0.7,
         )
         d = candle.to_dict()
         assert d["timestamp"] == 1700000000
@@ -421,8 +449,7 @@ class TestTradeHandling:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_new_minute_closes_candle(self, _mock_motion):
@@ -453,8 +480,7 @@ class TestKlineHandling:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_closed_kline_appended(self, _mock_motion):
@@ -526,8 +552,7 @@ class TestCandleCloseCallback:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_callback_fired_on_candle_close(self, _mock_motion):
@@ -550,8 +575,7 @@ class TestCandleCloseCallback:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_callback_error_does_not_crash(self, _mock_motion):
@@ -569,8 +593,7 @@ class TestCandleCloseCallback:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_multiple_callbacks_all_called(self, _mock_motion):
@@ -592,8 +615,7 @@ class TestGetSnapshot:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_get_snapshot_returns_data(self, _mock_motion):
@@ -626,8 +648,7 @@ class TestGetStatus:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_status_structure(self, _mock_motion):
@@ -656,8 +677,7 @@ class TestIndicatorUpdateIntegration:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={},
     )
     async def test_indicators_computed_after_enough_candles(self, _mock_motion):
@@ -687,8 +707,7 @@ class TestIndicatorUpdateIntegration:
 
     @pytest.mark.asyncio
     @patch(
-        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service"
-        ".compute_motion_derivatives_from_history",
+        "Fast_Swarm.Agents.Hivemind.Services.hivemind_data_feed_service.compute_motion_derivatives_from_history",
         return_value={"defensive_trigger": 1, "close_acceleration_zscore": -3.5, "adx_14_jerk_zscore": 2.1},
     )
     async def test_motion_derivatives_merged(self, _mock_motion):

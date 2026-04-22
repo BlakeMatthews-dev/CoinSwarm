@@ -18,9 +18,7 @@ EXPECTED_GAPS = {
 }
 
 
-def detect_gaps(
-    candles: list[dict[str, Any]], timeframe: str = "1m"
-) -> list[dict[str, Any]]:
+def detect_gaps(candles: list[dict[str, Any]], timeframe: str = "1m") -> list[dict[str, Any]]:
     """
     Detect gaps in candle sequence.
 
@@ -72,9 +70,7 @@ def detect_gaps(
     return gaps
 
 
-def validate_candle_sequence(
-    candles: list[dict[str, Any]], timeframe: str = "1m"
-) -> tuple[bool, str]:
+def validate_candle_sequence(candles: list[dict[str, Any]], timeframe: str = "1m") -> tuple[bool, str]:
     """
     Validate candles have no significant gaps.
 

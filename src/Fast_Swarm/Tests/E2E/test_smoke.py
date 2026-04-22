@@ -7,7 +7,6 @@ Create patterns -> Spawn agents -> Backtest (mocked) -> Rank -> Evolution -> Pap
 This is a slow test that validates end-to-end data flow.
 """
 
-
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -142,9 +141,7 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
     trading_svc = AgentPaperTradingService()
 
     # Fetch the top agent from DB
-    result = await db_session.execute(
-        select(Agent).where(Agent.agent_id == top_agent_id)
-    )
+    result = await db_session.execute(select(Agent).where(Agent.agent_id == top_agent_id))
     top_agent = result.scalars().first()
     assert top_agent is not None
     assert top_agent.status == "active"

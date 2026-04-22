@@ -35,18 +35,12 @@ def _make_agent(agent_id: str, fitness: float = 50.0, level: int = 1):
 
 def _make_agents(n: int, base_fitness: float = 100.0):
     """Create n fake agents with descending fitness."""
-    return [
-        _make_agent(f"agent-{i}", fitness=base_fitness - i, level=1)
-        for i in range(n)
-    ]
+    return [_make_agent(f"agent-{i}", fitness=base_fitness - i, level=1) for i in range(n)]
 
 
 def _make_ranking_dicts(n: int, base_fitness: float = 100.0):
     """Create ranking dicts as returned by rank_agents."""
-    return [
-        {"agent_id": f"agent-{i}", "fitness_score": base_fitness - i, "rank": i + 1}
-        for i in range(n)
-    ]
+    return [{"agent_id": f"agent-{i}", "fitness_score": base_fitness - i, "rank": i + 1} for i in range(n)]
 
 
 def _make_crucible_entry(agent_id: str, entry_id: int = 1, level: int = 5):
@@ -91,16 +85,20 @@ def _build_service_with_mocks(agent_count=20):
     svc.pattern_discovery.run_batch_backtest = AsyncMock(return_value={"tested": 50, "promoted": 3})
 
     svc.agent_backtest = MagicMock()
-    svc.agent_backtest.backtest_agents = AsyncMock(return_value={
-        f"agent-{i}": {"sharpe": 1.2} for i in range(agent_count)
-    })
+    svc.agent_backtest.backtest_agents = AsyncMock(
+        return_value={f"agent-{i}": {"sharpe": 1.2} for i in range(agent_count)}
+    )
 
     svc.agent_ranking = MagicMock()
     svc.agent_ranking.rank_agents = AsyncMock(return_value=rankings)
     svc.agent_ranking.get_all_agents_ranked = AsyncMock(return_value=list(agents))
-    svc.agent_ranking.calculate_population_stats = AsyncMock(return_value={
-        "total": agent_count, "avg_fitness": 50.0, "max_fitness": 100.0,
-    })
+    svc.agent_ranking.calculate_population_stats = AsyncMock(
+        return_value={
+            "total": agent_count,
+            "avg_fitness": 50.0,
+            "max_fitness": 100.0,
+        }
+    )
 
     svc.agent_spawn = MagicMock()
     svc.agent_spawn.spawn_children = AsyncMock(return_value=["child-1"])
@@ -108,11 +106,13 @@ def _build_service_with_mocks(agent_count=20):
     svc.agent_spawn.spawn_agents_batch = AsyncMock(return_value=["new-1", "new-2"])
 
     svc.agent_cull = MagicMock()
-    svc.agent_cull.cull_agents = AsyncMock(return_value={
-        "culled_count": 6,
-        "remaining_count": agent_count - 6,
-        "min_population_protected": False,
-    })
+    svc.agent_cull.cull_agents = AsyncMock(
+        return_value={
+            "culled_count": 6,
+            "remaining_count": agent_count - 6,
+            "min_population_protected": False,
+        }
+    )
 
     svc.pattern_backtest = MagicMock()
     svc.pattern_cull = MagicMock()
@@ -164,8 +164,10 @@ class TestPhaseOrchestration:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -188,8 +190,10 @@ class TestPhaseOrchestration:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -208,8 +212,10 @@ class TestPhaseOrchestration:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -227,13 +233,17 @@ class TestPhaseOrchestration:
         svc, mocks = _build_service_with_mocks(30)
         session = _mock_session(mocks["agents"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
             await svc.run_evolution_cycle(
-                session, breeding_count=6, mutation_rate=0.30,
+                session,
+                breeding_count=6,
+                mutation_rate=0.30,
             )
 
         # 6 breeders -> 3 pairs -> spawn_children called 3 times
@@ -249,8 +259,10 @@ class TestPhaseOrchestration:
         session = _mock_session(mocks["agents"])
         assets = ["BTC/USDT", "ETH/USDT"]
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -264,6 +276,7 @@ class TestPhaseOrchestration:
         """USE_DEV_BACKTEST env var controls which backtest service is imported."""
         # This is a module-level import switch, so we just verify the flag is read
         from Fast_Swarm.System.Services import evolution_cycle_service as mod
+
         # The module reads USE_DEV_BACKTEST at import time; verify the variable exists
         assert hasattr(mod, "USE_DEV_BACKTEST")
         assert isinstance(mod.USE_DEV_BACKTEST, bool)
@@ -287,12 +300,14 @@ class TestPopulationExtinction:
 
         mocks["agent_spawn"].spawn_new_agents = AsyncMock(return_value=[f"emergency-{i}" for i in range(10)])
         # After emergency spawn, backtest will use the emergency agent ids
-        mocks["agent_backtest"].backtest_agents = AsyncMock(return_value={
-            f"emergency-{i}": {"sharpe": 1.0} for i in range(10)
-        })
+        mocks["agent_backtest"].backtest_agents = AsyncMock(
+            return_value={f"emergency-{i}": {"sharpe": 1.0} for i in range(10)}
+        )
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -327,8 +342,10 @@ class TestPopulationExtinction:
         mocks["agent_ranking"].rank_agents = AsyncMock(return_value=_make_ranking_dicts(1))
         session = _mock_session(agents)
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -349,12 +366,17 @@ class TestPopulationExtinction:
         session = _mock_session([])
 
         mocks["agent_spawn"].spawn_new_agents = AsyncMock(return_value=["e-1", "e-2"])
-        mocks["agent_backtest"].backtest_agents = AsyncMock(return_value={
-            "e-1": {"sharpe": 0.5}, "e-2": {"sharpe": 0.6},
-        })
+        mocks["agent_backtest"].backtest_agents = AsyncMock(
+            return_value={
+                "e-1": {"sharpe": 0.5},
+                "e-2": {"sharpe": 0.6},
+            }
+        )
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -375,15 +397,15 @@ class TestPopulationExtinction:
 
         emergency_ids = ["e-1", "e-2", "e-3"]
         mocks["agent_spawn"].spawn_new_agents = AsyncMock(return_value=emergency_ids)
-        mocks["agent_backtest"].backtest_agents = AsyncMock(return_value={
-            eid: {"sharpe": 1.0} for eid in emergency_ids
-        })
-        mocks["agent_ranking"].get_all_agents_ranked = AsyncMock(
-            return_value=_make_agents(3)
+        mocks["agent_backtest"].backtest_agents = AsyncMock(
+            return_value={eid: {"sharpe": 1.0} for eid in emergency_ids}
         )
+        mocks["agent_ranking"].get_all_agents_ranked = AsyncMock(return_value=_make_agents(3))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -411,8 +433,10 @@ class TestEmergencySpawn:
         mocks["agent_spawn"].spawn_new_agents = AsyncMock(return_value=["e-1"])
         mocks["agent_backtest"].backtest_agents = AsyncMock(return_value={"e-1": {}})
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -434,13 +458,17 @@ class TestEmergencySpawn:
         session = _mock_session(mocks["agents"])
 
         # Make cull return huge number to trigger large spawn
-        mocks["agent_cull"].cull_agents = AsyncMock(return_value={
-            "culled_count": 50,
-            "remaining_count": 5,
-        })
+        mocks["agent_cull"].cull_agents = AsyncMock(
+            return_value={
+                "culled_count": 50,
+                "remaining_count": 5,
+            }
+        )
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -462,18 +490,24 @@ class TestEmergencySpawn:
         # Setup: culled=6, children=5 (from 10 breeders paired), clones=2
         # spawn_children returns 1 id per call
         mocks["agent_spawn"].spawn_children = AsyncMock(return_value=["child-x"])
-        mocks["agent_cull"].cull_agents = AsyncMock(return_value={
-            "culled_count": 6,
-            "remaining_count": 14,
-        })
+        mocks["agent_cull"].cull_agents = AsyncMock(
+            return_value={
+                "culled_count": 6,
+                "remaining_count": 14,
+            }
+        )
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
             result = await svc.run_evolution_cycle(
-                session, target_agent_population=10, breeding_count=10,
+                session,
+                target_agent_population=10,
+                breeding_count=10,
             )
 
         # spawn_children called for 5 breed pairs + clone_candidates
@@ -487,20 +521,26 @@ class TestEmergencySpawn:
         session = _mock_session(mocks["agents"])
 
         # culled=2 but children+clones will be > 2
-        mocks["agent_cull"].cull_agents = AsyncMock(return_value={
-            "culled_count": 2,
-            "remaining_count": 18,
-        })
+        mocks["agent_cull"].cull_agents = AsyncMock(
+            return_value={
+                "culled_count": 2,
+                "remaining_count": 18,
+            }
+        )
         # spawn_children returns 1 per call; 5 breed + 4 clone = 9 > 2
         mocks["agent_spawn"].spawn_children = AsyncMock(return_value=["child-x"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
             result = await svc.run_evolution_cycle(
-                session, target_agent_population=10, breeding_count=10,
+                session,
+                target_agent_population=10,
+                breeding_count=10,
             )
 
         spawn_phase = result["phases"]["spawn"]
@@ -521,13 +561,18 @@ class TestPatternFallback:
         session = _mock_session(mocks["agents"])
 
         # Force spawn to be needed
-        mocks["agent_cull"].cull_agents = AsyncMock(return_value={
-            "culled_count": 15, "remaining_count": 5,
-        })
+        mocks["agent_cull"].cull_agents = AsyncMock(
+            return_value={
+                "culled_count": 15,
+                "remaining_count": 5,
+            }
+        )
         regime_patterns = [{"pattern_id": f"regime-{i}"} for i in range(5)]
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=regime_patterns):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=regime_patterns),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -543,24 +588,34 @@ class TestPatternFallback:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        mocks["agent_cull"].cull_agents = AsyncMock(return_value={
-            "culled_count": 15, "remaining_count": 5,
-        })
+        mocks["agent_cull"].cull_agents = AsyncMock(
+            return_value={
+                "culled_count": 15,
+                "remaining_count": 5,
+            }
+        )
 
         # Make pattern query return some patterns for quintile path
         fake_pattern = SimpleNamespace(
-            pattern_id="p-1", fitness_score=80.0, is_active=True,
+            pattern_id="p-1",
+            fitness_score=80.0,
+            is_active=True,
             entry_conditions=[{"indicator": "rsi", "operator": "<", "value": 30}],
             exit_conditions=[{"indicator": "rsi", "operator": ">", "value": 70}],
-            origin="TECHNICAL", win_rate=0.6,
-            backtest_count=10, assets_tested=["BTC"], timeframes_tested=["1h"],
+            origin="TECHNICAL",
+            win_rate=0.6,
+            backtest_count=10,
+            assets_tested=["BTC"],
+            timeframes_tested=["1h"],
         )
         session.exec = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[fake_pattern])))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]), \
-             patch(f"{_MOD}.get_tiers_by_quintile", return_value={"p-1": 1}), \
-             patch(f"{_MOD}.is_spawn_eligible", return_value=True):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+            patch(f"{_MOD}.get_tiers_by_quintile", return_value={"p-1": 1}),
+            patch(f"{_MOD}.is_spawn_eligible", return_value=True),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -575,25 +630,36 @@ class TestPatternFallback:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        mocks["agent_cull"].cull_agents = AsyncMock(return_value={
-            "culled_count": 15, "remaining_count": 5,
-        })
+        mocks["agent_cull"].cull_agents = AsyncMock(
+            return_value={
+                "culled_count": 15,
+                "remaining_count": 5,
+            }
+        )
 
         fake_patterns = [
             SimpleNamespace(
-                pattern_id=f"p-{i}", fitness_score=float(100 - i * 10), is_active=True,
-                entry_conditions=[{"indicator": "rsi"}], exit_conditions=[{"indicator": "rsi"}],
-                origin="TECHNICAL", win_rate=0.5,
-                backtest_count=5, assets_tested=[], timeframes_tested=[],
+                pattern_id=f"p-{i}",
+                fitness_score=float(100 - i * 10),
+                is_active=True,
+                entry_conditions=[{"indicator": "rsi"}],
+                exit_conditions=[{"indicator": "rsi"}],
+                origin="TECHNICAL",
+                win_rate=0.5,
+                backtest_count=5,
+                assets_tested=[],
+                timeframes_tested=[],
             )
             for i in range(10)
         ]
         session.exec = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=fake_patterns)))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]), \
-             patch(f"{_MOD}.get_tiers_by_quintile", return_value={f"p-{i}": 5 for i in range(10)}), \
-             patch(f"{_MOD}.is_spawn_eligible", return_value=False):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+            patch(f"{_MOD}.get_tiers_by_quintile", return_value={f"p-{i}": 5 for i in range(10)}),
+            patch(f"{_MOD}.is_spawn_eligible", return_value=False),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -609,15 +675,20 @@ class TestPatternFallback:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        mocks["agent_cull"].cull_agents = AsyncMock(return_value={
-            "culled_count": 15, "remaining_count": 5,
-        })
+        mocks["agent_cull"].cull_agents = AsyncMock(
+            return_value={
+                "culled_count": 15,
+                "remaining_count": 5,
+            }
+        )
 
         # No patterns in DB
         session.exec = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -640,12 +711,12 @@ class TestErrorRecovery:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        mocks["pattern_discovery"].run_batch_backtest = AsyncMock(
-            side_effect=RuntimeError("pattern DB error")
-        )
+        mocks["pattern_discovery"].run_batch_backtest = AsyncMock(side_effect=RuntimeError("pattern DB error"))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -676,12 +747,12 @@ class TestErrorRecovery:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        mocks["agent_backtest"].backtest_agents = AsyncMock(
-            side_effect=RuntimeError("backtest crash")
-        )
+        mocks["agent_backtest"].backtest_agents = AsyncMock(side_effect=RuntimeError("backtest crash"))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -698,12 +769,12 @@ class TestErrorRecovery:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        mocks["agent_ranking"].rank_agents = AsyncMock(
-            side_effect=RuntimeError("ranking crash")
-        )
+        mocks["agent_ranking"].rank_agents = AsyncMock(side_effect=RuntimeError("ranking crash"))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -716,12 +787,12 @@ class TestErrorRecovery:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        mocks["agent_cull"].cull_agents = AsyncMock(
-            side_effect=RuntimeError("cull crash")
-        )
+        mocks["agent_cull"].cull_agents = AsyncMock(side_effect=RuntimeError("cull crash"))
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -741,8 +812,10 @@ class TestBreedingAndCloning:
         svc, mocks = _build_service_with_mocks(30)
         session = _mock_session(mocks["agents"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -758,8 +831,10 @@ class TestBreedingAndCloning:
         session = _mock_session(mocks["agents"])
         mocks["agent_spawn"].spawn_children = AsyncMock(return_value=["child-1"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -775,13 +850,17 @@ class TestBreedingAndCloning:
         mocks["agent_ranking"].get_all_agents_ranked = AsyncMock(return_value=_make_agents(50))
         mocks["agent_spawn"].spawn_children = AsyncMock(return_value=["clone-1"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
             result = await svc.run_evolution_cycle(
-                session, breeding_count=10, clone_percentile=0.20,
+                session,
+                breeding_count=10,
+                clone_percentile=0.20,
             )
 
         # clone_count = int(50 * 0.20) = 10
@@ -800,8 +879,10 @@ class TestBreedingAndCloning:
         mocks["agent_ranking"].get_all_agents_ranked = AsyncMock(return_value=agents)
         session = _mock_session(agents)
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -827,8 +908,10 @@ class TestCruciblePhase:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
@@ -851,9 +934,11 @@ class TestCruciblePhase:
             _make_crucible_entry("agent-1", entry_id=2, level=5),
         ]
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_CRUCIBLE_TEST) as mock_test_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_CRUCIBLE_TEST) as mock_test_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=entries)
 
@@ -874,9 +959,11 @@ class TestCruciblePhase:
         svc, mocks = _build_service_with_mocks(20)
         session = _mock_session(mocks["agents"])
 
-        with patch(_CRUCIBLE_ENTRY) as mock_crucible_cls, \
-             patch(_CRUCIBLE_TEST) as mock_test_cls, \
-             patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]):
+        with (
+            patch(_CRUCIBLE_ENTRY) as mock_crucible_cls,
+            patch(_CRUCIBLE_TEST) as mock_test_cls,
+            patch(_REGIME_PATTERNS, new_callable=AsyncMock, return_value=[{"pattern_id": "p1"}]),
+        ):
             mock_crucible = mock_crucible_cls.return_value
             mock_crucible.check_agents_batch = AsyncMock(return_value=[])
 
