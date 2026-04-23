@@ -5,7 +5,6 @@ Validates critical safety checks before paper trading execution.
 """
 
 import math
-from typing import Any, Dict, Tuple
 
 
 class PaperTradingValidationError(Exception):
@@ -19,7 +18,7 @@ class PaperTradingValidationError(Exception):
 # =============================================================================
 
 
-def validate_sl_tp_inversion(sl_pct: float, tp_pct: float) -> Tuple[bool, str]:
+def validate_sl_tp_inversion(sl_pct: float, tp_pct: float) -> tuple[bool, str]:
     """
     Validate stop-loss and take-profit don't create guaranteed loss.
 
@@ -53,7 +52,7 @@ def validate_sl_tp_inversion(sl_pct: float, tp_pct: float) -> Tuple[bool, str]:
     return True, ""
 
 
-def validate_kelly_fraction(kelly_fraction: float, balance: float) -> Tuple[bool, str, float]:
+def validate_kelly_fraction(kelly_fraction: float, balance: float) -> tuple[bool, str, float]:
     """
     Validate Kelly fraction doesn't over-leverage account.
 
@@ -70,7 +69,7 @@ def validate_kelly_fraction(kelly_fraction: float, balance: float) -> Tuple[bool
         return False, f"Kelly must be numeric, got {type(kelly_fraction).__name__}", 0.0
 
     if math.isnan(kelly_fraction) or math.isinf(kelly_fraction):
-        return False, f"Kelly has NaN/Infinity", 0.0
+        return False, "Kelly has NaN/Infinity", 0.0
 
     if kelly_fraction < 0 or kelly_fraction > 1:
         return False, f"Kelly out of bounds [0, 1]: {kelly_fraction}", 0.0
@@ -85,7 +84,7 @@ def validate_kelly_fraction(kelly_fraction: float, balance: float) -> Tuple[bool
     return True, "", adjusted_kelly
 
 
-def validate_circuit_breaker_threshold(max_drawdown_pct: float) -> Tuple[bool, str]:
+def validate_circuit_breaker_threshold(max_drawdown_pct: float) -> tuple[bool, str]:
     """
     Validate circuit breaker threshold is reasonable.
 
@@ -98,7 +97,7 @@ def validate_circuit_breaker_threshold(max_drawdown_pct: float) -> Tuple[bool, s
         Tuple of (is_valid, error_message)
     """
     if not isinstance(max_drawdown_pct, (int, float)):
-        return False, f"Max drawdown must be numeric"
+        return False, "Max drawdown must be numeric"
 
     if max_drawdown_pct <= 0 or max_drawdown_pct > 50:
         return False, f"Max drawdown out of bounds [0, 50]: {max_drawdown_pct}"
@@ -114,7 +113,7 @@ def validate_circuit_breaker_threshold(max_drawdown_pct: float) -> Tuple[bool, s
 
 def validate_fallback_exit_conflicts(
     pattern_exit_tp: float, pattern_exit_sl: float, fallback_tp: float, fallback_sl: float
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """
     Validate fallback exits don't conflict with pattern exits.
 
@@ -143,7 +142,7 @@ def validate_fallback_exit_conflicts(
 
 def validate_paper_trading_startup(
     agent_id: str, fitness_score: float, min_fitness: float, min_windows: int
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """
     Validate agent meets minimum requirements for paper trading.
 

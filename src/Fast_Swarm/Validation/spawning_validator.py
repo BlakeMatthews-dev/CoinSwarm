@@ -5,7 +5,7 @@ Validates agent spawning to prevent corrupt agent data.
 """
 
 import math
-from typing import Any, Dict, Tuple
+from typing import Any
 
 
 class SpawningValidationError(Exception):
@@ -19,7 +19,7 @@ class SpawningValidationError(Exception):
 # =============================================================================
 
 
-def validate_generation_tracking(generation: int, parent_generation: int) -> Tuple[bool, str]:
+def validate_generation_tracking(generation: int, parent_generation: int) -> tuple[bool, str]:
     """
     Validate generation increment is correct.
 
@@ -46,7 +46,7 @@ def validate_generation_tracking(generation: int, parent_generation: int) -> Tup
 
 def validate_crossover_merge(
     child_patterns: list, parent_a_patterns: list, parent_b_patterns: list
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """
     Validate crossover merge result includes patterns from both parents.
 
@@ -90,7 +90,7 @@ def validate_crossover_merge(
     return True, ""
 
 
-def validate_pattern_copy(child_patterns: list, parent_patterns: list) -> Tuple[bool, str]:
+def validate_pattern_copy(child_patterns: list, parent_patterns: list) -> tuple[bool, str]:
     """
     Validate clone correctly copies parent patterns.
 
@@ -129,7 +129,7 @@ def validate_pattern_copy(child_patterns: list, parent_patterns: list) -> Tuple[
     return True, ""
 
 
-def validate_spawned_agent(agent_dict: Dict[str, Any]) -> Tuple[bool, str]:
+def validate_spawned_agent(agent_dict: dict[str, Any]) -> tuple[bool, str]:
     """
     Validate a spawned agent has all required fields.
 
@@ -148,7 +148,7 @@ def validate_spawned_agent(agent_dict: Dict[str, Any]) -> Tuple[bool, str]:
     # Validate agent_id is not empty
     agent_id = agent_dict.get("agent_id")
     if not agent_id or not isinstance(agent_id, str):
-        return False, f"agent_id must be non-empty string"
+        return False, "agent_id must be non-empty string"
 
     # Validate generation
     generation = agent_dict.get("generation", 1)
@@ -179,6 +179,6 @@ def validate_spawned_agent(agent_dict: Dict[str, Any]) -> Tuple[bool, str]:
     # Validate trading_philosophy
     philosophy = agent_dict.get("trading_philosophy", "")
     if not isinstance(philosophy, str) or not philosophy:
-        return False, f"trading_philosophy must be non-empty string"
+        return False, "trading_philosophy must be non-empty string"
 
     return True, ""

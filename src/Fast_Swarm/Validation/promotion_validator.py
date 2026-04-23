@@ -12,7 +12,7 @@ Spec:
   3. Has sufficient backtest history (≥ 3 windows)
 """
 
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 
 class PromotionValidationError(Exception):
@@ -37,10 +37,10 @@ QUINTILE_DIVISOR = 5  # Top 20%
 
 
 def validate_promotion_eligibility(
-    agent: Dict[str, Any],
-    ranking: List[Dict[str, Any]],
-    regime_rankings: Dict[str, List[Dict[str, Any]]],
-) -> Tuple[bool, str]:
+    agent: dict[str, Any],
+    ranking: list[dict[str, Any]],
+    regime_rankings: dict[str, list[dict[str, Any]]],
+) -> tuple[bool, str]:
     """
     Validate agent is eligible for Crucible promotion.
 
@@ -116,9 +116,9 @@ def validate_promotion_eligibility(
 
 
 def validate_crucible_eligibility(
-    agent: Dict[str, Any],
-    crucible_queue: List[Dict[str, Any]],
-) -> Tuple[bool, str]:
+    agent: dict[str, Any],
+    crucible_queue: list[dict[str, Any]],
+) -> tuple[bool, str]:
     """
     Validate agent is eligible for Crucible test execution.
 
@@ -151,9 +151,9 @@ def validate_crucible_eligibility(
 
 
 def validate_agent_template(
-    template: Dict[str, Any],
-    original: Dict[str, Any],
-) -> Tuple[bool, str]:
+    template: dict[str, Any],
+    original: dict[str, Any],
+) -> tuple[bool, str]:
     """
     Validate agent template is a valid static copy.
 
@@ -204,10 +204,10 @@ def validate_agent_template(
 
 
 def validate_regime_performance(
-    agent: Dict[str, Any],
+    agent: dict[str, Any],
     regime: str,
-    regime_ranking: List[Dict[str, Any]],
-) -> Tuple[bool, str]:
+    regime_ranking: list[dict[str, Any]],
+) -> tuple[bool, str]:
     """
     Validate agent is top quintile in specified regime.
 

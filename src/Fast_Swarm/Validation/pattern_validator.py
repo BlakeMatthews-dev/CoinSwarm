@@ -5,7 +5,7 @@ Validates patterns before database insert to prevent corrupt data.
 """
 
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 
 class PatternValidationError(Exception):
@@ -65,7 +65,7 @@ INDICATOR_BOUNDS = {
 # =============================================================================
 
 
-def validate_indicator_value(indicator: str, value: float) -> Tuple[bool, str]:
+def validate_indicator_value(indicator: str, value: float) -> tuple[bool, str]:
     """
     Validate an indicator value is within physical bounds.
 
@@ -92,7 +92,7 @@ def validate_indicator_value(indicator: str, value: float) -> Tuple[bool, str]:
     return True, ""
 
 
-def validate_condition_dict(condition: Dict[str, Any]) -> Tuple[bool, str]:
+def validate_condition_dict(condition: dict[str, Any]) -> tuple[bool, str]:
     """
     Validate a single condition dictionary.
 
@@ -129,7 +129,7 @@ def validate_condition_dict(condition: Dict[str, Any]) -> Tuple[bool, str]:
     return True, ""
 
 
-def validate_entry_conditions(entry_conditions: List[Dict[str, Any]]) -> Tuple[bool, str]:
+def validate_entry_conditions(entry_conditions: list[dict[str, Any]]) -> tuple[bool, str]:
     """
     Validate all entry conditions.
 
@@ -150,7 +150,7 @@ def validate_entry_conditions(entry_conditions: List[Dict[str, Any]]) -> Tuple[b
     return True, ""
 
 
-def validate_exit_conditions(exit_conditions: List[Dict[str, Any]]) -> Tuple[bool, str]:
+def validate_exit_conditions(exit_conditions: list[dict[str, Any]]) -> tuple[bool, str]:
     """
     Validate all exit conditions.
 
@@ -171,7 +171,7 @@ def validate_exit_conditions(exit_conditions: List[Dict[str, Any]]) -> Tuple[boo
     return True, ""
 
 
-def validate_pattern_dict(pattern: Dict[str, Any]) -> Tuple[bool, str]:
+def validate_pattern_dict(pattern: dict[str, Any]) -> tuple[bool, str]:
     """
     Validate a complete pattern dictionary.
 
@@ -221,7 +221,7 @@ def validate_pattern_dict(pattern: Dict[str, Any]) -> Tuple[bool, str]:
 # =============================================================================
 
 
-def validate_llm_response(llm_json: Dict[str, Any]) -> Tuple[bool, str, List[Dict[str, Any]]]:
+def validate_llm_response(llm_json: dict[str, Any]) -> tuple[bool, str, list[dict[str, Any]]]:
     """
     Validate LLM-generated pattern response.
 

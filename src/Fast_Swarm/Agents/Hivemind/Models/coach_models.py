@@ -13,7 +13,7 @@ Design Summary (from design session):
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Any
 
 from sqlalchemy import Numeric
@@ -25,21 +25,21 @@ from sqlmodel import Column, Field, SQLModel
 # =============================================================================
 
 
-class RosterStatus(str, Enum):
+class RosterStatus(StrEnum):
     """Agent instance status within a coach's roster."""
 
     ACTIVE = "active"  # Currently voting in trades
     BENCH = "bench"  # On roster but not voting
 
 
-class CoachStatus(str, Enum):
+class CoachStatus(StrEnum):
     """Coach lifecycle status."""
 
     ACTIVE = "active"
     DEAD = "dead"  # Hit 1200 ELO threshold
 
 
-class TrioStatus(str, Enum):
+class TrioStatus(StrEnum):
     """Trio lifecycle status."""
 
     ACTIVE = "active"
@@ -47,7 +47,7 @@ class TrioStatus(str, Enum):
     COMPLETED = "completed"
 
 
-class TradeLegType(str, Enum):
+class TradeLegType(StrEnum):
     """Type of trade leg for granular scoring."""
 
     ENTRY = "entry"  # Opening a new position

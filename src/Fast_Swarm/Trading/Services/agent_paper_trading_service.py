@@ -31,10 +31,7 @@ from sqlmodel import Field, SQLModel, select
 
 # Import validators for paper trading safety
 from Fast_Swarm.Validation.paper_trading_validator import (
-    validate_sl_tp_inversion,
     validate_kelly_fraction,
-    validate_circuit_breaker_threshold,
-    PaperTradingValidationError,
 )
 
 from ...Agents.Models.agent_models import Agent

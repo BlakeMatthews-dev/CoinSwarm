@@ -20,7 +20,7 @@ class TestPatternDiscoveryIntegration:
         """Discovery with invalid indicator should fail gracefully."""
         from src.Fast_Swarm.utilities.pattern_discovery import PatternDiscoveryScheduler
 
-        scheduler = PatternDiscoveryScheduler()
+        _ = PatternDiscoveryScheduler()
 
         # Create mock LLM response with invalid indicator
         invalid_llm_response = {

@@ -10,8 +10,6 @@ Spec:
 - Return dict mapping regime_name -> ranked_agent_list
 """
 
-from typing import Any, Dict, List
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +22,7 @@ class RegimeRankingService:
     async def rank_agents_by_regime(
         self,
         session: AsyncSession,
-    ) -> Dict[str, List[Agent]]:
+    ) -> dict[str, list[Agent]]:
         """
         Rank all agents by their fitness performance in each regime.
 
@@ -92,7 +90,7 @@ class RegimeRankingService:
         self,
         session: AsyncSession,
         agent_id: str,
-    ) -> Dict[str, int]:
+    ) -> dict[str, int]:
         """
         Get an agent's rank position in each regime.
 

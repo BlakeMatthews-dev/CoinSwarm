@@ -4,8 +4,9 @@ Tests for Pattern Validation Module.
 Validates that patterns are correctly validated before database insertion.
 """
 
-import pytest
 import math
+
+import pytest
 
 from src.Fast_Swarm.Validation.pattern_validator import (
     PatternValidationError,

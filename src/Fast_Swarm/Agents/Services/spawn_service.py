@@ -16,10 +16,9 @@ from sqlmodel import select
 
 # Import validators for spawning
 from Fast_Swarm.Validation.spawning_validator import (
-    validate_spawned_agent,
-    validate_pattern_copy,
-    validate_generation_tracking,
     SpawningValidationError,
+    validate_generation_tracking,
+    validate_spawned_agent,
 )
 
 
@@ -38,7 +37,6 @@ from .trait_service import (
     crossover_and_mutate,
     generate_all_traits,
     mutate_traits,
-    validate_all_traits,
 )
 
 # =============================================================================
@@ -465,22 +463,6 @@ def validate_spawn_count(count: int) -> tuple[bool, str]:
         return False, f"Count must be positive, got {count}"
     if count > MAX_SPAWN_COUNT:
         return False, f"Count exceeds maximum ({MAX_SPAWN_COUNT}), got {count}"
-    return True, ""
-
-
-def validate_spawned_agent(agent: SpawnedAgent) -> tuple[bool, str]:
-    """Validate a spawned agent has all required fields."""
-    if not agent.agent_id:
-        return False, "Agent ID is required"
-    if not agent.name:
-        return False, "Agent name is required"
-    if agent.generation < 1:
-        return False, "Generation must be >= 1"
-    is_valid, error = validate_all_traits(agent.traits)
-    if not is_valid:
-        return False, f"Invalid traits: {error}"
-    if not agent.trading_philosophy:
-        return False, "Trading philosophy is required"
     return True, ""
 
 

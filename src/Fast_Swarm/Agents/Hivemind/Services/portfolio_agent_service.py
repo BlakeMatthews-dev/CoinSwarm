@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from Fast_Swarm.Infrastructure.Models.market_data_models import PaperTrade
@@ -44,17 +44,17 @@ ALLOWED_CLOSE_FRACTIONS = [0.25, 0.50, 0.75, 1.00]
 # =============================================================================
 
 
-class OrderSide(str, Enum):
+class OrderSide(StrEnum):
     BUY = "buy"
     SELL = "sell"
 
 
-class OrderType(str, Enum):
+class OrderType(StrEnum):
     MARKET = "market"
     LIMIT = "limit"
 
 
-class OrderStatus(str, Enum):
+class OrderStatus(StrEnum):
     PENDING = "pending"
     SUBMITTED = "submitted"
     PARTIAL = "partial"
@@ -64,7 +64,7 @@ class OrderStatus(str, Enum):
     FAILED = "failed"
 
 
-class PositionSide(str, Enum):
+class PositionSide(StrEnum):
     LONG = "long"
     SHORT = "short"
     FLAT = "flat"

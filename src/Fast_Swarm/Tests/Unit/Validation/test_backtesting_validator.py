@@ -51,10 +51,10 @@ from src.Fast_Swarm.Validation.backtesting_validator import (
     validate_trade_consistency,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _valid_trade(**overrides):
     base = {
@@ -85,6 +85,7 @@ def _valid_config(**overrides):
 # ---------------------------------------------------------------------------
 # validate_entry_before_exit
 # ---------------------------------------------------------------------------
+
 
 class TestEntryBeforeExit:
     """Contract: entry_ts must be a non-negative int strictly less than exit_ts."""
@@ -138,6 +139,7 @@ class TestEntryBeforeExit:
 # ---------------------------------------------------------------------------
 # validate_pnl_calculation
 # ---------------------------------------------------------------------------
+
 
 class TestPnlCalculation:
     """Contract: validate structural integrity of PnL inputs; outcome (win/loss) is irrelevant."""
@@ -203,6 +205,7 @@ class TestPnlCalculation:
 # ---------------------------------------------------------------------------
 # validate_trade_consistency
 # ---------------------------------------------------------------------------
+
 
 class TestTradeConsistency:
     """Contract: trade record must have all required fields with valid types; losses are valid."""
@@ -275,6 +278,7 @@ class TestTradeConsistency:
 # ---------------------------------------------------------------------------
 # validate_backtest_config
 # ---------------------------------------------------------------------------
+
 
 class TestBacktestConfig:
     """Contract: configuration bounds prevent unrealistic or degenerate backtests."""
@@ -367,6 +371,7 @@ class TestBacktestConfig:
 # ---------------------------------------------------------------------------
 # validate_circuit_breaker_consistency
 # ---------------------------------------------------------------------------
+
 
 class TestCircuitBreakerConsistency:
     """Contract: circuit breaker trigger flag must match the actual drawdown vs threshold."""

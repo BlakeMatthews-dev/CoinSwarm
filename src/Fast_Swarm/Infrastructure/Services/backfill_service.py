@@ -691,6 +691,6 @@ async def startup_backfill(
         logger.info(f"Backfill complete: {total:,} total candles inserted")
 
     if background:
-        asyncio.create_task(_run())  # noqa: RUF006
+        asyncio.create_task(_run())
     else:
         await _run()

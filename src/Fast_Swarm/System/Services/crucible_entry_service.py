@@ -95,7 +95,7 @@ class CrucibleEntryService:
 
         # Get overall ranking for validation
         overall_ranking_result = await session.execute(
-            select(Agent).where(Agent.is_active == True).order_by(Agent.fitness_score.desc())
+            select(Agent).where(Agent.is_active).order_by(Agent.fitness_score.desc())
         )
         overall_ranking = overall_ranking_result.scalars().all()
 

@@ -140,8 +140,8 @@ class TestFallbackExitConflicts:
         assert not is_valid
         assert "closes before pattern" in error
 
-    def test_fallback_both_early(self):
-        """Fallback both early should fail."""
+    def test_fallback_both_early_positional(self):
+        """Fallback both early should fail (positional args)."""
         is_valid, error = validate_fallback_exit_conflicts(15.0, -5.0, 10.0, -2.0)
         assert not is_valid
         assert "closes before pattern" in error

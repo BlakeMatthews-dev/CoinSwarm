@@ -11,13 +11,12 @@ operating on agent dicts and ranking lists.
 import pytest
 
 from Fast_Swarm.Validation.promotion_validator import (
+    PromotionValidationError,
     validate_agent_template,
     validate_crucible_eligibility,
     validate_promotion_eligibility,
     validate_regime_performance,
-    PromotionValidationError,
 )
-
 
 # ============================================================================
 # HELPERS

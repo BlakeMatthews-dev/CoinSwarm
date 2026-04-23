@@ -98,8 +98,8 @@ class TestDefensiveTriggerCalculation:
         assert not is_valid
         assert "close_acceleration_zscore=-6.0 out of bounds [-5.0, 5.0]" in error
 
-    def test_zscore_out_of_bounds_low(self):
-        """Z-score < -5 should fail."""
+    def test_zscore_bounds_out_of_bounds_low(self):
+        """Z-score < -5 should fail (validate_zscore_bounds)."""
         is_valid, error = validate_zscore_bounds(-6.0, "test_indicator")
         assert not is_valid
         assert "test_indicator zscore=-6.0 out of bounds [-5.0, 5.0]" in error

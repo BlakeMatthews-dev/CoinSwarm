@@ -517,7 +517,7 @@ async def lifespan(app: FastAPI):
 
     # Third: Start historical OHLCV backfill in background
     # This fills gaps in BTC/ETH/SOL data for backtesting
-    asyncio.create_task(startup_backfill())  # noqa: RUF006
+    asyncio.create_task(startup_backfill())
 
     # 4. Robustness Chaos Loop (disabled - runs random EDD tests periodically)
     # robustness_service.register_test(data_collector._flush_batches)
@@ -562,11 +562,11 @@ async def lifespan(app: FastAPI):
 
     # 7. Start Window Pool Refresh Loop (daily at 3am, low impact)
     print("[Startup] Starting window pool refresh loop...")
-    asyncio.create_task(window_pool_refresh_loop())  # noqa: RUF006
+    asyncio.create_task(window_pool_refresh_loop())
 
     # 8. Start Paper Trading Loop (evaluates agents every 60s)
     print("[Startup] Starting paper trading loop...")
-    asyncio.create_task(paper_trading_loop())  # noqa: RUF006
+    asyncio.create_task(paper_trading_loop())
 
     # 9. Start Sentiment Collector (Fear & Greed backfill + 4h refresh)
     print("[Startup] Starting sentiment collector...")

@@ -25,6 +25,7 @@ Run from host (zips are on host):
     src/Fast_Swarm/scripts/overnight_history_backfill.py \\
     --phase all --log /mnt/data3/data2-backup/fast_swarm/logs/backfill.log
 """
+
 from __future__ import annotations
 
 import argparse
@@ -40,7 +41,7 @@ HERE = Path(__file__).resolve()
 SRC = HERE.parents[2]
 sys.path.insert(0, str(SRC))
 
-from Fast_Swarm.scripts.binance_tick_downloader import (  # noqa: E402
+from Fast_Swarm.scripts.binance_tick_downloader import (
     PRIORITY_MONTHS,
     SYMBOLS,
     get_db_connection,
@@ -55,10 +56,17 @@ FREE_DISK_FLOOR_GB = 50
 CANDLE_COVERAGE_FLOOR = 20_000
 
 TICK_TO_ENHANCED_SYM = {
-    "BTCUSDT": "BTC", "ETHUSDT": "ETH", "SOLUSDT": "SOL",
-    "XRPUSDT": "XRP", "DOGEUSDT": "DOGE", "LINKUSDT": "LINK",
-    "BNBUSDT": "BNB", "ADAUSDT": "ADA", "AVAXUSDT": "AVAX",
-    "DOTUSDT": "DOT", "TRXUSDT": "TRX",
+    "BTCUSDT": "BTC",
+    "ETHUSDT": "ETH",
+    "SOLUSDT": "SOL",
+    "XRPUSDT": "XRP",
+    "DOGEUSDT": "DOGE",
+    "LINKUSDT": "LINK",
+    "BNBUSDT": "BNB",
+    "ADAUSDT": "ADA",
+    "AVAXUSDT": "AVAX",
+    "DOTUSDT": "DOT",
+    "TRXUSDT": "TRX",
 }
 
 # Symbols whose raw ticks we KEEP in exchange_ticks (post-aggregation) so they
@@ -71,6 +79,7 @@ TICK_KEEPER_SYMBOLS = {"BTCUSDT", "ETHUSDT", "SOLUSDT"}
 
 LOG = sys.stdout
 
+
 def log(msg: str) -> None:
     ts = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     line = f"[{ts}] {msg}"
@@ -78,7 +87,7 @@ def log(msg: str) -> None:
 
 
 def free_gb(path: Path) -> float:
-    return shutil.disk_usage(path).free / (1024 ** 3)
+    return shutil.disk_usage(path).free / (1024**3)
 
 
 def parse_zip_name(zip_path: Path) -> tuple[str, int, int] | None:
@@ -171,6 +180,7 @@ def aggregate_month(binance_sym: str, year: int, month: int, inserted_ticks: int
     NOTHING makes adjacent chunks idempotent at bucket boundaries.
     """
     from datetime import timedelta
+
     month_start, month_end = month_bounds(year, month)
     days_in_month = (month_end - month_start).days
 
@@ -192,8 +202,10 @@ def aggregate_month(binance_sym: str, year: int, month: int, inserted_ticks: int
         cur = nxt
 
     projected_per_chunk = inserted_ticks // len(chunks) if chunks and inserted_ticks else 0
-    log(f"  aggregate: {binance_sym} {year}-{month:02d} in {len(chunks)} chunks of {chunk_days}d "
-        f"(~{projected_per_chunk:,} ticks/chunk) [host-exec]")
+    log(
+        f"  aggregate: {binance_sym} {year}-{month:02d} in {len(chunks)} chunks of {chunk_days}d "
+        f"(~{projected_per_chunk:,} ticks/chunk) [host-exec]"
+    )
     all_ok = True
     host_env = {
         **os.environ,
@@ -205,8 +217,13 @@ def aggregate_month(binance_sym: str, year: int, month: int, inserted_ticks: int
         start_s = s.strftime("%Y-%m-%d %H:%M:%S+00")
         end_s = e.strftime("%Y-%m-%d %H:%M:%S+00")
         cmd = [
-            sys.executable, "-u", AGGREGATOR_HOST,
-            "--start", start_s, "--end", end_s,
+            sys.executable,
+            "-u",
+            AGGREGATOR_HOST,
+            "--start",
+            start_s,
+            "--end",
+            end_s,
         ]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, env=host_env)
         if r.returncode != 0:
@@ -324,7 +341,11 @@ def main() -> int:
             log(f"{prefix} {tag}: SKIP (already in enhanced_candles 1m, non-keeper)")
             skipped += 1
             continue
-        if is_keeper and already_covered(conn, binance_sym, year, month) and ticks_already_present(conn, binance_sym, year, month) > 0:
+        if (
+            is_keeper
+            and already_covered(conn, binance_sym, year, month)
+            and ticks_already_present(conn, binance_sym, year, month) > 0
+        ):
             log(f"{prefix} {tag}: SKIP (keeper: candles + ticks both already present)")
             skipped += 1
             continue
@@ -361,11 +382,11 @@ def main() -> int:
                 continue
 
         if inserted == 0:
-            log(f"  WARN zero ticks inserted — aggregator would no-op, continuing")
+            log("  WARN zero ticks inserted — aggregator would no-op, continuing")
 
         ok = aggregate_month(binance_sym, year, month, inserted_ticks=inserted)
         if not ok:
-            log(f"  aggregate failed; leaving ticks in place for retry")
+            log("  aggregate failed; leaving ticks in place for retry")
             failed += 1
             continue
 

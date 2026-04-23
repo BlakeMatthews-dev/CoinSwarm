@@ -30,14 +30,13 @@ from Fast_Swarm.local_agents.core.traits import AgentTraits
 from Fast_Swarm.local_agents.shared.llm_client import AIZoneMode
 
 from ...Trades.Services.trade_service import persist_trades
-from ..Models.agent_models import Agent
-from .fitness_service import TradeData, calculate_fitness
 from ...Validation.backtesting_validator import (
     validate_data_integrity_before_backtest,
     validate_lookahead_bias_before_query,
-    validate_position_sizing_before_trade,
     validate_trade_persistence_after_backtest,
 )
+from ..Models.agent_models import Agent
+from .fitness_service import TradeData, calculate_fitness
 
 
 def _extract_pattern_refs(agent) -> tuple[list[dict], list[str]]:

@@ -23,7 +23,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from enum import Enum
+from enum import StrEnum
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 
 
-class TradingTier(str, Enum):
+class TradingTier(StrEnum):
     """Trading tier for coaches/hiveminds."""
 
     PAPER = "paper"  # Paper trading on live tick data

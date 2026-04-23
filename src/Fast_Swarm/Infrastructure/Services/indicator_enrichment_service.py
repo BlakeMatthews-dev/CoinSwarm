@@ -790,7 +790,7 @@ async def startup_enrichment(background: bool = True):
             logger.info("[Enrichment] All candles already enriched!")
 
     if background:
-        asyncio.create_task(_run())  # noqa: RUF006
+        asyncio.create_task(_run())
     else:
         await _run()
 

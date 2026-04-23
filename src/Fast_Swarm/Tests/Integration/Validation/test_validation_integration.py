@@ -30,10 +30,10 @@ from src.Fast_Swarm.Validation.pattern_validator import validate_llm_response
 from src.Fast_Swarm.Validation.promotion_validator import validate_promotion_eligibility
 from src.Fast_Swarm.Validation.spawning_validator import validate_spawned_agent
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_agent(agent_id="agent_001", generation=5, status="active", backtest_windows=None):
     return {
@@ -57,20 +57,39 @@ def _make_regime_rankings(agent_id, total=10, rank=0, regimes=("bull", "bear", "
 
 
 def _make_full_traits():
-    return {k: 0.5 for k in [
-        "risk_tolerance", "volatility_seeking", "hold_duration_bias",
-        "profit_target_greed", "win_rate_preference", "momentum_vs_reversion",
-        "entry_aggression", "sentiment_weight", "news_reactivity",
-        "sentiment_contrarian", "funding_rate_sensitivity", "correlation_awareness",
-        "drawdown_sensitivity", "stop_loss_tightness", "exit_aggression",
-        "loss_sizing", "ai_accuracy", "patience", "adaptability",
-        "trend_following", "mean_reversion", "breakout_preference",
-    ]}
+    return dict.fromkeys(
+        [
+            "risk_tolerance",
+            "volatility_seeking",
+            "hold_duration_bias",
+            "profit_target_greed",
+            "win_rate_preference",
+            "momentum_vs_reversion",
+            "entry_aggression",
+            "sentiment_weight",
+            "news_reactivity",
+            "sentiment_contrarian",
+            "funding_rate_sensitivity",
+            "correlation_awareness",
+            "drawdown_sensitivity",
+            "stop_loss_tightness",
+            "exit_aggression",
+            "loss_sizing",
+            "ai_accuracy",
+            "patience",
+            "adaptability",
+            "trend_following",
+            "mean_reversion",
+            "breakout_preference",
+        ],
+        0.5,
+    )
 
 
 # ---------------------------------------------------------------------------
 # 1. Pattern discovery: LLM response validation gate
 # ---------------------------------------------------------------------------
+
 
 class TestPatternDiscoveryValidationGate:
     """Spec: corrupt patterns must not enter the DB pipeline.
@@ -132,12 +151,16 @@ class TestPatternDiscoveryValidationGate:
         """Single invalid pattern in list rejects the whole response."""
         payload = {
             "patterns": [
-                {"pattern_id": "p_bad", "direction": "invalid", "entry_conditions": [
-                    {"operator": ">", "indicator": "rsi", "value": 30.0}
-                ]},
-                {"pattern_id": "p_good", "direction": "long", "entry_conditions": [
-                    {"operator": ">", "indicator": "rsi", "value": 30.0}
-                ]},
+                {
+                    "pattern_id": "p_bad",
+                    "direction": "invalid",
+                    "entry_conditions": [{"operator": ">", "indicator": "rsi", "value": 30.0}],
+                },
+                {
+                    "pattern_id": "p_good",
+                    "direction": "long",
+                    "entry_conditions": [{"operator": ">", "indicator": "rsi", "value": 30.0}],
+                },
             ]
         }
         ok, err, patterns = validate_llm_response(payload)
@@ -153,6 +176,7 @@ class TestPatternDiscoveryValidationGate:
 # ---------------------------------------------------------------------------
 # 2. Spawning: agent structure validation gate
 # ---------------------------------------------------------------------------
+
 
 class TestSpawningValidationGate:
     """Spec: spawned agents with invalid structure must not be persisted."""
@@ -241,6 +265,7 @@ class TestSpawningValidationGate:
 # 3. Paper trading: Kelly fraction capping
 # ---------------------------------------------------------------------------
 
+
 class TestKellyFractionCapping:
     """Spec: Kelly > 25% is capped, not rejected. The adjusted value is returned.
 
@@ -304,6 +329,7 @@ class TestKellyFractionCapping:
 # ---------------------------------------------------------------------------
 # 4. Promotion / Crucible: eligibility gate
 # ---------------------------------------------------------------------------
+
 
 class TestPromotionEligibilityGate:
     """Spec: Crucible entry is gated by generation % 5, top quintile × 2 regimes,
@@ -402,23 +428,31 @@ class TestPromotionEligibilityGate:
 # 5. Backtesting: trade record consistency before result accumulation
 # ---------------------------------------------------------------------------
 
+
 class TestTradeConsistencyGate:
     """Spec: trades with missing or invalid fields must not accumulate in results."""
 
     def test_valid_trade_accepted(self):
         trade = {
-            "trade_id": "t_001", "agent_id": "a_001", "asset": "BTC",
-            "direction": "long", "entry_price": 50000.0,
-            "exit_price": 55000.0, "pnl_pct": 10.0,
+            "trade_id": "t_001",
+            "agent_id": "a_001",
+            "asset": "BTC",
+            "direction": "long",
+            "entry_price": 50000.0,
+            "exit_price": 55000.0,
+            "pnl_pct": 10.0,
         }
         ok, msg = validate_trade_consistency(trade)
         assert ok, msg
 
     def test_missing_asset_blocked(self):
         trade = {
-            "trade_id": "t_002", "agent_id": "a_001",
-            "direction": "long", "entry_price": 50000.0,
-            "exit_price": 55000.0, "pnl_pct": 10.0,
+            "trade_id": "t_002",
+            "agent_id": "a_001",
+            "direction": "long",
+            "entry_price": 50000.0,
+            "exit_price": 55000.0,
+            "pnl_pct": 10.0,
         }
         ok, msg = validate_trade_consistency(trade)
         assert not ok
@@ -426,9 +460,13 @@ class TestTradeConsistencyGate:
 
     def test_zero_entry_price_blocked(self):
         trade = {
-            "trade_id": "t_003", "agent_id": "a_001", "asset": "ETH",
-            "direction": "short", "entry_price": 0,
-            "exit_price": 1800.0, "pnl_pct": 0.0,
+            "trade_id": "t_003",
+            "agent_id": "a_001",
+            "asset": "ETH",
+            "direction": "short",
+            "entry_price": 0,
+            "exit_price": 1800.0,
+            "pnl_pct": 0.0,
         }
         ok, msg = validate_trade_consistency(trade)
         assert not ok
@@ -436,9 +474,13 @@ class TestTradeConsistencyGate:
     def test_losing_trade_accepted(self):
         """Losing trades must not be filtered out — they're valid records."""
         trade = {
-            "trade_id": "t_004", "agent_id": "a_001", "asset": "BTC",
-            "direction": "long", "entry_price": 55000.0,
-            "exit_price": 50000.0, "pnl_pct": -9.09,
+            "trade_id": "t_004",
+            "agent_id": "a_001",
+            "asset": "BTC",
+            "direction": "long",
+            "entry_price": 55000.0,
+            "exit_price": 50000.0,
+            "pnl_pct": -9.09,
         }
         ok, msg = validate_trade_consistency(trade)
         assert ok, msg
@@ -446,12 +488,33 @@ class TestTradeConsistencyGate:
     def test_simulated_result_accumulation(self):
         """Simulate how backtest_service should use validate_trade_consistency."""
         raw_results = [
-            {"trade_id": "t1", "agent_id": "a", "asset": "BTC",
-             "direction": "long", "entry_price": 50000.0, "exit_price": 51000.0, "pnl_pct": 2.0},
-            {"trade_id": "t2", "agent_id": "a", "asset": "ETH",
-             "direction": "short", "entry_price": None, "exit_price": 1800.0, "pnl_pct": 0.0},
-            {"trade_id": "t3", "agent_id": "a", "asset": "BTC",
-             "direction": "long", "entry_price": 48000.0, "exit_price": 47000.0, "pnl_pct": -2.08},
+            {
+                "trade_id": "t1",
+                "agent_id": "a",
+                "asset": "BTC",
+                "direction": "long",
+                "entry_price": 50000.0,
+                "exit_price": 51000.0,
+                "pnl_pct": 2.0,
+            },
+            {
+                "trade_id": "t2",
+                "agent_id": "a",
+                "asset": "ETH",
+                "direction": "short",
+                "entry_price": None,
+                "exit_price": 1800.0,
+                "pnl_pct": 0.0,
+            },
+            {
+                "trade_id": "t3",
+                "agent_id": "a",
+                "asset": "BTC",
+                "direction": "long",
+                "entry_price": 48000.0,
+                "exit_price": 47000.0,
+                "pnl_pct": -2.08,
+            },
         ]
 
         valid_trades = [t for t in raw_results if validate_trade_consistency(t)[0]]

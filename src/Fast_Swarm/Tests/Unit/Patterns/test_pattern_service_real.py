@@ -21,10 +21,14 @@ from Fast_Swarm.Patterns.Services.pattern_service import (
     get_patterns_by_tier,
     get_tiers_by_quintile,
     is_spawn_eligible,
-    should_demote_dict as should_demote,
-    should_promote_dict as should_promote,
     soft_delete_pattern,
     update_pattern,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    should_demote_dict as should_demote,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    should_promote_dict as should_promote,
 )
 
 # ---------------------------------------------------------------------------

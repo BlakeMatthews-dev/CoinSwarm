@@ -5,7 +5,6 @@ Validates that bear protection logic correctly blocks and exits positions during
 """
 
 import math
-from typing import Any, Dict, Tuple
 
 
 class BearProtectionValidationError(Exception):
@@ -40,7 +39,7 @@ def validate_defensive_trigger_calculation(
     close_acceleration_zscore: float,
     adx_14_jerk_zscore: float,
     defensive_trigger: int,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """
     Validate defensive trigger is calculated correctly.
 
@@ -58,10 +57,10 @@ def validate_defensive_trigger_calculation(
     """
     # Validate z-score bounds
     if not isinstance(close_acceleration_zscore, (int, float)):
-        return False, f"close_acceleration_zscore must be numeric"
+        return False, "close_acceleration_zscore must be numeric"
 
     if not isinstance(adx_14_jerk_zscore, (int, float)):
-        return False, f"adx_14_jerk_zscore must be numeric"
+        return False, "adx_14_jerk_zscore must be numeric"
 
     if close_acceleration_zscore < MIN_ZSCORE or close_acceleration_zscore > MAX_ZSCORE:
         return (
@@ -94,7 +93,7 @@ def validate_bear_protection_veto(
     defensive_trigger: int,
     has_position: bool,
     action: str,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """
     Validate bear protection correctly applies VETO power.
 
@@ -132,7 +131,7 @@ def validate_circuit_breaker_consistency(
     circuit_breaker_triggered: bool,
     current_balance: float,
     peak_balance: float,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """
     Validate circuit breaker triggers at correct drawdown level.
 
@@ -149,16 +148,16 @@ def validate_circuit_breaker_consistency(
     """
     # Validate drawdown calculation
     if not isinstance(max_drawdown_pct, (int, float)):
-        return False, f"max_drawdown_pct must be numeric"
+        return False, "max_drawdown_pct must be numeric"
 
     if not isinstance(current_balance, (int, float)):
-        return False, f"current_balance must be numeric"
+        return False, "current_balance must be numeric"
 
     if not isinstance(peak_balance, (int, float)):
-        return False, f"peak_balance must be numeric"
+        return False, "peak_balance must be numeric"
 
     if peak_balance <= 0:
-        return False, f"peak_balance must be positive"
+        return False, "peak_balance must be positive"
 
     # Calculate actual drawdown
     if peak_balance > 0:
@@ -178,7 +177,7 @@ def validate_circuit_breaker_consistency(
     return True, ""
 
 
-def validate_zscore_bounds(zscore: float, indicator_name: str) -> Tuple[bool, str]:
+def validate_zscore_bounds(zscore: float, indicator_name: str) -> tuple[bool, str]:
     """
     Validate z-score is within reasonable bounds.
 
