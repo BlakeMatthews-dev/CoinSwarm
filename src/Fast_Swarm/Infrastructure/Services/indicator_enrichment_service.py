@@ -256,6 +256,12 @@ async def compute_derived_indicators_batch(
           AND ec.timeframe = batch.timeframe
     """)
 
+    # SET LOCAL is transaction-scoped — applies even if the connection pool
+    # hands us a fresh connection with the default 60s statement_timeout.
+    # Cold-chunk TimescaleDB decompression on 1m UPDATEs routinely exceeds
+    # the default; without this the worker crashes mid-batch.
+    await session.execute(text("SET LOCAL statement_timeout = 0"))
+
     result = await session.execute(update_sql)
     await session.commit()
 
@@ -308,6 +314,16 @@ async def run_enrichment(
             print("[Enrichment] TimescaleDB decompression limit disabled for session", flush=True)
         except Exception as e:
             print(f"[Enrichment] Warning: Could not set TimescaleDB limit: {e}", flush=True)
+
+        # Statement timeout is set to 60s at the connection pool (Database.py connect_args)
+        # to protect the orchestrator from runaway queries. Cold-chunk decompression on
+        # TimescaleDB routinely exceeds that for batch UPDATEs, so clear it for this
+        # session only — does not affect other pool connections.
+        try:
+            await session.execute(text("SET statement_timeout = 0"))
+            print("[Enrichment] statement_timeout cleared for this session", flush=True)
+        except Exception as e:
+            print(f"[Enrichment] Warning: Could not clear statement_timeout: {e}", flush=True)
 
         # Priority ordering for timeframes (longest first - most important for trading)
         TIMEFRAME_PRIORITY = {"1d": 0, "4h": 1, "1h": 2, "15m": 3, "5m": 4, "1m": 5}

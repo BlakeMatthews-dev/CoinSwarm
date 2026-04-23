@@ -14,6 +14,14 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+# Import validators for spawning
+from Fast_Swarm.Validation.spawning_validator import (
+    validate_spawned_agent,
+    validate_pattern_copy,
+    validate_generation_tracking,
+    SpawningValidationError,
+)
+
 
 def _convert_decimals(obj: Any) -> Any:
     """Recursively convert Decimal objects to floats for JSON serialization."""
@@ -721,6 +729,25 @@ async def spawn_child_and_persist(
     clean_patterns = _convert_decimals(child.assigned_patterns)
     clean_traits = _convert_decimals(child.traits)
 
+    # Validate spawned agent before persisting
+    agent_dict = {
+        "agent_id": child.agent_id,
+        "name": child.name,
+        "generation": child.generation,
+        "traits": clean_traits,
+        "assigned_patterns": clean_patterns,
+        "trading_philosophy": child.trading_philosophy,
+    }
+
+    is_valid, error_msg = validate_spawned_agent(agent_dict)
+    if not is_valid:
+        raise SpawningValidationError(f"Invalid crossover child: {error_msg}")
+
+    # Validate generation increment
+    is_gen_valid, gen_error = validate_generation_tracking(child.generation, parent_a.generation)
+    if not is_gen_valid:
+        raise SpawningValidationError(f"Invalid generation tracking: {gen_error}")
+
     agent = Agent(
         agent_id=child.agent_id,
         name=child.name,
@@ -932,6 +959,25 @@ class AgentSpawnService:
         # Convert Decimals to floats for JSON serialization
         clean_patterns = _convert_decimals(clone.assigned_patterns)
         clean_traits = _convert_decimals(clone.traits)
+
+        # Validate spawned agent before persisting
+        agent_dict = {
+            "agent_id": clone.agent_id,
+            "name": clone.name,
+            "generation": clone.generation,
+            "traits": clean_traits,
+            "assigned_patterns": clean_patterns,
+            "trading_philosophy": clone.trading_philosophy,
+        }
+
+        is_valid, error_msg = validate_spawned_agent(agent_dict)
+        if not is_valid:
+            raise SpawningValidationError(f"Invalid cloned agent: {error_msg}")
+
+        # Validate generation increment
+        is_gen_valid, gen_error = validate_generation_tracking(clone.generation, parent.generation)
+        if not is_gen_valid:
+            raise SpawningValidationError(f"Invalid generation tracking: {gen_error}")
 
         agent = Agent(
             agent_id=clone.agent_id,

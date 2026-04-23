@@ -29,6 +29,14 @@ from sqlalchemy import Column, DateTime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import Field, SQLModel, select
 
+# Import validators for paper trading safety
+from Fast_Swarm.Validation.paper_trading_validator import (
+    validate_sl_tp_inversion,
+    validate_kelly_fraction,
+    validate_circuit_breaker_threshold,
+    PaperTradingValidationError,
+)
+
 from ...Agents.Models.agent_models import Agent
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
 
@@ -688,6 +696,13 @@ class AgentPaperTradingService:
         adjusted_kelly = kelly_fraction * vol_scale
         # Cap at 25% of balance per position
         adjusted_kelly = min(0.25, adjusted_kelly)
+
+        # Validate Kelly fraction before using it
+        is_kelly_valid, kelly_error, kelly_validated = validate_kelly_fraction(adjusted_kelly, position_info["balance"])
+        if not is_kelly_valid:
+            logger.error(f"[AgentPaperTrading] Invalid Kelly: {kelly_error}")
+            adjusted_kelly = kelly_validated
+
         position_size_usd = position_info["balance"] * adjusted_kelly
         size = position_size_usd / price
 

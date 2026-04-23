@@ -1,19 +1,19 @@
 """
-Crucible Entry Service - Handle agent entry into the Crucible.
+Crucible Entry Service - Handle agent entry into Crucible.
 
 Entry eligibility (first entry) - EITHER condition qualifies:
 - Generation >= 3 (evolved agents have battle-tested traits), OR
 - Level >= dynamic threshold (starts at 5, scales up as crucible fills)
 
 Dynamic threshold scaling (for level-based entry):
-- Starts at level 5 to seed the system quickly
+- Starts at level 5 to seed system quickly
 - Scales up as more entries accumulate (10 entries -> level 10, 50 -> level 15)
 - Every 50 additional entries, threshold increases by 5 (max 30)
 
 Subsequent entries: Every 5 levels after first entry (all generations).
 
-Creates a frozen snapshot of the agent for mass walk-forward validation.
-Also creates an AgentTemplate for the coach system to copy from.
+Creates a frozen snapshot of agent for mass walk-forward validation.
+Also creates an AgentTemplate for coach system to copy from.
 """
 
 import uuid
@@ -26,6 +26,11 @@ from sqlmodel import select
 
 from ...Agents.Hivemind.Models.coach_models import AgentTemplate
 from ...Agents.Models.agent_models import Agent
+from ...Agents.Services.regime_ranking_service import get_regime_ranking
+from ...Validation.promotion_validator import (
+    validate_agent_template,
+    validate_promotion_eligibility,
+)
 from ..Models.crucible_models import CrucibleEntry
 
 
@@ -68,11 +73,12 @@ class CrucibleEntryService:
         """
         Check if an agent is eligible for Crucible and create an entry if so.
 
-        First entry eligibility (EITHER qualifies):
-        - Generation >= 3 (evolved agents), OR
-        - Level >= dynamic threshold (5 -> 10 -> 15 -> ... -> 30 max)
+        First entry eligibility (MUST satisfy ALL criteria):
+        - Generation % 5 == 0 (every 5th generation)
+        - Top quintile in 2 regimes (top 20% fitness)
+        - >= 3 backtest windows of history
 
-        Subsequent entries: Every 5 levels after first entry.
+        Subsequent entries: Every 5 levels after last entry.
         """
         result = await session.exec(select(Agent).where(Agent.agent_id == agent_id))
         agent = result.first()
@@ -82,8 +88,29 @@ class CrucibleEntryService:
 
         level = agent.level or 1
         generation = agent.generation or 1
-        is_eligible = False
 
+        # Get regime rankings for validation
+        regime_ranking_service = get_regime_ranking()
+        regime_rankings = await regime_ranking_service.rank_agents_by_regime(session)
+
+        # Get overall ranking for validation
+        overall_ranking_result = await session.execute(
+            select(Agent).where(Agent.is_active == True).order_by(Agent.fitness_score.desc())
+        )
+        overall_ranking = overall_ranking_result.scalars().all()
+
+        # Validate promotion eligibility using new rules
+        is_valid, error_msg = validate_promotion_eligibility(
+            agent=agent.model_dump(),
+            ranking=[a.model_dump() for a in overall_ranking],
+            regime_rankings={regime: [a.model_dump() for a in agents] for regime, agents in regime_rankings.items()},
+        )
+
+        if not is_valid:
+            print(f"[Crucible] Agent {agent_id[:8]} not eligible: {error_msg}")
+            return None
+
+        # Check if already in queue (subsequent entries)
         entry_result = await session.exec(
             select(CrucibleEntry)
             .where(CrucibleEntry.agent_id == agent_id)
@@ -91,19 +118,12 @@ class CrucibleEntryService:
         )
         existing_entries = entry_result.all()
 
-        if not existing_entries:
-            # First entry: Gen 3+ OR Level >= threshold
-            level_threshold = await self._get_dynamic_threshold(session)
-            if generation >= 3 or level >= level_threshold:
-                is_eligible = True
-        else:
+        if existing_entries:
             # Subsequent entries: Every 5 levels after last entry
             last_entry_level = existing_entries[0].level_at_entry
-            if level >= last_entry_level + 5:
-                is_eligible = True
-
-        if not is_eligible:
-            return None
+            if level < last_entry_level + 5:
+                print(f"[Crucible] Agent {agent_id[:8]} needs level {last_entry_level + 5}, current {level}")
+                return None
 
         # Create Crucible Entry (Frozen Snapshot)
         entry = CrucibleEntry(
@@ -138,11 +158,24 @@ class CrucibleEntryService:
             created_at=datetime.utcnow(),
         )
 
+        # Validate template
+        is_valid, error_msg = validate_agent_template(
+            template=template.model_dump(),
+            original=agent.model_dump(),
+        )
+
+        if not is_valid:
+            print(f"[Crucible] Template validation failed: {error_msg}")
+            # Roll back template creation
+            session.delete(template)
+            await session.commit()
+            return None
+
         session.add(template)
         await session.commit()
         await session.refresh(entry)
 
-        reason = f"gen {generation}" if generation >= 3 else f"level {level}"
+        reason = f"gen {generation} (eligible)"
         print(f"[Crucible] Agent {agent_id[:8]} entered Crucible ({reason}) -> Template {template.template_id[:8]}")
         return entry
 

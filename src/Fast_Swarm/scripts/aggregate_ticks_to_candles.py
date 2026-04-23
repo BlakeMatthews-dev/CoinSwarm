@@ -27,13 +27,23 @@ from sqlalchemy import text
 
 # Map (exchange_ticks.exchange, exchange_ticks.symbol) ->
 #     (enhanced_candles.exchange, enhanced_candles.symbol)
+#
+# Expanded 2026-04-21 for historical backfill from Binance Data Vision zips.
+# Only pairs where enhanced_candles already has a (binance, <bare>) row are
+# included, so we never introduce a silent new (exchange, symbol) combo.
+# Cross pairs (ETHBTC, SOLBTC, SOLETH) and TON (no DB analogue) are skipped.
 TICK_TO_ENHANCED = {
     ("binance", "BTCUSDT"): ("binance", "BTC"),
     ("binance", "ETHUSDT"): ("binance", "ETH"),
     ("binance", "SOLUSDT"): ("binance", "SOL"),
-    # coinbase ticks (~3.2M rows) exist, but enhanced_candles has no coinbase
-    # rows for these symbols in the live system — leave as a follow-up rather
-    # than silently introducing a new (exchange, symbol) combo here.
+    ("binance", "XRPUSDT"): ("binance", "XRP"),
+    ("binance", "DOGEUSDT"): ("binance", "DOGE"),
+    ("binance", "LINKUSDT"): ("binance", "LINK"),
+    ("binance", "BNBUSDT"): ("binance", "BNB"),
+    ("binance", "ADAUSDT"): ("binance", "ADA"),
+    ("binance", "AVAXUSDT"): ("binance", "AVAX"),
+    ("binance", "DOTUSDT"): ("binance", "DOT"),
+    ("binance", "TRXUSDT"): ("binance", "TRX"),
 }
 
 TIMEFRAMES = [

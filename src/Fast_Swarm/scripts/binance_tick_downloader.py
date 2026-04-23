@@ -72,13 +72,15 @@ PRIORITY_MONTHS = {
 
 
 def get_db_connection():
-    """Get database connection."""
+    """Get database connection. Reads env vars so this works from the host
+    (POSTGRES_PORT=5440) and inside the app container (POSTGRES_HOST=postgres)."""
+    import os
     return psycopg.connect(
-        host="localhost",
-        port="5432",
-        dbname="coinswarm",
-        user="coinswarm",
-        password="coinswarm_dev_2024",
+        host=os.environ.get("POSTGRES_HOST", "localhost"),
+        port=os.environ.get("POSTGRES_PORT", "5432"),
+        dbname=os.environ.get("POSTGRES_DB", "coinswarm"),
+        user=os.environ.get("POSTGRES_USER", "coinswarm"),
+        password=os.environ.get("POSTGRES_PASSWORD", "coinswarm_dev_2024"),
     )
 
 

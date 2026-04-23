@@ -32,6 +32,12 @@ from Fast_Swarm.local_agents.shared.llm_client import AIZoneMode
 from ...Trades.Services.trade_service import persist_trades
 from ..Models.agent_models import Agent
 from .fitness_service import TradeData, calculate_fitness
+from ...Validation.backtesting_validator import (
+    validate_data_integrity_before_backtest,
+    validate_lookahead_bias_before_query,
+    validate_position_sizing_before_trade,
+    validate_trade_persistence_after_backtest,
+)
 
 
 def _extract_pattern_refs(agent) -> tuple[list[dict], list[str]]:
@@ -881,6 +887,22 @@ class AgentBacktestService:
         aid = agent.agent_id
         aname = agent.name or aid[:8]  # Use name if available, else short ID
 
+        # Validate preloaded candles if provided
+        if preloaded_candles:
+            for cache_key, wdf in preloaded_candles.items():
+                candles_list = []
+                for idx, row in wdf.iterrows():
+                    candle_dict = row.to_dict()
+                    candles_list.append(candle_dict)
+
+                is_valid, error = validate_data_integrity_before_backtest(candles=candles_list)
+
+                if not is_valid:
+                    print(
+                        f"[Backtest] Agent {aid[:8]} preloaded candles for {cache_key} have data integrity issues: {error}"
+                    )
+                    continue
+
         # Extract agent's patterns using hydrate-once pattern:
         # - Embedded patterns (have entry_conditions) → use directly, no DB query
         # - Reference IDs (strings) → query only those IDs, then persist back to agent
@@ -977,7 +999,33 @@ class AgentBacktestService:
                 "start_ts": window["start_ts"],
                 "end_ts": window["end_ts"],
             }
+
+            # Validate no lookahead bias before running backtest
+            is_valid, error = validate_lookahead_bias_before_query(
+                time_range={"start_ts": window["start_ts"], "end_ts": window["end_ts"]},
+                window_start=window["start_ts"],
+                window_end=window["end_ts"],
+            )
+
+            if not is_valid:
+                print(
+                    f"[Backtest] Agent {aid[:8]} window {window.get('asset', 'N/A')}/{window_tf} has lookahead bias: {error}"
+                )
+                continue
+
             window_trades = engine.run(agent=agent_record, dataset=dataset)
+
+            # Validate trade persistence before adding to results
+            is_valid, error = validate_trade_persistence_after_backtest(
+                trades=window_trades,
+            )
+
+            if not is_valid:
+                print(
+                    f"[Backtest] Agent {aid[:8]} window {window.get('asset', 'N/A')}/{window_tf} has trade persistence issues: {error}"
+                )
+                continue
+
             all_trades.extend(window_trades)
 
             # Calculate benchmark (buy-and-hold return) for this window

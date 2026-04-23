@@ -27,6 +27,12 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+# Import validators for pattern discovery
+from Fast_Swarm.Validation.pattern_validator import (
+    validate_llm_response,
+    PatternValidationError,
+)
+
 # Try to import ML dependencies
 try:
     import numpy as np
@@ -188,6 +194,19 @@ class PatternDiscoveryScheduler:
             # Step 5: Parse patterns
             patterns = self._parse_patterns(llm_response)
             print(f"[PatternDiscovery] Parsed {len(patterns)} patterns")
+
+            # Step 5.5: Validate patterns (prevent corrupt data from entering database)
+            try:
+                is_valid, error_msg, validated_patterns = validate_llm_response({"patterns": patterns})
+                if not is_valid:
+                    print(f"[PatternDiscovery] VALIDATION FAILED: {error_msg}")
+                    patterns = validated_patterns
+                else:
+                    print(f"[PatternDiscovery] VALIDATION PASSED: {len(validated_patterns)} patterns valid")
+                    patterns = validated_patterns
+            except PatternValidationError as e:
+                print(f"[PatternDiscovery] VALIDATION ERROR: {e}")
+                patterns = []
 
             # Step 6: Insert patterns
             inserted = await self._insert_patterns(session, patterns)
