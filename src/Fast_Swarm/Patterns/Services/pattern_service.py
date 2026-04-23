@@ -849,60 +849,6 @@ async def apply_selection_pressure(
 # =============================================================================
 
 
-def calculate_pattern_fitness(
-    roi_pct: float,
-    sharpe_ratio: float,
-    win_rate: float,
-    trade_count: int,
-    max_drawdown_pct: float = 0,
-) -> float:
-    """
-    Calculate pattern fitness from backtest metrics.
-
-    Formula:
-    - ROI component: 30%
-    - Sharpe component: 30%
-    - Win rate component: 20%
-    - Trade count penalty/bonus: 20%
-
-    Args:
-        roi_pct: Total ROI percentage
-        sharpe_ratio: Sharpe ratio
-        win_rate: Win rate (0-1)
-        trade_count: Number of trades
-        max_drawdown_pct: Max drawdown percentage
-
-    Returns:
-        Fitness score in [0, 100]
-    """
-    # ROI component (cap at ±50%)
-    roi_capped = max(-50, min(50, roi_pct))
-    roi_score = (roi_capped + 50) / 100 * 100  # Scale to 0-100
-
-    # Sharpe component (cap at ±3)
-    sharpe_capped = max(-3, min(3, sharpe_ratio))
-    sharpe_score = (sharpe_capped + 3) / 6 * 100  # Scale to 0-100
-
-    # Win rate component (already 0-1, scale to 0-100)
-    win_rate_score = max(0, min(1, win_rate)) * 100
-
-    # Trade count component (penalty for too few, bonus for many)
-    if trade_count < 10:
-        trade_score = trade_count * 5  # 0-50 for 0-10 trades
-    elif trade_count < 100:
-        trade_score = 50 + (trade_count - 10) * 0.5  # 50-95 for 10-100 trades
-    else:
-        trade_score = 95 + min(5, (trade_count - 100) * 0.01)  # 95-100 for 100+ trades
-
-    # Drawdown penalty
-    drawdown_penalty = min(20, max_drawdown_pct * 0.5)
-
-    # Weighted average
-    fitness = roi_score * 0.30 + sharpe_score * 0.30 + win_rate_score * 0.20 + trade_score * 0.20 - drawdown_penalty
-
-    return max(0.0, min(100.0, fitness))
-
-
 async def update_pattern_fitness(
     session: AsyncSession,
     pattern_id: str,
@@ -1241,52 +1187,6 @@ def calculate_pattern_fitness_from_backtest(
         trade_count=total_trades,
         max_drawdown_pct=max_drawdown_pct,
     )
-
-
-# Aliases for test compatibility
-def should_promote(pattern: dict[str, Any]) -> int | None:
-    """Alias for should_promote_dict."""
-    return should_promote_dict(pattern)
-
-
-def should_demote(pattern: dict[str, Any]) -> int | None:
-    """Alias for should_demote_dict."""
-    return should_demote_dict(pattern)
-
-
-def should_cull(pattern: dict[str, Any]) -> bool:
-    """Alias for should_cull_dict."""
-    return should_cull_dict(pattern)
-
-
-def is_assignable_to_agent(pattern: dict[str, Any]) -> bool:
-    """Alias for is_assignable_to_agent_dict."""
-    return is_assignable_to_agent_dict(pattern)
-
-
-def mutate_condition(condition: dict[str, Any], mutation_rate: float = MUTATION_RATE) -> dict[str, Any]:
-    """Alias for mutate_condition_dict."""
-    return mutate_condition_dict(condition, mutation_rate)
-
-
-def mutate_conditions(conditions: list[dict[str, Any]], mutation_rate: float = MUTATION_RATE) -> list[dict[str, Any]]:
-    """Alias for mutate_conditions_dict."""
-    return mutate_conditions_dict(conditions, mutation_rate)
-
-
-def mutate_pattern(pattern: dict[str, Any], mutation_rate: float = MUTATION_RATE) -> dict[str, Any]:
-    """Alias for mutate_pattern_dict."""
-    return mutate_pattern_dict(pattern, mutation_rate)
-
-
-def crossover_patterns(parent_a: dict[str, Any], parent_b: dict[str, Any]) -> dict[str, Any]:
-    """Alias for crossover_patterns_dict."""
-    return crossover_patterns_dict(parent_a, parent_b)
-
-
-def apply_selection_pressure(patterns: list[dict[str, Any]]) -> dict[str, Any]:
-    """Alias for apply_selection_pressure_dict."""
-    return apply_selection_pressure_dict(patterns)
 
 
 # =============================================================================

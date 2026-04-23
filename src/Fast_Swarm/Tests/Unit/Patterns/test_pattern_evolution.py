@@ -11,16 +11,16 @@ from datetime import datetime
 from typing import Any
 
 from Fast_Swarm.Patterns.Services.pattern_service import (
-    apply_selection_pressure,
+    apply_selection_pressure_dict as apply_selection_pressure,
     calculate_pattern_fitness,
-    crossover_patterns,
-    is_assignable_to_agent,
-    mutate_condition,
-    mutate_conditions,
-    mutate_pattern,
-    should_cull,
-    should_demote,
-    should_promote,
+    crossover_patterns_dict as crossover_patterns,
+    is_assignable_to_agent_dict as is_assignable_to_agent,
+    mutate_condition_dict as mutate_condition,
+    mutate_conditions_dict as mutate_conditions,
+    mutate_pattern_dict as mutate_pattern,
+    should_cull_dict as should_cull,
+    should_demote_dict as should_demote,
+    should_promote_dict as should_promote,
 )
 
 # =============================================================================
