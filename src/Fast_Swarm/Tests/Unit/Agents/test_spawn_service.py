@@ -302,7 +302,15 @@ class TestEdgeCases:
 
     def test_validate_spawned_agent_valid(self):
         agent = spawn_agent(seed=42)
-        is_valid, error = validate_spawned_agent(agent)
+        agent_dict = {
+            "agent_id": agent.agent_id,
+            "name": agent.name,
+            "generation": agent.generation,
+            "traits": agent.traits,
+            "assigned_patterns": agent.assigned_patterns,
+            "trading_philosophy": agent.trading_philosophy,
+        }
+        is_valid, error = validate_spawned_agent(agent_dict)
         assert is_valid, f"Valid agent failed validation: {error}"
 
     def test_agent_id_format(self):
