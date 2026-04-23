@@ -29,7 +29,7 @@ def fetch_crypto_compare(fsym, tsym, endpoint, limit, to_ts):
     """Fetch OHLCV from CryptoCompare."""
     url = f"https://min-api.cryptocompare.com/data/v2/{endpoint}"
     params = {"fsym": fsym, "tsym": tsym, "limit": limit, "toTs": to_ts}
-    resp = requests.get(url, params=params)
+    resp = requests.get(url, params=params, timeout=30)
     data = resp.json()
     if data.get("Response") == "Success":
         return data["Data"]["Data"]
