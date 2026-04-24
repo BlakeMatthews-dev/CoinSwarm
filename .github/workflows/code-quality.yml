@@ -33,6 +33,33 @@ jobs:
       run: ruff format --check .
 
   # ============================================
+  # RUFF FULL TREE - Belt-and-suspenders drift catch
+  # Runs ruff against the full src/Fast_Swarm/ tree on every push.
+  # The per-PR `ruff` job above only checks changed files; this job
+  # ensures accumulated drift from merge commits is caught immediately.
+  # ============================================
+  ruff-full:
+    name: Ruff (full source tree)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff
+        run: pip install "ruff>=0.4"
+
+      - name: Ruff lint (full tree)
+        run: ruff check src/Fast_Swarm/ --output-format=github
+
+      - name: Ruff format (full tree)
+        run: ruff format --check src/Fast_Swarm/
+
+  # ============================================
   # PYRIGHT - Strict type checking
   # ============================================
   pyright:

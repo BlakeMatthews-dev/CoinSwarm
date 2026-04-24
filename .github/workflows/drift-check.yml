@@ -1,0 +1,134 @@
+name: Quality Drift Check
+
+# Runs on every push to main and nightly at 3 AM CDT.
+# Checks the ENTIRE source tree for ruff lint, format, and bandit drift.
+# Opens a GitHub issue when drift is found; closes it when the tree is clean.
+#
+# Adapted from Stronghold's drift-check.yml (self-hosted → ubuntu-latest,
+# stronghold paths → src/Fast_Swarm/, mypy removed — not yet adopted).
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '0 8 * * *'  # 3 AM CDT / 8 AM UTC
+  workflow_dispatch:      # manual trigger for testing
+
+concurrency:
+  group: drift-check
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    name: Full Source Tree Quality Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install "ruff>=0.4" "bandit[toml]>=1.7.8"
+
+      - name: Ruff lint (full tree)
+        id: ruff_check
+        continue-on-error: true
+        run: |
+          ruff check src/Fast_Swarm/ 2>&1 | tee /tmp/ruff-check.txt
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Ruff format (full tree)
+        id: ruff_format
+        continue-on-error: true
+        run: |
+          ruff format --check src/Fast_Swarm/ 2>&1 | tee /tmp/ruff-format.txt
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Bandit (full tree, High+Medium)
+        id: bandit
+        continue-on-error: true
+        run: |
+          bandit -r src/Fast_Swarm/ -c pyproject.toml -ll --skip B608 -q 2>&1 \
+            | tee /tmp/bandit.txt
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate drift
+        id: summary
+        run: |
+          CLEAN=true
+
+          if [ "${{ steps.ruff_check.outcome }}" = "failure" ]; then
+            CLEAN=false
+          fi
+          if [ "${{ steps.ruff_format.outcome }}" = "failure" ]; then
+            CLEAN=false
+          fi
+          if [ "${{ steps.bandit.outcome }}" = "failure" ]; then
+            CLEAN=false
+          fi
+
+          if [ "$CLEAN" = "true" ]; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+            echo "All quality checks passed."
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+
+            BODY="## Quality Drift Detected on \`main\`\n\n"
+            BODY+="**Commit:** ${{ github.sha }}\n"
+            BODY+="**Run:** [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})\n\n"
+
+            if [ "${{ steps.ruff_check.outcome }}" = "failure" ]; then
+              BODY+="### Ruff Lint\n\`\`\`\n$(tail -5 /tmp/ruff-check.txt)\n\`\`\`\n\n"
+            fi
+            if [ "${{ steps.ruff_format.outcome }}" = "failure" ]; then
+              BODY+="### Ruff Format\n\`\`\`\n$(tail -5 /tmp/ruff-format.txt)\n\`\`\`\n\n"
+            fi
+            if [ "${{ steps.bandit.outcome }}" = "failure" ]; then
+              BODY+="### Bandit\n\`\`\`\n$(tail -10 /tmp/bandit.txt)\n\`\`\`\n\n"
+            fi
+
+            echo -e "$BODY" > /tmp/drift-body.md
+          fi
+
+      - name: Close resolved drift issue
+        if: steps.summary.outputs.clean == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          EXISTING=$(gh issue list --label "quality-drift" --state open \
+            --json number --jq '.[0].number' 2>/dev/null || echo "")
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" \
+              --comment "Quality drift resolved — all checks clean on ${{ github.sha }}."
+            echo "Closed drift issue #$EXISTING."
+          fi
+
+      - name: Open drift issue
+        if: steps.summary.outputs.clean == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          EXISTING=$(gh issue list --label "quality-drift" --state open \
+            --json number --jq '.[0].number' 2>/dev/null || echo "")
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" \
+              --comment "Superseded by newer drift run (${{ github.sha }})."
+          fi
+
+          gh issue create \
+            --title "Quality drift on main ($(date +%Y-%m-%d))" \
+            --body-file /tmp/drift-body.md \
+            --label "quality-drift,bug"
+
+      - name: Fail if drift
+        if: steps.summary.outputs.clean == 'false'
+        run: exit 1

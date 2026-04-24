@@ -1,0 +1,118 @@
+name: SAST
+
+# Static Application Security Testing — custom grep patterns + bandit.
+# Adapted from Stronghold's ci.yml sast job, scoped to CoinSwarm's surface.
+#
+# Blocker checks (exit 1):
+#   - Unsafe deserialization: pickle.loads, yaml.load (not yaml.safe_load)
+#   - Arbitrary code execution: bare eval(), exec()
+#   - Bandit High+High findings (excluding B608 hardcoded SQL — SQLAlchemy text() FP)
+#
+# Warning checks (log, don't block):
+#   - Hardcoded secrets: AWS AKIA keys, GitHub tokens, private key headers
+#   - SQL string concatenation in f-strings
+#   - Dependency vulnerabilities: pip-audit
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install "bandit[toml]>=1.7.8"
+
+      # ── BLOCKERS ──────────────────────────────────────────────────────────
+
+      - name: Unsafe deserialization (pickle.loads / yaml.load without safe_load)
+        run: |
+          echo "Checking for unsafe deserialization..."
+          HITS=$(grep -rn --include='*.py' \
+            -E 'pickle\.loads|yaml\.load\(' \
+            src/Fast_Swarm/ \
+            | grep -v 'yaml\.safe_load' \
+            | grep -v '#\s*nosec' || true)
+          if [ -n "$HITS" ]; then
+            echo "::error::Unsafe deserialization detected:"
+            echo "$HITS"
+            exit 1
+          fi
+          echo "OK — no unsafe deserialization."
+
+      - name: Arbitrary code execution (eval / exec)
+        run: |
+          echo "Checking for bare eval/exec..."
+          HITS=$(grep -rn --include='*.py' \
+            -E '^\s*(eval|exec)\s*\(' \
+            src/Fast_Swarm/ \
+            | grep -v '#\s*nosec' || true)
+          if [ -n "$HITS" ]; then
+            echo "::error::Bare eval/exec detected:"
+            echo "$HITS"
+            exit 1
+          fi
+          echo "OK — no bare eval/exec."
+
+      - name: Bandit (High severity, blocking)
+        run: |
+          bandit -r src/Fast_Swarm/ \
+            -c pyproject.toml \
+            --severity-level high \
+            --confidence-level high \
+            --skip B608 \
+            -f txt
+
+      # ── WARNINGS (non-blocking) ───────────────────────────────────────────
+
+      - name: Hardcoded secrets (warn only)
+        if: always()
+        run: |
+          echo "Scanning for hardcoded secret patterns (warn only)..."
+          grep -rn --include='*.py' \
+            -E 'AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|-----BEGIN (RSA )?PRIVATE KEY-----|sk-[A-Za-z0-9]{40,}' \
+            src/Fast_Swarm/ \
+            | grep -v '#\s*nosec' \
+            | while IFS= read -r line; do
+              echo "::warning::Possible hardcoded secret: $line"
+            done || true
+          echo "Secret scan complete."
+
+      - name: SQL string concatenation (warn only)
+        if: always()
+        run: |
+          echo "Scanning for SQL string concatenation (warn only)..."
+          grep -rn --include='*.py' \
+            -E 'f"[^"]*\b(SELECT|INSERT|UPDATE|DELETE)\b' \
+            src/Fast_Swarm/ \
+            | grep -v '#\s*nosec' \
+            | while IFS= read -r line; do
+              echo "::warning::Possible SQL string concat: $line"
+            done || true
+          echo "SQL scan complete."
+
+      - name: Bandit Medium (warn only)
+        if: always()
+        run: |
+          echo "::notice::Bandit Medium findings (non-blocking):"
+          bandit -r src/Fast_Swarm/ \
+            -c pyproject.toml \
+            --severity-level medium \
+            --confidence-level medium \
+            --skip B608 \
+            -f txt || true
