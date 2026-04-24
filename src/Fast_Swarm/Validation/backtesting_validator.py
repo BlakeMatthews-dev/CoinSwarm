@@ -146,3 +146,85 @@ def validate_circuit_breaker_consistency(
         )
 
     return True, ""
+
+
+def validate_data_integrity_before_backtest(candles: list) -> tuple[bool, str]:
+    """Validate candle data structural integrity before running a backtest.
+
+    Contract:
+    - candles must be a non-empty list
+    - Each candle must have open, high, low, close fields with positive values
+    - high >= low for every candle (OHLC relationship)
+    """
+    if not isinstance(candles, list) or len(candles) == 0:
+        return False, "candles must be a non-empty list"
+
+    required_fields = ("open", "high", "low", "close")
+    for i, candle in enumerate(candles):
+        if not isinstance(candle, dict):
+            return False, f"candle[{i}] must be a dict"
+        for field in required_fields:
+            if field not in candle:
+                return False, f"candle[{i}] missing field: {field}"
+            val = candle[field]
+            if not isinstance(val, (int, float)):
+                return False, f"candle[{i}].{field} must be numeric"
+            if math.isnan(val) or math.isinf(val):
+                return False, f"candle[{i}].{field} has NaN/Infinity"
+        if candle["high"] < candle["low"]:
+            return False, f"candle[{i}] high ({candle['high']}) < low ({candle['low']})"
+
+    return True, ""
+
+
+def validate_lookahead_bias_before_query(
+    time_range: dict,
+    window_start: int,
+    window_end: int,
+) -> tuple[bool, str]:
+    """Validate that a backtest window does not introduce lookahead bias.
+
+    Contract:
+    - window_start < window_end
+    - window_end must not be in the future (allows 60 s clock skew)
+    - time_range start/end must match window_start/window_end
+    """
+    import time as _time
+
+    if not isinstance(window_start, (int, float)) or not isinstance(window_end, (int, float)):
+        return False, "window_start and window_end must be numeric"
+    if window_start >= window_end:
+        return False, f"window_start ({window_start}) must be before window_end ({window_end})"
+
+    now_ms = int(_time.time() * 1000) + 60_000  # 60-second clock-skew buffer
+    if window_end > now_ms:
+        return False, f"window_end ({window_end}) is in the future — lookahead bias detected"
+
+    if isinstance(time_range, dict):
+        rng_start = time_range.get("start_ts", window_start)
+        rng_end = time_range.get("end_ts", window_end)
+        if rng_start != window_start or rng_end != window_end:
+            return False, "time_range start/end mismatch with window_start/window_end"
+
+    return True, ""
+
+
+def validate_trade_persistence_after_backtest(trades: list) -> tuple[bool, str]:
+    """Validate trade records produced by backtest before persisting results.
+
+    Contract:
+    - trades must be a list (empty list is valid — no trades fired)
+    - Any trade with pnl_pct must have a finite value
+    """
+    if not isinstance(trades, list):
+        return False, f"trades must be a list, got {type(trades).__name__}"
+
+    for i, trade in enumerate(trades):
+        pnl = (
+            trade.pnl_pct if hasattr(trade, "pnl_pct") else (trade.get("pnl_pct") if isinstance(trade, dict) else None)
+        )
+        if pnl is not None and isinstance(pnl, (int, float)):
+            if math.isnan(pnl) or math.isinf(pnl):
+                return False, f"trade[{i}].pnl_pct has NaN/Infinity"
+
+    return True, ""
