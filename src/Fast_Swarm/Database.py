@@ -641,7 +641,15 @@ async def _run_migrations(conn):
         text("""
         CREATE INDEX IF NOT EXISTS idx_backtest_trades_agent_window
         ON backtest_trades_unified(agent_id, symbol, timeframe, entry_timestamp)
-    """)
+        """)
+    )
+
+    # Regime index for backtest trades (NEW for regime tracking)
+    await conn.execute(
+        text("""
+        CREATE INDEX IF NOT EXISTS idx_backtest_trades_regime
+        ON backtest_trades_unified(regime)
+        """)
     )
 
     # GIN index for JSONB pattern queries on agents

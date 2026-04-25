@@ -18,9 +18,8 @@ from sqlmodel import select
 # Add local_agents to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "local_agents"))
 
-import contextlib
-
 from Fast_Swarm.local_agents.backtest.data import OHLCVLoader, preload_candles_for_windows
+from Fast_Swarm.local_agents.backtest.windows import get_pool_stats, get_windows, is_initialized, Window
 from Fast_Swarm.local_agents.backtest.engine import BacktestConfig, LocalBacktestEngine
 from Fast_Swarm.local_agents.core.canonical_periods import (
     get_canonical_periods_for_backtesting,
@@ -573,6 +572,7 @@ class AgentBacktestService:
                         trades_persisted = await persist_trades(
                             session,
                             all_trades,
+                            regime=window_metrics[0]["regime"],  # NEW: Pass regime from first window
                             source="evolution_backtest",
                             timeframe=timeframe,
                             fetch_indicators=True,  # Enable for pattern discovery
