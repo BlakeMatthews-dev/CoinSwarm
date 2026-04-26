@@ -1,23 +1,26 @@
 """
 Crucible Entry Service - Handle agent entry into Crucible.
 
-Entry eligibility (first entry) - EITHER condition qualifies:
-- Generation >= 3 (evolved agents have battle-tested traits), OR
-- Level >= dynamic threshold (starts at 5, scales up as crucible fills)
+Graduation gate (docs/CRUCIBLE.md:91-106) — ALL conditions must be met:
+  1. Top quintile in overall ranking AND >= 2 regimes (promotion_validator)
+  2. fitness_score >= 60
+  3. sortino_ratio >= 0.5  (alpha proxy: proven risk-adjusted outperformance)
+  4. backtest_count >= 30
 
-Dynamic threshold scaling (for level-based entry):
-- Starts at level 5 to seed system quickly
-- Scales up as more entries accumulate (10 entries -> level 10, 50 -> level 15)
-- Every 50 additional entries, threshold increases by 5 (max 30)
+Dynamic threshold scaling (MEMORY_WISDOM.md:136-143):
+  0-9 entries → level 5, 10-49 → 10, 50-99 → 15, 100-149 → 20,
+  150-199 → 25, 200+ → 30 (max).
 
-Subsequent entries: Every 5 levels after first entry (all generations).
-
-Creates a frozen snapshot of agent for mass walk-forward validation.
-Also creates an AgentTemplate for coach system to copy from.
+On graduation:
+  - Frozen CrucibleEntry snapshot + AgentTemplate created.
+  - Original BacktestAgent is soft-retired (status="retired").
+  - 2 children spawned from the retiring agent with 5% trait mutation
+    so the evolutionary line continues.
 """
 
+import random
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import func
@@ -32,6 +35,54 @@ from ...Validation.promotion_validator import (
     validate_promotion_eligibility,
 )
 from ..Models.crucible_models import CrucibleEntry
+
+# =============================================================================
+# Pure-function helpers (no DB — testable without session)
+# =============================================================================
+
+GRADUATION_FITNESS_FLOOR = 60.0
+GRADUATION_SORTINO_FLOOR = 0.5
+GRADUATION_BACKTEST_FLOOR = 30
+
+GRADUATION_CHILD_COUNT = 2
+GRADUATION_MUTATION_RATE = 0.05
+
+
+def meets_graduation_gate(agent: "Agent") -> tuple[bool, str]:
+    """
+    Check the 4-condition graduation gate (docs/CRUCIBLE.md:91-106).
+
+    Returns (ok, reason_if_not_ok).
+    """
+    fitness = float(agent.fitness_score or 0)
+    if fitness < GRADUATION_FITNESS_FLOOR:
+        return False, f"fitness {fitness:.1f} < {GRADUATION_FITNESS_FLOOR}"
+
+    sortino = agent.sortino_ratio
+    if sortino is None or sortino < GRADUATION_SORTINO_FLOOR:
+        return False, f"sortino {sortino} < {GRADUATION_SORTINO_FLOOR} (alpha proxy)"
+
+    bc = agent.backtest_count or 0
+    if bc < GRADUATION_BACKTEST_FLOOR:
+        return False, f"backtest_count {bc} < {GRADUATION_BACKTEST_FLOOR}"
+
+    return True, ""
+
+
+def apply_trait_mutation(traits: dict, rate: float = GRADUATION_MUTATION_RATE) -> dict:
+    """
+    Apply Gaussian mutation to numeric trait values.
+
+    Non-numeric values are copied unchanged.
+    """
+    mutated = {}
+    for key, val in traits.items():
+        if isinstance(val, (int, float)) and val != 0:
+            noise = val * rate * random.gauss(0, 1)
+            mutated[key] = val + noise
+        else:
+            mutated[key] = val
+    return mutated
 
 
 class CrucibleEntryService:
@@ -99,7 +150,7 @@ class CrucibleEntryService:
         )
         overall_ranking = overall_ranking_result.scalars().all()
 
-        # Validate promotion eligibility using new rules
+        # Validate promotion eligibility (quintile + generation + backtest windows)
         is_valid, error_msg = validate_promotion_eligibility(
             agent=agent.model_dump(),
             ranking=[a.model_dump() for a in overall_ranking],
@@ -108,6 +159,12 @@ class CrucibleEntryService:
 
         if not is_valid:
             print(f"[Crucible] Agent {agent_id[:8]} not eligible: {error_msg}")
+            return None
+
+        # 4-condition graduation gate (docs/CRUCIBLE.md:91-106)
+        gate_ok, gate_reason = meets_graduation_gate(agent)
+        if not gate_ok:
+            print(f"[Crucible] Agent {agent_id[:8]} failed graduation gate: {gate_reason}")
             return None
 
         # Check if already in queue (subsequent entries)
@@ -136,7 +193,7 @@ class CrucibleEntryService:
             starting_balance=50000.0,
             current_balance=50000.0,
             status="pending",
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(UTC),
         )
 
         session.add(entry)
@@ -155,7 +212,7 @@ class CrucibleEntryService:
             overall_fitness=Decimal(str(agent.fitness_score or 0)),
             regime_scores=agent.fitness_by_regime.copy() if agent.fitness_by_regime else {},
             times_copied=0,
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(UTC),
         )
 
         # Validate template
@@ -174,9 +231,59 @@ class CrucibleEntryService:
         await session.commit()
         await session.refresh(entry)
 
-        reason = f"gen {generation} (eligible)"
-        print(f"[Crucible] Agent {agent_id[:8]} entered Crucible ({reason}) -> Template {template.template_id[:8]}")
+        # Post-graduation lifecycle (docs/CRUCIBLE.md:149-173):
+        # 1. Soft-retire the original BacktestAgent — the frozen snapshot takes over
+        # 2. Spawn GRADUATION_CHILD_COUNT children with 5% trait mutation
+        #    so the evolutionary line continues while the snapshot is tested
+        children_spawned = await self._retire_and_spawn_children(session, agent, entry.id)
+
+        print(
+            f"[Crucible] Agent {agent_id[:8]} entered Crucible (gen {generation}) "
+            f"-> Template {template.template_id[:8]}, "
+            f"retired original, spawned {children_spawned} children"
+        )
         return entry
+
+    async def _retire_and_spawn_children(
+        self,
+        session: AsyncSession,
+        agent: "Agent",
+        entry_id: int,
+        count: int = GRADUATION_CHILD_COUNT,
+    ) -> int:
+        """
+        Soft-retire a graduating BacktestAgent and spawn count children from it.
+
+        Children inherit traits + patterns with GRADUATION_MUTATION_RATE noise.
+        Returns the number of children actually created.
+        """
+        # Soft-retire the original
+        agent.status = "retired"
+        agent.is_active = False
+        session.add(agent)
+
+        now = datetime.now(UTC)
+        created = 0
+        for i in range(count):
+            mutated_traits = apply_trait_mutation(agent.traits or {})
+            child = Agent(
+                agent_id=str(uuid.uuid4()),
+                name=f"{agent.name or 'Agent'}-G{(agent.generation or 1) + 1}-{i + 1}",
+                level=1,
+                generation=(agent.generation or 1) + 1,
+                status="active",
+                traits=mutated_traits,
+                assigned_patterns=agent.assigned_patterns.copy() if agent.assigned_patterns else {},
+                pattern_weights=agent.pattern_weights.copy() if agent.pattern_weights else {},
+                parent_a_id=agent.agent_id,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(child)
+            created += 1
+
+        await session.commit()
+        return created
 
     async def get_pending_entries(self, session: AsyncSession) -> list[CrucibleEntry]:
         """Get all entries waiting to be tested."""

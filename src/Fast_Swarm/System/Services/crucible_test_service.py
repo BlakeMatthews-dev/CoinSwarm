@@ -8,7 +8,7 @@ NOTE: Uses the SAME fitness formula as the main backtest service.
 The Crucible is just a more rigorous backtest, not a different scoring system.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,7 +51,7 @@ class CrucibleTestService:
 
         # Update status
         entry.status = "running"
-        entry.started_at = datetime.utcnow()
+        entry.started_at = datetime.now(UTC)
         session.add(entry)
         await session.commit()
 
@@ -97,7 +97,7 @@ class CrucibleTestService:
             # Crucible tests generalization: multi-timeframe on recent 6-month data
             from datetime import timedelta
 
-            oos_cutoff = datetime.utcnow() - timedelta(days=180)
+            oos_cutoff = datetime.now(UTC) - timedelta(days=180)
             crucible_timeframes = ["1m", "5m", "15m", "1h", "4h", "1d"]
 
             all_trades = []
@@ -120,7 +120,7 @@ class CrucibleTestService:
             entry.overall_fitness = metrics["overall_fitness"]
             entry.regime_scores = metrics["regime_scores"]
             entry.status = "completed"
-            entry.completed_at = datetime.utcnow()
+            entry.completed_at = datetime.now(UTC)
 
             # Calculate final balance (relative to metrics)
             entry.current_balance = self.starting_balance * (1 + (metrics["total_pnl_pct"] / 100))
