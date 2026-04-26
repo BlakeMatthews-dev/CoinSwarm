@@ -7,8 +7,11 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
+
+logger = logging.getLogger(__name__)
 from datetime import UTC, timedelta
 from pathlib import Path
 
@@ -316,7 +319,7 @@ async def paper_trading_loop():
     """
     Background loop that evaluates paper trading agents against live market data.
 
-    Runs every 60 seconds (1 candle on 1m timeframe).
+    Runs every 15 seconds (evaluates on 1m candles for fast signals).
     Gets latest enriched candle from DB, evaluates patterns, places trades.
 
     Note: Bear protection is checked inside evaluate_and_trade() - agents in
@@ -497,8 +500,8 @@ async def lifespan(app: FastAPI):
     try:
         await init_window_pool(seed=42)
     except Exception as e:
-        print(f"[Startup] WARNING: Window pool init failed: {e}")
-        print("[Startup] Backtests will fail until window pool is initialized")
+        print(f"[ERROR] Window pool init failed, cannot start: {e}")
+        raise RuntimeError(f"Window pool initialization failed: {e}") from e
 
     # 2. Configure symbols
     symbols = {"binance": ["BTCUSDT", "ETHUSDT", "SOLUSDT"], "coinbase": ["BTC-USD", "ETH-USD"]}
@@ -560,30 +563,41 @@ async def lifespan(app: FastAPI):
 
     await taskmaster.start_monitoring()
 
+    # Track background tasks for graceful shutdown
+    background_tasks: list[asyncio.Task] = []
+
     # 7. Start Window Pool Refresh Loop (daily at 3am, low impact)
     print("[Startup] Starting window pool refresh loop...")
-    asyncio.create_task(window_pool_refresh_loop())
+    background_tasks.append(asyncio.create_task(window_pool_refresh_loop()))
 
-    # 8. Start Paper Trading Loop (evaluates agents every 60s)
+    # 8. Start Paper Trading Loop (evaluates agents every 15s)
     print("[Startup] Starting paper trading loop...")
-    asyncio.create_task(paper_trading_loop())
+    background_tasks.append(asyncio.create_task(paper_trading_loop()))
 
     # 9. Start Sentiment Collector (Fear & Greed backfill + 4h refresh)
     print("[Startup] Starting sentiment collector...")
     from Fast_Swarm.Infrastructure.Services.sentiment_collector import sentiment_collector_loop
 
-    asyncio.create_task(sentiment_collector_loop())
+    background_tasks.append(asyncio.create_task(sentiment_collector_loop()))
 
     # 10. Start Hivemind Scheduler (coopetition loop -- gated behind HIVEMIND_ENABLED=true)
     print(f"[Startup] Starting hivemind scheduler (HIVEMIND_ENABLED={os.getenv('HIVEMIND_ENABLED', 'false')})...")
     from Fast_Swarm.Agents.Hivemind.Services.hivemind_scheduler_service import hivemind_scheduler_loop
 
-    asyncio.create_task(hivemind_scheduler_loop())
+    background_tasks.append(asyncio.create_task(hivemind_scheduler_loop()))
 
     yield
 
     # Shutdown logic
     print("Shutting down...")
+
+    # Cancel tracked background tasks
+    for task in background_tasks:
+        task.cancel()
+    results = await asyncio.gather(*background_tasks, return_exceptions=True)
+    for task, result in zip(background_tasks, results):
+        if isinstance(result, Exception) and not isinstance(result, asyncio.CancelledError):
+            logger.warning(f"Background task error during shutdown: {result}")
 
     # Stop taskmaster first (stops monitoring)
     await taskmaster.stop_monitoring()

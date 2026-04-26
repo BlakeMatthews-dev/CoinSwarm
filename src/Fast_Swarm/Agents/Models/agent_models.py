@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -27,9 +27,9 @@ class Agent(SQLModel, table=True):
     status: str = Field(default="active")
 
     # JSONB fields
-    traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
-    assigned_patterns: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
-    pattern_weights: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
+    traits: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
+    assigned_patterns: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
+    pattern_weights: dict[str, float] = Field(default_factory=dict, sa_column=Column(JSONB))
 
     parent_a_id: str | None = None
     parent_b_id: str | None = None
@@ -37,11 +37,11 @@ class Agent(SQLModel, table=True):
 
     fitness_score: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(18, 8)))
     fitness_by_regime: dict[str, Any] = Field(
-        default={}, sa_column=Column(JSONB)
+        default_factory=dict, sa_column=Column(JSONB)
     )  # {"regime": {"fitness": float, "trades": int, "win_rate": float}, ...}
     # 2D fitness matrix: regime x timeframe for heatmap display
     # {"crash": {"1m": 45.2, "1h": 52.1}, "bull": {"1m": 84.0, "15m": 70.0}, ...}
-    fitness_matrix: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+    fitness_matrix: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
     elo_rating: Decimal = Field(default=Decimal("1500"), sa_column=Column(Numeric(12, 4)))
     total_trades: int = Field(default=0)
     winning_trades: int = Field(default=0)
@@ -58,7 +58,7 @@ class Agent(SQLModel, table=True):
     last_backtest_at: datetime | None = None
 
     created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     class Config:
         arbitrary_types_allowed = True
@@ -90,7 +90,7 @@ class CullAgentsResponse(SQLModel):
 
     culled: int
     survived: int
-    culled_agents: list[str] = []
+    culled_agents: list[str] = Field(default_factory=list)
 
 
 class CullDryRunResponse(SQLModel):
@@ -109,8 +109,8 @@ class BacktestStatusResponse(SQLModel):
     progress: int = 0
     total: int = 0
     current_agent: str | None = None
-    completed: list[dict] = []
-    errors: list[str] = []
+    completed: list[dict] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
 
 
 # =============================================================================

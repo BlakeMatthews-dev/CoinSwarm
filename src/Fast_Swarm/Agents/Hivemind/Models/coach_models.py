@@ -481,6 +481,65 @@ class ELOTransfer(SQLModel, table=True):
 
 
 # =============================================================================
+# HivemindTrader (three-stage lifecycle: BacktestAgent → CrucibleTemplate → HivemindTrader)
+# coach-system-design.md:112-202
+# =============================================================================
+
+
+class HivemindTrader(SQLModel, table=True):
+    """
+    HivemindTrader: a CrucibleTemplate copy on a coach's active roster.
+
+    Lifecycle (coach-system-design.md:159-167):
+      1. BacktestAgent reaches level threshold → graduates to CrucibleTemplate
+      2. Coach selects template → instantiates HivemindTrader (this model)
+      3. Trader votes, accumulates ELO, traits can drift (TraitDriftStrategy)
+      4. On death → snapshot back to template library IF traits drifted
+
+    Death conditions:
+      - ELO falls below coach's min_trader_elo threshold (default 1200)
+      - Coach dies (all traders snapshot back)
+      - Manual retirement by coach
+
+    original_traits is an immutable snapshot taken at instantiation; it is
+    the reference baseline for drift detection and is NEVER updated after
+    creation.  current_traits drifts via TraitDriftStrategy.
+    """
+
+    __tablename__ = "hivemind_traders"
+
+    id: int | None = Field(default=None, primary_key=True)
+    instance_id: str = Field(default_factory=lambda: str(uuid.uuid4()), unique=True, index=True)
+
+    # ORIGIN — immutable snapshot at instantiation
+    template_id: str = Field(index=True, foreign_key="agent_templates.template_id")
+    coach_id: str = Field(index=True, foreign_key="coaches.coach_id")
+    original_traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+    original_patterns: list[str] = Field(default=[], sa_column=Column(JSONB))
+
+    # CURRENT STATE — may drift via TraitDriftStrategy
+    current_traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+
+    # Performance
+    elo_rating: Decimal = Field(default=Decimal("1500.0"), sa_column=Column(Numeric(12, 4)))
+    elo_peak: Decimal = Field(default=Decimal("1500.0"), sa_column=Column(Numeric(12, 4)))
+    elo_games: int = Field(default=0)
+    total_trades: int = Field(default=0)
+    winning_trades: int = Field(default=0)
+    total_pnl_pct: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(12, 4)))
+    # live_regime_scores accumulates real trade outcomes; diverges from
+    # template.regime_scores which was scored on historical backtest data.
+    live_regime_scores: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
+
+    # Lifecycle
+    status: str = Field(default="active")  # active | benched | retired | dead
+    status_reason: str | None = None
+
+    acquired_at: datetime = Field(default_factory=datetime.utcnow)
+    retired_at: datetime | None = None
+
+
+# =============================================================================
 # Response Models (Pydantic only, not DB tables)
 # =============================================================================
 
