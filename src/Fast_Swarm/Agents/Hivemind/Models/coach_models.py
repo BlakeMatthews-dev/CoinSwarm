@@ -80,6 +80,23 @@ COACH_TRAIT_CONFIGS = {
     "roster_size_preference": {"min": 3.0, "max": 7.0, "mutation_std": 0.5},
 }
 
+# Archetype-specific trait configs (layer-5-6-7-implementation.md:380-437)
+# All 8 traits bounded [0, 1] — directly control LLM roster decision behaviour.
+SHORT_TERM_TRAIT_CONFIGS = {
+    "diversity_preference": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "risk_tolerance": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "regime_sensitivity": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "swap_frequency": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "patience": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "recency_weight": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "consistency_weight": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "regime_match_weight": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+}
+
+ARCHETYPE_TRAIT_CONFIGS: dict[str, dict] = {
+    "short_term": SHORT_TERM_TRAIT_CONFIGS,
+}
+
 
 # =============================================================================
 # Constants
@@ -88,7 +105,11 @@ COACH_TRAIT_CONFIGS = {
 COACH_STARTING_ELO = 1500.0
 COACH_CLONE_THRESHOLD = 1800.0
 COACH_DEATH_THRESHOLD = 1200.0
-COACH_POPULATION_TARGET = 100
+# Population range (design doc: "30-50 for max chaos").
+# COACH_POPULATION_TARGET is the default bootstrap count.
+COACH_POPULATION_MIN = 30
+COACH_POPULATION_MAX = 50
+COACH_POPULATION_TARGET = 40
 
 AGENT_STARTING_ELO = 1500.0
 AGENT_CLONE_THRESHOLD = 1800.0
@@ -97,6 +118,8 @@ AGENT_DEATH_THRESHOLD = 1200.0
 ELO_K_BASE = 32
 BACKTEST_ELO_TAX = 5.0  # Flat tax per backtest, split across trio
 HOLD_MISS_THRESHOLD = 0.01  # 1% - HOLD only wrong if missed > this
+ELO_MIN = 100.0  # Shared floor — keeps ELO positive, reduces zero-sum violations
+ELO_MAX = 3000.0  # Shared ceiling — prevents runaway ELO inflation
 
 TRIO_ELO_GAP_THRESHOLD = 300.0  # Regroup if gap exceeds this
 
@@ -173,6 +196,11 @@ class Coach(SQLModel, table=True):
     # Lineage
     generation: int = Field(default=0)
     parent_id: str | None = None
+
+    # Archetype — determines which data timescale the coach operates on.
+    # Only "short_term" is implemented; Rapid/Momentum/Position are future.
+    # (coach-system-design.md:56-93)
+    archetype: str = Field(default="short_term")
 
     # THE SINGLE METRIC THAT RULES EVERYTHING
     elo_rating: Decimal = Field(default=Decimal("1500.0"), sa_column=Column(Numeric(12, 4)))
@@ -351,6 +379,17 @@ class Trio(SQLModel, table=True):
 
     created_at: datetime = Field(default_factory=datetime.utcnow)
     disbanded_at: datetime | None = None
+
+    # Prevent same coach appearing twice in the same trio row.
+    # NOTE: Preventing a coach from appearing in multiple *active* trios
+    # requires application-level enforcement (partial unique index or
+    # upsert guard) since SQLModel/Postgres partial indexes on three
+    # columns with status filtering are not expressible here.
+    __table_args__ = (
+        CheckConstraint("coach_id_1 != coach_id_2", name="trio_distinct_1_2"),
+        CheckConstraint("coach_id_1 != coach_id_3", name="trio_distinct_1_3"),
+        CheckConstraint("coach_id_2 != coach_id_3", name="trio_distinct_2_3"),
+    )
 
     def needs_regrouping(self, coaches: list[Coach]) -> bool:
         """Check if ELO gap exceeds threshold."""

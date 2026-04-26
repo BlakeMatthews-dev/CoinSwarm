@@ -114,6 +114,15 @@ async def hivemind_scheduler_loop() -> None:
         logger.info("[Hivemind] Disabled. Set HIVEMIND_ENABLED=true to activate.")
         return
 
+    # Coaches operate in paper trading, not backtesting.
+    # Require PAPER_TRADING_ACTIVE=true to allow coach bootstrap and lifecycle.
+    if os.getenv("PAPER_TRADING_ACTIVE", "false").lower() != "true":
+        logger.info(
+            "[Hivemind] PAPER_TRADING_ACTIVE is not set — coach lifecycle will not start. "
+            "Set PAPER_TRADING_ACTIVE=true when the system is in paper-trading mode."
+        )
+        return
+
     logger.info("[Hivemind] Enabled. Starting scheduler (tick=%ds).", _TICK_SECONDS)
 
     tick: int = 0

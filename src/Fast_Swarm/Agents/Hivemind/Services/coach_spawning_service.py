@@ -24,8 +24,11 @@ from sqlmodel import func, select
 
 from ...Models.agent_models import Agent
 from ..Models.coach_models import (
+    ARCHETYPE_TRAIT_CONFIGS,
     COACH_CLONE_THRESHOLD,
     COACH_DEATH_THRESHOLD,
+    COACH_POPULATION_MAX,
+    COACH_POPULATION_MIN,
     COACH_POPULATION_TARGET,
     COACH_STARTING_ELO,
     COACH_TRAIT_CONFIGS,
@@ -127,6 +130,23 @@ def generate_random_traits() -> dict[str, float]:
     return traits
 
 
+def generate_archetype_traits(archetype: str = "short_term") -> dict[str, float]:
+    """
+    Generate random traits for a specific coach archetype.
+
+    Uses the archetype's declared trait config (ARCHETYPE_TRAIT_CONFIGS).
+    Falls back to generate_random_traits() for unknown archetypes.
+    """
+    configs = ARCHETYPE_TRAIT_CONFIGS.get(archetype)
+    if configs is None:
+        return generate_random_traits()
+
+    traits: dict[str, float] = {}
+    for trait_name, config in configs.items():
+        traits[trait_name] = random.uniform(config["min"], config["max"])
+    return traits
+
+
 def mutate_traits(parent_traits: dict[str, float]) -> dict[str, float]:
     """
     Mutate parent traits with gaussian noise.
@@ -215,6 +235,7 @@ async def spawn_coach(
     traits: dict[str, float] | None = None,
     parent_id: str | None = None,
     generation: int = 0,
+    archetype: str = "short_term",
 ) -> Coach:
     """
     Spawn a new coach with random or specified traits.
@@ -222,9 +243,10 @@ async def spawn_coach(
     Args:
         session: Database session
         name: Coach name (generated if not provided)
-        traits: Coach traits (random if not provided)
+        traits: Coach traits (archetype-generated if not provided)
         parent_id: Parent coach ID (for clones)
         generation: Generation number
+        archetype: Coach data-timescale archetype (default: "short_term")
 
     Returns:
         Created Coach object
@@ -234,8 +256,9 @@ async def spawn_coach(
         name=name or generate_coach_name(),
         generation=generation,
         parent_id=parent_id,
+        archetype=archetype,
         elo_rating=Decimal(str(COACH_STARTING_ELO)),
-        traits=traits or generate_random_traits(),
+        traits=traits or generate_archetype_traits(archetype),
         status="active",
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
@@ -578,11 +601,17 @@ async def check_and_process_clones(
 
     cloned = []
     for parent in coaches_to_clone:
+        last_clone_str = parent.traits.get("_last_cloned_ts") if parent.traits else None
+        if last_clone_str:
+            last_clone = datetime.fromisoformat(last_clone_str)
+            hours_since = (datetime.utcnow() - last_clone).total_seconds() / 3600
+            if hours_since < 24:
+                continue
+
         child, _ = await clone_coach(session, parent)
         cloned.append((parent, child))
 
-        # Reset parent ELO to prevent immediate re-clone
-        # (They keep their ELO but it's tracked they cloned)
+        parent.traits["_last_cloned_ts"] = datetime.utcnow().isoformat()
         parent.updated_at = datetime.utcnow()
         session.add(parent)
 
@@ -622,33 +651,38 @@ async def check_and_process_deaths(
 async def bootstrap_coach_population(
     session: AsyncSession,
     count: int | None = None,
+    archetype: str = "short_term",
 ) -> list[Coach]:
     """
-    Bootstrap the initial coach population.
+    Bootstrap the initial coach population (paper-trading only).
 
-    Called once at system startup if no coaches exist.
+    Called once from the hivemind scheduler when PAPER_TRADING_ACTIVE=true.
+    Never called from the backtest orchestrator.
 
     Args:
         session: Database session
-        count: Number to spawn (defaults to COACH_POPULATION_TARGET)
+        count: Target population (default: COACH_POPULATION_TARGET = 40).
+               Clamped to [COACH_POPULATION_MIN, COACH_POPULATION_MAX].
+        archetype: Coach archetype — only "short_term" implemented.
 
     Returns:
-        List of spawned coaches
+        List of newly spawned coaches (empty if population already at target).
     """
-    count = count or COACH_POPULATION_TARGET
+    target = max(COACH_POPULATION_MIN, min(COACH_POPULATION_MAX, count or COACH_POPULATION_TARGET))
 
     # Check if coaches already exist
     existing_result = await session.exec(select(func.count(Coach.id)).where(Coach.status == "active"))
     existing = existing_result.one()
 
-    if existing >= count:
+    if existing >= target:
         return []
 
-    to_spawn = count - existing
+    to_spawn = target - existing
     spawned = []
 
     for _ in range(to_spawn):
-        coach, _ = await spawn_coach_with_roster(session)
+        traits = generate_archetype_traits(archetype)
+        coach, _ = await spawn_coach_with_roster(session, traits=traits)
         spawned.append(coach)
 
     return spawned
