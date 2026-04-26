@@ -16,7 +16,7 @@ from decimal import Decimal
 from enum import Enum, StrEnum
 from typing import Any
 
-from sqlalchemy import Numeric
+from sqlalchemy import CheckConstraint, Numeric
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -186,6 +186,15 @@ class Coach(SQLModel, table=True):
     #   specialist_preference: 0.0-1.0 (prefer specialists vs generalists)
     #   patience: 0.0-1.0 (how long to hold positions)
     #   roster_size_preference: 3.0-7.0 (target roster size)
+
+    # Roster slot composition — evolvable (coach-system-design.md:341-344)
+    # Maps SlotType name (str) → requested count.
+    # Un-implemented slot types fall back to TRADER in get_active_providers().
+    # Default: 5 TRADER slots, all others 0.
+    slot_allocations: dict[str, int] = Field(
+        default={"trader": 5, "sentiment": 0, "risk": 0, "macro": 0, "orderflow": 0},
+        sa_column=Column(JSONB),
+    )
 
     # Current beliefs (updated by Coach LLM)
     current_regime_belief: str = Field(default="unknown")
