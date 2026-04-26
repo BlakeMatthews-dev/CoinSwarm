@@ -14,12 +14,15 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-from Fast_Swarm.Backtest.Services.backtest_service import (
-    calculate_backtest_metrics,
-    calculate_metrics_by_regime,
-)
+from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
 from Fast_Swarm.local_agents.backtest.engine import create_backtest_engine
 from Fast_Swarm.local_agents.core.state import AgentRecord
+from Fast_Swarm.Metrics.metrics_engine import (
+    calculate_calmar,
+    calculate_max_drawdown,
+    calculate_sharpe,
+    calculate_sortino,
+)
 
 from ..Models.crucible_models import CrucibleEntry
 
@@ -190,8 +193,9 @@ class CrucibleTestService:
         """
         Calculate metrics for Crucible snapshots.
 
-        Uses the SAME fitness formula as the main backtest service.
-        The Crucible is just a more rigorous backtest across all assets/regimes.
+        Uses the SAME fitness pipeline as the production backtest service
+        (Agents.Services.backtest_service): QuantStats-backed Sharpe/Sortino/Calmar
+        and the 100-point fitness model from fitness_service.calculate_fitness.
         """
         if not trades:
             return {
@@ -201,41 +205,89 @@ class CrucibleTestService:
                 "metrics": {},
             }
 
-        # Use the standard backtest metrics (same as everywhere else)
-        metrics = calculate_backtest_metrics(trades)
+        import math
+        from collections import defaultdict
 
-        # Calculate overall fitness using the standard formula
-        # fitness = (sharpe * 10) + (win_rate * 50) + (roi / 100 * 20) - (max_dd / 100 * 10)
-        sharpe = metrics.get("sharpe_ratio", 0) or 0
-        win_rate = metrics.get("win_rate", 0) or 0
-        roi = metrics.get("total_roi_pct", 0) or 0
-        max_dd = metrics.get("max_drawdown_pct", 0) or 0
+        finite_trades = [t for t in trades if t.pnl_pct is not None and math.isfinite(t.pnl_pct)]
 
-        overall_fitness = (sharpe * 10) + (win_rate * 50) + (roi / 100 * 20) - (max_dd / 100 * 10)
-        overall_fitness = max(0.0, min(100.0, overall_fitness))
+        total_trades = len(trades)
+        wins = sum(1 for t in finite_trades if t.pnl_pct > 0)
+        win_rate = wins / total_trades if total_trades > 0 else 0
 
-        # Build regime map from trade data
-        regime_map = {}
-        for trade in trades:
-            trade_id = getattr(trade, "trade_id", None)
-            regime = getattr(trade, "regime", "unknown")
-            if trade_id:
-                regime_map[trade_id] = regime.lower() if regime else "unknown"
+        returns = [t.pnl_pct for t in finite_trades]
+        returns_decimal = [r / 100.0 for r in returns]
 
-        # Calculate per-regime fitness using standard formula
-        regime_metrics = calculate_metrics_by_regime(trades, regime_map)
+        sharpe = calculate_sharpe(returns_decimal) if len(returns) > 1 else 0.0
+        sortino = calculate_sortino(returns_decimal) if len(returns) > 1 else 0.0
+        max_dd = calculate_max_drawdown(returns_decimal) * 100
+        calmar = calculate_calmar(returns_decimal) if len(returns) > 1 else 0.0
+        total_roi_pct = sum(returns)
 
-        # Extract just the fitness scores for each regime
-        regime_scores = {
-            "bull": regime_metrics.get("bull", {}).get("fitness", 0.0),
-            "bear": regime_metrics.get("bear", {}).get("fitness", 0.0),
-            "chop": regime_metrics.get("chop", {}).get("fitness", 0.0),
-            "lowvol": regime_metrics.get("lowvol", {}).get("fitness", 0.0),
+        trade_data_list = [
+            TradeData(
+                pnl=t.pnl_pct,
+                pnl_pct=t.pnl_pct,
+                is_win=(t.pnl_pct > 0) if t.pnl_pct else False,
+                entry_price=getattr(t, "entry_price", 0.0) or 0.0,
+                exit_price=getattr(t, "exit_price", 0.0) or 0.0,
+                size=getattr(t, "size", 0.0) or 0.0,
+            )
+            for t in finite_trades
+            if t.pnl_pct is not None
+        ]
+
+        if trade_data_list:
+            fitness_result = calculate_fitness(trade_data_list)
+            overall_fitness = fitness_result.fitness_score
+        else:
+            overall_fitness = 0.0
+
+        metrics = {
+            "total_trades": total_trades,
+            "win_rate": win_rate,
+            "sharpe_ratio": sharpe,
+            "sortino_ratio": sortino,
+            "calmar_ratio": calmar,
+            "max_drawdown_pct": max_dd,
+            "total_roi_pct": total_roi_pct,
         }
+
+        by_regime: dict[str, list] = defaultdict(list)
+        for trade in trades:
+            regime = getattr(trade, "regime", None) or getattr(trade, "_window_regime", "unknown")
+            regime = regime.lower() if regime else "unknown"
+            by_regime[regime].append(trade)
+
+        regime_scores = {"bull": 0.0, "bear": 0.0, "chop": 0.0, "lowvol": 0.0}
+        for regime, regime_trades in by_regime.items():
+            if len(regime_trades) < 5:
+                continue
+            regime_finite = [t for t in regime_trades if t.pnl_pct is not None and math.isfinite(t.pnl_pct)]
+            if not regime_finite:
+                continue
+            regime_td = [
+                TradeData(
+                    pnl=t.pnl_pct,
+                    pnl_pct=t.pnl_pct,
+                    is_win=(t.pnl_pct > 0) if t.pnl_pct else False,
+                    entry_price=getattr(t, "entry_price", 0.0) or 0.0,
+                    exit_price=getattr(t, "exit_price", 0.0) or 0.0,
+                    size=getattr(t, "size", 0.0) or 0.0,
+                )
+                for t in regime_finite
+                if t.pnl_pct is not None
+            ]
+            if regime_td:
+                regime_result = calculate_fitness(regime_td)
+                fitness = regime_result.fitness_score
+            else:
+                fitness = 0.0
+            if regime in regime_scores:
+                regime_scores[regime] = fitness
 
         return {
             "overall_fitness": overall_fitness,
-            "total_pnl_pct": metrics.get("total_roi_pct", 0.0),
+            "total_pnl_pct": total_roi_pct,
             "regime_scores": regime_scores,
-            "metrics": metrics,  # Include full metrics for transparency
+            "metrics": metrics,
         }

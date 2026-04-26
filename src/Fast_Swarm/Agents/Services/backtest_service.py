@@ -19,6 +19,8 @@ from sqlmodel import select
 # Add local_agents to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "local_agents"))
 
+from dataclasses import dataclass
+
 from Fast_Swarm.local_agents.backtest.data import OHLCVLoader, preload_candles_for_windows
 from Fast_Swarm.local_agents.backtest.engine import BacktestConfig, LocalBacktestEngine
 from Fast_Swarm.local_agents.core.canonical_periods import (
@@ -36,6 +38,17 @@ from ...Validation.backtesting_validator import (
 )
 from ..Models.agent_models import Agent
 from .fitness_service import TradeData, calculate_fitness
+
+
+@dataclass
+class WindowAdapter:
+    symbol: str
+    timeframe: str
+    start_ts: int
+    end_ts: int
+
+
+FRESH_SPAWN_GENERATION = 1
 
 
 def _extract_pattern_refs(agent) -> tuple[list[dict], list[str]]:
@@ -132,8 +145,7 @@ class AgentBacktestService:
         # OHLCVLoader now uses PostgreSQL - no file path needed
         self.loader = OHLCVLoader()
 
-        # Initialize mutable class attributes
-        self.__class__.REGIME_WEIGHTS = {
+        self.REGIME_WEIGHTS = {
             "bull": 0.5,
             "mild_bull": 0.8,
             "sideways": 2.0,
@@ -147,7 +159,7 @@ class AgentBacktestService:
             "transition": 1.5,
             "random": 1.0,
         }
-        self.__class__.TIMEFRAME_CONFIG = {
+        self.TIMEFRAME_CONFIG = {
             "1m": {"candles": 1440, "label": "1d"},
             "5m": {"candles": 576, "label": "2d"},
             "15m": {"candles": 384, "label": "4d"},
@@ -155,7 +167,7 @@ class AgentBacktestService:
             "4h": {"candles": 180, "label": "30d"},
             "1d": {"candles": 90, "label": "90d"},
         }
-        self.__class__.DEFAULT_TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"]
+        self.DEFAULT_TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"]
 
     async def _get_windows_from_pool(
         self,
@@ -381,15 +393,6 @@ class AgentBacktestService:
             # Preload candle data for this agent's windows
             preloaded_candles = {}
             if all_windows:
-                from dataclasses import dataclass
-
-                @dataclass
-                class WindowAdapter:
-                    symbol: str
-                    timeframe: str
-                    start_ts: int
-                    end_ts: int
-
                 window_adapters = [
                     WindowAdapter(
                         symbol=w["asset"],
@@ -519,15 +522,34 @@ class AgentBacktestService:
                         }
                         window_trades = engine.run(agent=agent_record, dataset=dataset)
 
-                        # Keep trades only for persistence (not for re-calculating metrics)
-                        all_trades.extend(window_trades)
+                        benchmark_pct = 0.0
+                        try:
+                            cache_key = f"{window['asset']}_{window_tf}"
+                            if preloaded_candles and cache_key in preloaded_candles:
+                                wdf = preloaded_candles[cache_key]
+                                wdf_window = wdf[
+                                    (wdf["timestamp"] >= window["start_ts"]) & (wdf["timestamp"] <= window["end_ts"])
+                                ]
+                                if len(wdf_window) >= 2:
+                                    first_close = float(wdf_window.iloc[0]["close"])
+                                    last_close = float(wdf_window.iloc[-1]["close"])
+                                    if first_close > 0:
+                                        benchmark_pct = ((last_close - first_close) / first_close) * 100
+                        except Exception:
+                            pass
 
                         # Normalize regime name (collapse random_1m, random_1h to "random")
                         raw_regime = window.get("regime", f"random_{window_tf}")
                         regime = "random" if raw_regime.startswith("random_") else raw_regime
 
+                        # Keep trades only for persistence (not for re-calculating metrics)
+                        # Tag each trade with its window's regime so persist gets correct regime per trade
+                        for t in window_trades:
+                            t._window_regime = regime
+                        all_trades.extend(window_trades)
+
                         # Calculate metrics for THIS WINDOW immediately (O(1) per window)
-                        w_metrics = self._calculate_metrics(window_trades)
+                        w_metrics = self._calculate_metrics(window_trades, benchmark_pct=benchmark_pct)
                         window_metrics.append(
                             {
                                 "regime": regime,
@@ -567,16 +589,26 @@ class AgentBacktestService:
                     )
 
                 # Persist trades to backtest_trades_unified table
+                # Group trades by their source window's regime for correct tagging
                 if all_trades:
                     try:
-                        trades_persisted = await persist_trades(
-                            session,
-                            all_trades,
-                            regime=window_metrics[0]["regime"],  # NEW: Pass regime from first window
-                            source="evolution_backtest",
-                            timeframe=timeframe,
-                            fetch_indicators=True,  # Enable for pattern discovery
-                        )
+                        from collections import defaultdict
+
+                        trades_by_regime = defaultdict(list)
+                        for t in all_trades:
+                            trades_by_regime[getattr(t, "_window_regime", "unknown")].append(t)
+
+                        trades_persisted = 0
+                        for regime_key, regime_trades in trades_by_regime.items():
+                            persisted = await persist_trades(
+                                session,
+                                regime_trades,
+                                regime=regime_key,
+                                source="evolution_backtest",
+                                timeframe=timeframe,
+                                fetch_indicators=True,
+                            )
+                            trades_persisted += persisted
                         if trades_persisted == 0 and len(all_trades) > 0:
                             print(
                                 f"[Backtest] WARNING: Agent {agent.agent_id} generated {len(all_trades)} trades "
@@ -792,7 +824,25 @@ class AgentBacktestService:
         sortino = calculate_sortino(returns_decimal) if len(returns) > 1 else None
         max_dd = calculate_max_drawdown(returns_decimal) * 100  # Back to percentage for storage
         calmar = calculate_calmar(returns_decimal)
-        annualized_roi = total_pnl  # Used in fallback fitness and stats output
+        annualized_roi = total_pnl  # Default: raw PnL pct sum (NOT annualized)
+        if finite_trades:
+            try:
+                entry_times = [getattr(t, "entry_timestamp", None) for t in finite_trades]
+                exit_times = [getattr(t, "exit_timestamp", None) for t in finite_trades]
+                valid_entries = [t for t in entry_times if t is not None]
+                valid_exits = [t for t in exit_times if t is not None]
+                if valid_entries and valid_exits:
+                    earliest = min(valid_entries)
+                    latest = max(valid_exits)
+                    span_seconds = latest - earliest
+                    # Handle millisecond timestamps
+                    if span_seconds > 1e10:
+                        span_seconds /= 1000
+                    days_in_window = span_seconds / 86400
+                    if days_in_window > 0:
+                        annualized_roi = total_pnl * (365.0 / days_in_window)
+            except Exception:
+                pass
 
         # Fitness score using the proper 100-point model from fitness_service.py
         # Includes: EV gate, EV multiplier, Sortino, Drawdown, Alpha, etc.
@@ -822,6 +872,10 @@ class AgentBacktestService:
                 (sharpe * 10 if sharpe else 0) + (win_rate * 50) + (annualized_roi / 100 * 20) - (max_dd / 100 * 10)
             )
             fitness = max(0.0, min(100.0, fitness))
+            print(
+                f"[Backtest] [WARN] Fallback fitness used: sharpe={sharpe}, win_rate={win_rate}, "
+                f"roi={annualized_roi}, dd={max_dd} -> fitness={fitness}"
+            )
 
         return {
             "total_trades": total_trades,

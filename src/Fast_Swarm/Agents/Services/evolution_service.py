@@ -599,12 +599,14 @@ class AgentEvolutionService:
         return child.agent_id
 
     def _are_same_lineage(self, agent_a: Agent, agent_b: Agent) -> bool:
-        """Check if two agents share the same lineage."""
-        return (
-            agent_a.agent_id == agent_b.parent_a_id
-            or agent_b.agent_id == agent_a.parent_a_id
-            or (agent_a.parent_a_id is not None and agent_a.parent_a_id == agent_b.parent_a_id)
-        )
+        """Check if two agents share the same lineage (direct parent-child or shared parent)."""
+        a_parents = {agent_a.parent_a_id, agent_a.parent_b_id} - {None}
+        b_parents = {agent_b.parent_a_id, agent_b.parent_b_id} - {None}
+
+        if agent_a.agent_id in b_parents or agent_b.agent_id in a_parents:
+            return True
+
+        return bool(a_parents & b_parents)
 
     async def evolve_generation(
         self,
