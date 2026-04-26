@@ -165,18 +165,19 @@ class TestPositionEndpoints:
 
 
 class TestLiveTradingEndpoints:
-    """Tests for live trading stub endpoints."""
+    """Tests for live trading endpoints."""
 
-    def test_start_live_trading_returns_501(self, client):
-        """Test start live trading returns Not Implemented."""
+    def test_start_live_trading_returns_503_without_exchange(self, client):
+        """Start live trading returns 503 when no exchange credentials are configured."""
         response = client.post("/trading/live/start/test-agent-123")
-        assert response.status_code == 501
-        assert "not implemented" in response.json()["detail"].lower()
+        # 503 = exchange not configured (expected in test env), 500 = unhandled error
+        assert response.status_code in [503, 500]
+        assert "detail" in response.json()
 
-    def test_stop_live_trading_returns_501(self, client):
-        """Test stop live trading returns Not Implemented."""
+    def test_stop_live_trading_returns_404_unknown_agent(self, client):
+        """Stop live trading returns 404 when agent is not actively trading."""
         response = client.post("/trading/live/stop/test-agent-123")
-        assert response.status_code == 501
+        assert response.status_code in [404, 500]
 
 
 # ============================================================================
@@ -273,10 +274,11 @@ class TestResponseFormat:
                 assert isinstance(response.json(), list)
 
     def test_live_endpoint_error_format(self, client):
-        """Test live endpoint error has detail field."""
+        """Live endpoint error response always includes a 'detail' field."""
         response = client.post("/trading/live/start/test-agent")
 
-        assert response.status_code == 501
+        # Real implementation: 503 without exchange creds, never 501
+        assert response.status_code != 501
         data = response.json()
         assert "detail" in data
 

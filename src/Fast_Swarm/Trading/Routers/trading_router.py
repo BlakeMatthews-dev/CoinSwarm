@@ -21,6 +21,10 @@ from sqlmodel import desc, select
 from ...Database import get_session
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
 from ..Models.trading_models import TradingConfig, TradingMode
+from ..Services.agent_live_trading_service import (
+    AgentLiveTradingService,
+    get_live_trading_service,
+)
 from ..Services.agent_paper_trading_service import AgentPaperTradingService
 from ..Services.approval_queue_service import (
     ApprovalQueueService,
@@ -395,52 +399,91 @@ async def force_close_position(
 # =============================================================================
 
 
-@router.post(
-    "/live/start/{agent_id}",
-    summary="Start live trading (NOT IMPLEMENTED - CHECKPOINT)",
-    status_code=501,
-)
-async def start_live_trading(agent_id: str):
-    """
-    Start live trading for an agent.
+class LiveStartRequest(BaseModel):
+    symbols: list[str] = Field(default_factory=lambda: ["BTC-USDT"])
+    max_position_pct: float = Field(default=0.25, ge=0.01, le=0.25)
+    max_daily_trades: int = Field(default=10, ge=1, le=50)
+    use_sandbox: bool = Field(default=False)
 
-    CHECKPOINT: This endpoint is a stub for future implementation.
-    Live trading requires exchange API integration, order execution,
-    and real-time risk management.
+
+@router.post("/live/start/{agent_id}", summary="Start live trading for an agent")
+async def start_live_trading(
+    agent_id: str,
+    request: LiveStartRequest = LiveStartRequest(),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    Start live trading for an agent on Crypto.com.
+
+    Requires CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET to be set.
+    Validates pre-order safety checks before any real order is placed.
 
     Args:
-        agent_id: Agent to start live trading
-
-    Raises:
-        HTTPException 501: Not implemented
+        agent_id: Active agent to trade with.
+        request: Symbols, position limits, sandbox mode.
     """
-    raise HTTPException(
-        status_code=501,
-        detail="Live trading not implemented. This is a checkpoint for MVP. Use /trading/paper/start for paper trading.",
+    service: AgentLiveTradingService = get_live_trading_service()
+
+    if not service.is_ready():
+        initialized = await service.initialize()
+        if not initialized:
+            raise HTTPException(
+                status_code=503,
+                detail="Exchange not configured. Set CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET.",
+            )
+
+    result = await service.start_live_trading(
+        session=session,
+        agent_id=agent_id,
+        symbols=request.symbols,
+        risk_limits={
+            "max_position_pct": request.max_position_pct,
+            "max_daily_trades": request.max_daily_trades,
+        },
     )
 
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
 
-@router.post(
-    "/live/stop/{agent_id}",
-    summary="Stop live trading (NOT IMPLEMENTED - CHECKPOINT)",
-    status_code=501,
-)
+    return result
+
+
+@router.post("/live/stop/{agent_id}", summary="Stop live trading for an agent")
 async def stop_live_trading(agent_id: str):
     """
     Stop live trading for an agent.
 
-    CHECKPOINT: This endpoint is a stub for future implementation.
+    Cancels open orders but does NOT close positions.
+    Close all positions before calling this endpoint.
 
     Args:
-        agent_id: Agent to stop live trading
-
-    Raises:
-        HTTPException 501: Not implemented
+        agent_id: Agent to stop.
     """
-    raise HTTPException(
-        status_code=501,
-        detail="Live trading not implemented. This is a checkpoint for MVP.",
-    )
+    service: AgentLiveTradingService = get_live_trading_service()
+    result = await service.stop_live_trading(agent_id)
+
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+
+    return result
+
+
+@router.get("/live/status", summary="List all actively live-trading agents")
+async def get_live_trading_status():
+    """Return all agents currently running live trades."""
+    service: AgentLiveTradingService = get_live_trading_service()
+    return await service.get_active_agents()
+
+
+@router.get("/live/account", summary="Get live exchange account state")
+async def get_live_account():
+    """Return balances and open positions from the exchange."""
+    service: AgentLiveTradingService = get_live_trading_service()
+
+    if not service.is_ready():
+        raise HTTPException(status_code=503, detail="Exchange not initialized")
+
+    return await service.get_account_state()
 
 
 # =============================================================================

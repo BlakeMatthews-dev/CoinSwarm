@@ -35,6 +35,7 @@ from sqlmodel import select
 from ...Agents.Models.agent_models import Agent
 from ...exchanges.cryptocom_rest import CryptoComRESTClient, create_cryptocom_client
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
+from ...Validation.live_trading_validator import validate_pre_order, validate_slippage
 
 logger = logging.getLogger(__name__)
 
@@ -434,6 +435,31 @@ class AgentLiveTradingService:
         else:
             limit_price = price * (1 - self.LIMIT_BUFFER_PCT)
             exchange_side = "sell"
+
+        # Pre-order safety gate
+        open_count = sum(len(info["positions"]) for info in self.active_agents.values())
+        ok, gate_errors, adjusted_size_usd = validate_pre_order(
+            symbol=symbol,
+            order_size_usd=position_size_usd,
+            limit_price=limit_price,
+            current_price=price,
+            available_balance_usd=balance,
+            total_balance_usd=balance,
+            open_positions_count=open_count,
+            session_pnl_usd=agent_info.get("total_pnl", 0.0),
+        )
+        if not ok:
+            logger.warning(
+                "Pre-order gate rejected entry for agent %s: %s",
+                agent.agent_id[:8],
+                "; ".join(gate_errors),
+            )
+            return {"action": "rejected", "agent_id": agent.agent_id, "reasons": gate_errors}
+
+        # Use adjusted size (may be capped by Kelly validator)
+        size = adjusted_size_usd / price if price > 0 else 0
+        if size <= 0:
+            return {"error": "Position size too small after validation", "agent_id": agent.agent_id}
 
         # Convert symbol to exchange format
         exchange_symbol = self._convert_symbol(symbol)
@@ -889,6 +915,11 @@ class AgentLiveTradingService:
                 if order_info["signal_price"] > 0
                 else 0.0
             )
+
+            # Warn if slippage exceeds tolerance
+            slip_ok, slip_msg = validate_slippage(fill_price, order_info["limit_price"])
+            if not slip_ok:
+                logger.warning("High slippage on fill for %s: %s", symbol, slip_msg)
 
             # Create position tracking
             agent_info["positions"][symbol] = {
