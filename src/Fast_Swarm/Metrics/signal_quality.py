@@ -48,7 +48,7 @@ def calculate_mutual_information(trades: list[dict]) -> float:
         return 0.0
 
     # Bin confidence into quartiles
-    confidences = [t.get("entry_confidence", 0.5) for t in trades]
+    confidences = [t.get("entry_confidence") or 0.5 for t in trades]
     outcomes = [1 if t.get("outcome", 0) > 0 else 0 for t in trades]
 
     # Sort by confidence and split into bins

@@ -503,7 +503,7 @@ class AgentEvolutionService:
         """
         # Use provided Agent objects or fetch by ID (backwards compatible)
         if parent_a is None or parent_b is None:
-            ids = [pid for pid in [parent_a_id, parent_b_id] if pid]
+            ids = [pid for pid in [parent_a_id, parent_b_id] if pid is not None]
             result = await session.exec(select(Agent).where(Agent.agent_id.in_(ids)))
             parents = result.all()
             if len(parents) != 2:
