@@ -68,7 +68,7 @@ async def run_all_pending_crucible_tests(session: AsyncSession = Depends(get_ses
 
 
 @router.get("/wisdom/latest", response_model=list[Wisdom])
-async def get_latest_wisdom(limit: int = 5, session: AsyncSession = Depends(get_session)):
+async def get_latest_wisdom(limit: int = Query(5, ge=1, le=50), session: AsyncSession = Depends(get_session)):
     """Get the latest distilled wisdom from the swarm."""
     return await wisdom_service.get_latest_wisdom(session, limit)
 
@@ -81,7 +81,7 @@ async def get_latest_wisdom(limit: int = 5, session: AsyncSession = Depends(get_
 @router.get("/memory/{agent_id}", tags=["Memory"])
 async def get_agent_memories(
     agent_id: str,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=500),
     memory_type: str | None = None,
     session: AsyncSession = Depends(get_session),
 ):
@@ -176,7 +176,7 @@ async def get_weak_memories(
 
 @router.get("/crucible/leaderboard", tags=["Crucible"])
 async def get_crucible_leaderboard(
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=100),
     session: AsyncSession = Depends(get_session),
 ):
     """

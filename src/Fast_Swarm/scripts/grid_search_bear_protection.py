@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 import importlib.util
 
 from Fast_Swarm.local_agents.backtest.pattern_matcher import PatternMatcher
+from Fast_Swarm.scripts.db_helper import get_connection
 
 spec = importlib.util.spec_from_file_location(
     "canonical_windows", Path(__file__).parent.parent / "Tests" / "Fixtures" / "canonical_windows.py"
@@ -261,11 +262,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 
 def get_agent_from_db():
     """Get Fade_Bold_Switch agent."""
-    import psycopg2
-
-    conn = psycopg2.connect(
-        host="localhost", port="5432", database="coinswarm", user="coinswarm", password="coinswarm_dev_2024"
-    )
+    conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
         SELECT traits, assigned_patterns FROM agents

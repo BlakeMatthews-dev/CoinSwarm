@@ -1,8 +1,11 @@
 """Delete agents without valid pattern conditions."""
 
+import os
+
 from sqlalchemy import create_engine, text
 
-engine = create_engine("postgresql://coinswarm:coinswarm_dev_2024@localhost:5432/coinswarm")
+db_url = os.getenv("DATABASE_URL", "postgresql://coinswarm:coinswarm_dev_2024@localhost:5432/coinswarm")
+engine = create_engine(db_url)
 
 with engine.connect() as conn:
     # Delete agents whose base patterns don't have entry_conditions

@@ -15,7 +15,8 @@ from datetime import datetime
 from pathlib import Path
 
 import httpx
-import psycopg2
+
+from Fast_Swarm.scripts.db_helper import get_connection
 
 # Import from our evaluation module
 from ai_entry_exit_prompts import ENTRY_SYSTEM_PROMPT, format_entry_prompt
@@ -205,7 +206,7 @@ async def main():
     print("=" * 60)
 
     # Connect to DB
-    conn = psycopg2.connect(host="localhost", dbname="coinswarm", user="coinswarm", password="coinswarm_dev_2024")
+    conn = get_connection()
 
     # Load sample data from diverse periods
     print("Loading canonical periods...")

@@ -15,7 +15,7 @@ import json
 import statistics
 from pathlib import Path
 
-import psycopg2
+from Fast_Swarm.scripts.db_helper import get_connection
 
 # Key indicators to include in examples (most relevant for trading)
 KEY_INDICATORS = [
@@ -84,7 +84,7 @@ KEY_INDICATORS = [
 
 
 def get_db_connection():
-    return psycopg2.connect(host="localhost", dbname="coinswarm", user="coinswarm", password="coinswarm_dev_2024")
+    return get_connection()
 
 
 def get_candle_with_all_indicators(conn, symbol, timeframe, candle_time):

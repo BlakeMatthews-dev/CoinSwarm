@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ...Database import get_session
@@ -9,7 +9,9 @@ router = APIRouter(prefix="/agents", tags=["Agents"])
 
 
 @router.get("", response_model=list[Agent])
-async def read_agents(skip: int = 0, limit: int = 100, session: AsyncSession = Depends(get_session)):
+async def read_agents(
+    skip: int = 0, limit: int = Query(100, ge=1, le=1000), session: AsyncSession = Depends(get_session)
+):
     """
     Get all active agents.
     """
@@ -27,7 +29,9 @@ async def get_average_agent_stats(session: AsyncSession = Depends(get_session)):
 
 
 @router.get("/top-by-regime/{regime}")
-async def get_top_agents_by_regime(regime: str, limit: int = 20, session: AsyncSession = Depends(get_session)):
+async def get_top_agents_by_regime(
+    regime: str, limit: int = Query(20, ge=1, le=100), session: AsyncSession = Depends(get_session)
+):
     """
     Get top performing agents for a specific regime.
 

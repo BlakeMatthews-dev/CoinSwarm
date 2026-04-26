@@ -25,6 +25,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass
 from datetime import datetime
+import os
 from enum import Enum
 
 from sqlalchemy import text
@@ -90,7 +91,7 @@ class BacktestOrchestrator:
     AGENTS_PER_BATCH = 100  # Agents to test per window
     AGENTS_COMMIT_EVERY = 5  # DR 2026-04-06: commit every N agents to bound transaction size
     WINDOWS_PER_BATCH = 1  # Windows to load per batch (1 = test one at a time)
-    WINDOWS_BEFORE_EVOLUTION = 50  # Test this many windows before evolution/discovery
+    WINDOWS_BEFORE_EVOLUTION = int(os.getenv("ORCHESTRATOR_WINDOWS_BEFORE_EVOLUTION", 50))
     PARALLEL_TESTS = 1  # DR 2026-04-06: serialized — sharing one AsyncSession across coroutines was the cause of the 2026-04-02 stall
     COOLDOWN_SECONDS = 60  # Pause between cycles
     MAX_CONSECUTIVE_ERRORS = 3  # Stop after this many errors
@@ -112,9 +113,9 @@ class BacktestOrchestrator:
     # agents x ~34 windows on healthy data) and bounded enough that a hung
     # sub-phase cannot prevent Phase 5 (discovery + cull) from running on
     # the next tick.
-    EVOLUTION_TIMEOUT_SECONDS = 600
-    AGENT_TIMEOUT_SECONDS = 60  # Max time per agent test before skip
-    PHASE_WATCHDOG_SECONDS = 600  # 10 minutes - kill phase if no progress
+    EVOLUTION_TIMEOUT_SECONDS = int(os.getenv("ORCHESTRATOR_EVOLUTION_TIMEOUT", 600))
+    AGENT_TIMEOUT_SECONDS = int(os.getenv("ORCHESTRATOR_AGENT_TIMEOUT", 60))
+    PHASE_WATCHDOG_SECONDS = int(os.getenv("ORCHESTRATOR_WATCHDOG_TIMEOUT", 600))
 
     def __init__(self):
         self.state = PipelineState()

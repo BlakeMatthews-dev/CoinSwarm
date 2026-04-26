@@ -567,9 +567,14 @@ class AgentEvolutionService:
         # Build assigned_patterns from merged pool, filtered to selected IDs
         selected_ids = set(agent_record.pattern_ids or [])
         merged_patterns = [p for p in available_patterns if p.get("pattern_id") in selected_ids]
-        # Fallback: if no IDs matched, use all available patterns from parents
+        # Fallback: if genesis selected nothing from the merged pool,
+        # take up to 3 best-scoring patterns instead of ALL
         if not merged_patterns:
-            merged_patterns = available_patterns
+            merged_patterns = sorted(
+                available_patterns,
+                key=lambda p: p.get("fitness_score", 0),
+                reverse=True,
+            )[:3]
 
         # Convert to SQLModel Agent
         child = Agent(

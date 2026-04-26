@@ -16,7 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 import httpx
-import psycopg2
+
+from Fast_Swarm.scripts.db_helper import get_connection
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -266,7 +267,7 @@ async def run_benchmark():
     init_results_file()
 
     # Connect to DB
-    conn = psycopg2.connect(host="localhost", dbname="coinswarm", user="coinswarm", password="coinswarm_dev_2024")
+    conn = get_connection()
 
     # Load sample data from multiple regimes
     print("\nLoading canonical periods...")

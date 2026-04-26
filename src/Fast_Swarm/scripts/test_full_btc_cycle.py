@@ -17,17 +17,14 @@ import polars as pl
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
 from Fast_Swarm.Infrastructure.Services.bear_protection_service import BearProtectionService, MarketState, Regime
+from Fast_Swarm.scripts.db_helper import get_connection
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
 
 def get_agent_from_db():
     """Get Fade_Bold_Switch agent."""
-    import psycopg2
-
-    conn = psycopg2.connect(
-        host="localhost", port="5432", database="coinswarm", user="coinswarm", password="coinswarm_dev_2024"
-    )
+    conn = get_connection()
     cur = conn.cursor()
     cur.execute("""
         SELECT traits, assigned_patterns FROM agents
