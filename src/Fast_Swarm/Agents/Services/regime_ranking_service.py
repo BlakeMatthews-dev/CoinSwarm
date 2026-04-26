@@ -32,7 +32,7 @@ class RegimeRankingService:
             (best performance first)
         """
         # Get all agents with fitness_by_regime data
-        result = await session.execute(select(Agent))
+        result = await session.execute(select(Agent).where(Agent.status == "active"))
         all_agents = result.scalars().all()
 
         # Filter agents that have regime fitness data

@@ -9,9 +9,13 @@ Three trading modes:
 """
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timezone
 from enum import Enum
 from typing import Any
+
+from sqlalchemy import Column, DateTime
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Field, SQLModel
 
 
 class TradingMode(Enum):
@@ -112,3 +116,57 @@ class ExecutionResult:
     fees: float | None = None
     error: str | None = None
     exchange_response: dict | None = None
+
+
+class LiveTradingSession(SQLModel, table=True):
+    """Persists live trading session state across restarts."""
+
+    __tablename__ = "live_trading_sessions"
+    __table_args__ = ({"extend_existing": True},)
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: str = Field(index=True)
+    status: str = Field(default="active")
+    symbols: list = Field(default_factory=list, sa_column=Column(JSONB))
+    total_pnl: float = Field(default=0.0)
+    peak_equity: float = Field(default=0.0)
+    started_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+    updated_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+
+
+class PendingTradeDB(SQLModel, table=True):
+    """Persists pending trades to database for crash recovery."""
+
+    __tablename__ = "pending_trades"
+    __table_args__ = ({"extend_existing": True},)
+
+    trade_id: str = Field(primary_key=True)
+    agent_id: str = Field(index=True)
+    agent_name: str = ""
+    symbol: str = ""
+    side: str = ""
+    signal_type: str = ""
+    suggested_price: float = 0.0
+    size: float = 0.0
+    size_usd: float = 0.0
+    reason: str = ""
+    pattern_id: str | None = None
+    pattern_name: str | None = None
+    regime: str | None = None
+    status: str = "pending"
+    created_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+    updated_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+    expires_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+    trade_data: dict = Field(default_factory=dict, sa_column=Column(JSONB))

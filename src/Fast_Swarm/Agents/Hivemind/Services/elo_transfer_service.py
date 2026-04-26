@@ -26,6 +26,7 @@ from sqlmodel import select
 from ..Models.coach_models import (
     BACKTEST_ELO_TAX,
     ELO_K_BASE,
+    ELO_MIN,
     HOLD_MISS_THRESHOLD,
     AgentInstance,
     Coach,
@@ -343,7 +344,18 @@ async def apply_elo_transfers(
 
         # Update coach ELO
         old_elo = float(coach.elo_rating)
-        new_elo = max(0, old_elo + outcome.elo_change)  # Floor at 0
+        raw_elo = old_elo + outcome.elo_change
+        if raw_elo < ELO_MIN:
+            import logging as _log_clamp
+
+            _log_clamp.getLogger(__name__).warning(
+                "ELO conservation violation: %s would go to %.1f, clamping to %.1f. Lost %.1f ELO from system.",
+                outcome.coach_id,
+                raw_elo,
+                ELO_MIN,
+                ELO_MIN - raw_elo,
+            )
+        new_elo = max(ELO_MIN, raw_elo)
         coach.elo_rating = Decimal(str(new_elo))
         coach.updated_at = datetime.utcnow()
 
@@ -424,7 +436,17 @@ async def apply_agent_elo_transfers(
 
         # Update agent ELO
         old_elo = float(agent.elo_rating)
-        new_elo = max(0, old_elo + outcome.elo_change)
+        raw_elo = old_elo + outcome.elo_change
+        if raw_elo < ELO_MIN:
+            import logging as _log_agent
+
+            _log_agent.getLogger(__name__).warning(
+                "ELO conservation violation (agent): %s would go to %.1f, clamping to %.1f.",
+                instance_id,
+                raw_elo,
+                ELO_MIN,
+            )
+        new_elo = max(ELO_MIN, raw_elo)
         agent.elo_rating = Decimal(str(new_elo))
 
         # Update stats
@@ -654,7 +676,17 @@ async def apply_backtest_tax(
     # Deduct from each coach's ELO
     for coach in trio_coaches:
         old_elo = float(coach.elo_rating)
-        new_elo = max(0, old_elo - tax_per_coach)  # Floor at 0
+        raw_elo = old_elo - tax_per_coach
+        if raw_elo < ELO_MIN:
+            import logging as _log_tax
+
+            _log_tax.getLogger(__name__).warning(
+                "Backtest tax pushed %s below ELO_MIN: %.1f -> %.1f, clamping.",
+                coach.coach_id,
+                old_elo,
+                raw_elo,
+            )
+        new_elo = max(ELO_MIN, raw_elo)
         coach.elo_rating = Decimal(str(new_elo))
         coach.updated_at = datetime.utcnow()
         session.add(coach)
@@ -727,12 +759,18 @@ async def process_trade_leg_results(
             net_elo_moved=0.0,
         )
 
-    # 3. Calculate all transfers
+    # 3a. Build coach_games_map from coach.total_trades for K-factor
+    coach_ids_unique = list({v.coach_id for v in votes})
+    coaches_result = await session.exec(select(Coach).where(Coach.coach_id.in_(coach_ids_unique)))
+    coach_games_map = {c.coach_id: c.total_trades for c in coaches_result.all()}
+
+    # 3b. Calculate all transfers
     transfer_result = calculate_trio_transfers(
         votes=votes,
         pnl_pct=pnl_pct,
         price_change_pct=price_change_pct,
         leg_type=leg.leg_type,
+        coach_games_map=coach_games_map,
     )
 
     # 4. Apply ELO transfers to coaches

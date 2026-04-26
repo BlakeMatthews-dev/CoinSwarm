@@ -53,6 +53,7 @@ class Agent(SQLModel, table=True):
     sharpe_ratio: float | None = None
     sortino_ratio: float | None = None
     calmar_ratio: float | None = None
+    kelly_fraction: float | None = Field(default=None)
     max_drawdown_pct: float = Field(default=0.0)
     annualized_roi_pct: float = Field(default=0.0)
     last_backtest_at: datetime | None = None

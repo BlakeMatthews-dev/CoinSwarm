@@ -85,6 +85,8 @@ async def create_memories_from_trades(
     # Track streaks and patterns
     win_streak = 0
     loss_streak = 0
+    max_win_streak = 0
+    max_loss_streak = 0
     winning_patterns = {}  # pattern_id -> count
     losing_patterns = {}  # pattern_id -> count
     big_wins = []
@@ -98,6 +100,7 @@ async def create_memories_from_trades(
             # Winning trade
             win_streak += 1
             loss_streak = 0
+            max_win_streak = max(max_win_streak, win_streak)
             winning_patterns[pattern_id] = winning_patterns.get(pattern_id, 0) + 1
 
             if pnl_pct >= BIG_WIN_THRESHOLD:
@@ -107,50 +110,51 @@ async def create_memories_from_trades(
             # Losing trade
             loss_streak += 1
             win_streak = 0
+            max_loss_streak = max(max_loss_streak, loss_streak)
             losing_patterns[pattern_id] = losing_patterns.get(pattern_id, 0) + 1
 
             if pnl_pct <= BIG_LOSS_THRESHOLD:
                 big_losses.append(trade)
 
     # Create affirmation for win streaks
-    if win_streak >= WIN_STREAK_THRESHOLD:
+    if max_win_streak >= WIN_STREAK_THRESHOLD:
         memory = await create_memory(
             session=session,
             agent_id=agent_id,
             memory_type=MemoryType.AFFIRMATION,
-            content=f"Winning streak of {win_streak} trades in {regime} regime on {timeframe}. "
+            content=f"Winning streak of {max_win_streak} trades in {regime} regime on {timeframe}. "
             f"Trust this setup when conditions align.",
-            weight=min(1.0, 0.7 + (win_streak * 0.05)),  # Higher weight for longer streaks, capped
+            weight=min(1.0, 0.7 + (max_win_streak * 0.05)),  # Higher weight for longer streaks, capped
             confidence=0.8,
             context_snapshot={
                 "regime": regime,
                 "timeframe": timeframe,
-                "streak_length": win_streak,
+                "streak_length": max_win_streak,
                 "trade_count": len(trades),
             },
         )
         created_memory_ids.append(memory.memory_id)
-        logger.info(f"[Memory] Created affirmation for {agent_id}: {win_streak}-trade win streak")
+        logger.info(f"[Memory] Created affirmation for {agent_id}: {max_win_streak}-trade win streak")
 
     # Create regret for loss streaks
-    if loss_streak >= LOSS_STREAK_THRESHOLD:
+    if max_loss_streak >= LOSS_STREAK_THRESHOLD:
         memory = await create_memory(
             session=session,
             agent_id=agent_id,
             memory_type=MemoryType.REGRET,
-            content=f"Loss streak of {loss_streak} trades in {regime} regime on {timeframe}. "
+            content=f"Loss streak of {max_loss_streak} trades in {regime} regime on {timeframe}. "
             f"Be more cautious in similar conditions.",
-            weight=min(1.0, 0.7 + (loss_streak * 0.05)),
+            weight=min(1.0, 0.7 + (max_loss_streak * 0.05)),
             confidence=0.8,
             context_snapshot={
                 "regime": regime,
                 "timeframe": timeframe,
-                "streak_length": loss_streak,
+                "streak_length": max_loss_streak,
                 "trade_count": len(trades),
             },
         )
         created_memory_ids.append(memory.memory_id)
-        logger.info(f"[Memory] Created regret for {agent_id}: {loss_streak}-trade loss streak")
+        logger.info(f"[Memory] Created regret for {agent_id}: {max_loss_streak}-trade loss streak")
 
     # Create lessons from big wins
     for trade in big_wins[:2]:  # Limit to 2 per batch
@@ -560,7 +564,8 @@ Criteria for evaluation:
 Be conservative - only weaken/delete clearly bad memories."""
 
         try:
-            response = self._vllm_client.generate(
+            response = await asyncio.to_thread(
+                self._vllm_client.generate,
                 prompt=prompt,
                 system=system_prompt,
                 max_tokens=256,

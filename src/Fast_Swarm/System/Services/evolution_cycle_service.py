@@ -46,21 +46,11 @@ from .state_cache_service import StateCacheService
 class EvolutionCycleService:
     """Service for running complete evolution cycles."""
 
-    # Hard ceiling on Phase 0.5's quick pattern batch test. If indicator
-    # enrichment locks or stale candle guards stall the inner loop, the
-    # evolution cycle (and downstream pattern discovery in orchestrator
-    # Phase 5) gets wedged. 120s is plenty for 10 patterns x 30 windows
-    # under healthy conditions; anything beyond that means we'd rather
-    # skip and let the next cycle try again.
     PATTERN_BATCH_TIMEOUT_SECONDS = 120
 
-    # Phase 1 agent backtest batch size — DR 2026-04-08 (Step 25 follow-up).
-    # Previously Phase 1 tested ALL ~100 active agents per cycle (3400+
-    # backtests including the regime windows), which exceeded the
-    # orchestrator's 600s Phase 4 timeout every cycle. Capping to 30 with
-    # last_backtest_at-rotated selection means each cycle finishes well
-    # within budget AND every agent still gets tested every ~3 cycles.
     PHASE_1_AGENT_BATCH_SIZE = 30
+
+    FRESH_SPAWN_GENERATION = 1  # Generation assigned to diversity spawns and emergency spawns
 
     def __init__(self):
         self.agent_spawn = AgentSpawnService()
@@ -204,7 +194,7 @@ class EvolutionCycleService:
                 emergency_spawned = await self.agent_spawn.spawn_new_agents(
                     session=session,
                     count=target_agent_population,
-                    generation=1,
+                    generation=self.FRESH_SPAWN_GENERATION,
                 )
                 print(f"[EvolutionCycle] Emergency spawned {len(emergency_spawned)} agents")
                 agent_ids = emergency_spawned
@@ -551,7 +541,7 @@ class EvolutionCycleService:
                 new_agent_ids = await self.agent_spawn.spawn_new_agents(
                     session=session,
                     count=spawn_count,
-                    generation=1,
+                    generation=self.FRESH_SPAWN_GENERATION,
                     available_patterns=spawn_patterns,
                 )
                 results["phases"]["spawn"] = {

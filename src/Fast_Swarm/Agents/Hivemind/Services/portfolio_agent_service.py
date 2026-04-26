@@ -177,6 +177,7 @@ class PortfolioState:
     total_equity: float
     available_balance: float
     margin_used: float
+    initial_balance: float = 0.0
 
     # Positions
     positions: dict[str, Position] = field(default_factory=dict)
@@ -299,6 +300,7 @@ class PaperTradingClient(ExchangeClient):
         self._event_callbacks: list = []
         self._db_flush_queue: asyncio.Queue = asyncio.Queue()
         self._flush_task = None
+        self._session_factory = None
 
         # P&L tracking
         self.realized_pnl: float = 0.0
@@ -484,7 +486,7 @@ class PaperTradingClient(ExchangeClient):
             # Check if price crossed limit
             limit_price = order["limit_price"]
             if (order["side"] == "buy" and price <= limit_price) or (order["side"] == "sell" and price >= limit_price):
-                # Fill the order
+                order["status"] = "filling"
                 asyncio.create_task(self._fill_pending_order(order_id, price))
 
         # Clean up expired orders
@@ -568,34 +570,46 @@ class PaperTradingClient(ExchangeClient):
         self._db_flush_queue.put_nowait(trade)
         self._emit_event("trade_executed", trade)
 
-    async def _flush_to_db(self, session_factory):
+    async def _flush_to_db(self):
         """
-        Background task to flush trades to PostgreSQL.
+        Flush queued trades to PostgreSQL (single batch).
 
-        Call this in a background task to persist trade history.
+        Called repeatedly by _flush_loop. Uses self._session_factory.
         """
+        trades_to_flush = []
+        for _ in range(100):
+            try:
+                trade = self._db_flush_queue.get_nowait()
+                trades_to_flush.append(trade)
+            except asyncio.QueueEmpty:
+                break
+
+        if not trades_to_flush:
+            return
+
+        try:
+            async with self._session_factory() as session:
+                await self._insert_trades(session, trades_to_flush)
+                await session.commit()
+        except Exception as e:
+            logger.error("DB flush error: %s", e)
+            for trade in trades_to_flush:
+                self._db_flush_queue.put_nowait(trade)
+
+    def start_flush_loop(self, session_factory):
+        """Start the background DB flush loop. Call once after construction."""
+        self._session_factory = session_factory
+        if self._flush_task is None or self._flush_task.done():
+            self._flush_task = asyncio.create_task(self._flush_loop())
+
+    async def _flush_loop(self):
+        """Background loop that flushes trades to DB every 5 seconds."""
         while True:
-            trades_to_flush = []
-            # Batch up to 100 trades
-            for _ in range(100):
-                try:
-                    trade = self._db_flush_queue.get_nowait()
-                    trades_to_flush.append(trade)
-                except asyncio.QueueEmpty:
-                    break
-
-            if trades_to_flush:
-                try:
-                    async with session_factory() as session:
-                        await self._insert_trades(session, trades_to_flush)
-                        await session.commit()
-                except Exception as e:
-                    logger.error("DB flush error: %s", e)
-                    # Re-queue failed trades
-                    for trade in trades_to_flush:
-                        self._db_flush_queue.put_nowait(trade)
-
-            await asyncio.sleep(5)  # Flush every 5 seconds
+            try:
+                await self._flush_to_db()
+            except Exception as e:
+                logger.error("[PaperTradingClient] Flush error: %s", e)
+            await asyncio.sleep(5)
 
     async def _insert_trades(self, session, trades: list[dict]):
         """Insert trades to paper_trades table."""
@@ -783,6 +797,9 @@ class PortfolioAgent:
         self._command_history: dict[str, TradeCommand] = {}
         self._order_history: dict[str, OrderResult] = {}
 
+        # Session factory for DB flush (set via set_session_factory)
+        self._session_factory = None
+
         # Active exit management tracking
         # Maps position symbol -> TradeCommand with exit params
         self._active_exit_rules: dict[str, TradeCommand] = {}
@@ -798,6 +815,12 @@ class PortfolioAgent:
     def on_position_update(self, callback: Callable[[Position], None]):
         """Register callback for position updates."""
         self._position_callbacks.append(callback)
+
+    def set_session_factory(self, session_factory):
+        """Provide an async session factory for DB persistence (paper trading)."""
+        self._session_factory = session_factory
+        if isinstance(self.client, PaperTradingClient):
+            self.client.start_flush_loop(session_factory)
 
     async def start(self):
         """Start the portfolio agent."""
@@ -1077,6 +1100,9 @@ class PortfolioAgent:
             self.portfolio.total_equity = balances.get("USD", 0)
             self.portfolio.available_balance = balances.get("USD", 0)
 
+            if self.portfolio.initial_balance == 0.0:
+                self.portfolio.initial_balance = self.portfolio.total_equity
+
             # Get positions
             positions = await self.client.get_positions()
             for pos_data in positions:
@@ -1157,6 +1183,19 @@ class PortfolioAgent:
                                 cb(position)
                             except Exception as e:
                                 logger.error("Position callback error: %s", e)
+
+                total_unrealized = sum(p.unrealized_pnl for p in self.portfolio.positions.values())
+                self.portfolio.daily_pnl = total_unrealized
+                if self.portfolio.daily_pnl < 0 and self.portfolio.initial_balance > 0:
+                    daily_loss_pct = abs(self.portfolio.daily_pnl) / self.portfolio.initial_balance
+                    if daily_loss_pct >= self.risk_limits.max_daily_loss_pct:
+                        self.portfolio.max_daily_loss_hit = True
+                        logger.warning(
+                            "[%s] Daily loss limit hit: %.2f%% (threshold %.2f%%)",
+                            self.exchange,
+                            daily_loss_pct * 100,
+                            self.risk_limits.max_daily_loss_pct * 100,
+                        )
 
             except Exception as e:
                 logger.error("[%s] Position monitor error: %s", self.exchange, e)

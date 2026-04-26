@@ -55,6 +55,7 @@ class PaperTradingSession(SQLModel, table=True):
     trades_count: int = 0
     total_pnl: float = 0.0
     paused: bool = False
+    peak_balance: float | None = None
     started_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
 
@@ -157,7 +158,10 @@ class AgentPaperTradingService:
                     }
 
                 # Restore peak balance for circuit breaker
-                self._peak_balances[s.agent_id] = max(s.initial_balance, s.current_balance)
+                self._peak_balances[s.agent_id] = max(
+                    s.peak_balance if s.peak_balance is not None else s.initial_balance,
+                    s.current_balance,
+                )
 
                 restored += 1
                 open_count = len(self.active_positions[s.agent_id]["positions"])
@@ -198,6 +202,7 @@ class AgentPaperTradingService:
                 existing.total_pnl = info["total_pnl"]
                 existing.paused = info.get("paused", False)
                 existing.symbols = json.dumps(info["symbols"])
+                existing.peak_balance = self._peak_balances.get(agent_id, info["balance"])
                 existing.updated_at = now
                 session.add(existing)
             else:
@@ -210,6 +215,7 @@ class AgentPaperTradingService:
                     trades_count=info["trades_count"],
                     total_pnl=info["total_pnl"],
                     paused=info.get("paused", False),
+                    peak_balance=self._peak_balances.get(agent_id, info["balance"]),
                     started_at=info["started_at"],
                     updated_at=now,
                 )
@@ -639,7 +645,7 @@ class AgentPaperTradingService:
                         if direction == "long":
                             buy_votes += weight * entry_result.confidence * htf_bias
                         else:
-                            sell_votes += weight * entry_result.confidence * (2.0 - htf_bias)
+                            sell_votes += weight * entry_result.confidence * htf_bias
                 except Exception as e:
                     logger.debug("Entry eval error for pattern %s: %s", pattern_id, e)
 
@@ -684,7 +690,11 @@ class AgentPaperTradingService:
 
         # Adaptive position sizing: Kelly fraction scaled by volatility
         # High volatility → smaller position, low volatility → larger position
-        kelly_fraction = (agent.traits or {}).get("kelly_fraction", 0.1)
+        kelly_fraction = (
+            agent.kelly_fraction
+            if agent.kelly_fraction is not None and agent.kelly_fraction > 0
+            else (agent.traits or {}).get("kelly_fraction", 0.1)
+        )
         vol_scale = 1.0
         atr_pct = candle_data.get("atr_14_pct") or candle_data.get("atr_pct")
         if atr_pct and atr_pct > 0:
@@ -701,6 +711,11 @@ class AgentPaperTradingService:
             adjusted_kelly = kelly_validated
 
         position_size_usd = position_info["balance"] * adjusted_kelly
+
+        if price <= 0:
+            print(f"[PaperTrading] Skipping trade for agent {agent.agent_id}: invalid price {price}")
+            return None
+
         size = position_size_usd / price
 
         trade_id = str(uuid.uuid4())

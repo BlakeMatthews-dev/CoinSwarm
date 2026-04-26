@@ -54,11 +54,9 @@ class ConfigService:
 
     def _is_leaf_dict(self, d: dict) -> bool:
         """Check if dict is a leaf node (e.g., timeframe_config entries)."""
-        # Leaf dicts have simple values, not nested dicts
         if not d:
             return True
-        first_value = next(iter(d.values()))
-        return not isinstance(first_value, dict)
+        return not any(isinstance(v, dict) for v in d.values())
 
     def _unflatten_dict(self, d: dict[str, Any], sep: str = ".") -> dict:
         """Unflatten dot-notation keys to nested dict."""

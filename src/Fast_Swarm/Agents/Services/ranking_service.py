@@ -5,9 +5,33 @@ This service handles fitness calculation and ranking of agents.
 """
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import desc, func, select
+from sqlmodel import func, select
 
 from ..Models.agent_models import Agent
+
+
+def _effective_fitness(agent: Agent) -> float:
+    """Compute effective fitness penalizing overfitting via OOS ratio."""
+    base = float(agent.fitness_score or 0)
+    traits = agent.traits or {}
+    oos = traits.get("oos_fitness_score")
+
+    if oos is None:
+        return base
+
+    if base > 0:
+        oos_ratio = min(float(oos) / base, 1.0)
+    else:
+        oos_ratio = 1.0
+
+    if oos_ratio >= 0.5:
+        multiplier = 1.0
+    elif oos_ratio >= 0.25:
+        multiplier = 0.5 + oos_ratio
+    else:
+        multiplier = 0.3
+
+    return base * multiplier
 
 
 class AgentRankingService:
@@ -19,7 +43,7 @@ class AgentRankingService:
         agent_ids: list[str] | None = None,
     ) -> list[dict]:
         """
-        Rank agents by fitness score.
+        Rank agents by effective fitness (OOS-penalized).
 
         Args:
             session: Database session
@@ -28,18 +52,15 @@ class AgentRankingService:
         Returns:
             List of agents with rankings
         """
-        # Build query
         query = select(Agent).where(Agent.status == "active")
 
         if agent_ids:
             query = query.where(Agent.agent_id.in_(agent_ids))
 
-        query = query.order_by(desc(Agent.fitness_score).nulls_last())
-
         result = await session.exec(query)
-        agents = result.all()
+        agents = list(result.all())
+        agents.sort(key=_effective_fitness, reverse=True)
 
-        # Build ranked list
         ranked = []
         for rank, agent in enumerate(agents, start=1):
             ranked.append(
@@ -47,6 +68,7 @@ class AgentRankingService:
                     "rank": rank,
                     "agent_id": agent.agent_id,
                     "fitness_score": agent.fitness_score,
+                    "effective_fitness": round(_effective_fitness(agent), 4),
                     "sharpe_ratio": agent.sharpe_ratio,
                     "win_rate": agent.win_rate,
                     "total_trades": agent.total_trades,
@@ -61,7 +83,7 @@ class AgentRankingService:
         session: AsyncSession,
     ) -> list[Agent]:
         """
-        Get all active agents ranked by fitness score (descending).
+        Get all active agents ranked by effective fitness (OOS-penalized, descending).
 
         Used by evolution cycle to select breeders, clones, and survivors.
 
@@ -69,11 +91,13 @@ class AgentRankingService:
             session: Database session
 
         Returns:
-            List of all active agents, sorted by fitness (best first)
+            List of all active agents, sorted by effective fitness (best first)
         """
-        query = select(Agent).where(Agent.status == "active").order_by(desc(Agent.fitness_score))
+        query = select(Agent).where(Agent.status == "active")
         result = await session.execute(query)
-        return result.scalars().all()
+        agents = list(result.scalars().all())
+        agents.sort(key=_effective_fitness, reverse=True)
+        return agents
 
     async def get_top_agents(
         self,
@@ -82,7 +106,7 @@ class AgentRankingService:
         top_percentile: float | None = None,
     ) -> list[Agent]:
         """
-        Get top performing agents using SQL LIMIT.
+        Get top performing agents by effective fitness (OOS-penalized).
 
         Args:
             session: Database session
@@ -92,20 +116,17 @@ class AgentRankingService:
         Returns:
             List of top agents
         """
-        # Determine limit: either fixed count or percentile-based
         if top_percentile:
-            # Get total count first (cheap aggregate query)
             count_result = await session.exec(select(func.count(Agent.id)).where(Agent.status == "active"))
             total = count_result.one()
             limit = max(1, int(total * top_percentile))
         else:
             limit = top_n
 
-        # Fetch only what we need with SQL LIMIT
-        result = await session.exec(
-            select(Agent).where(Agent.status == "active").order_by(desc(Agent.fitness_score).nulls_last()).limit(limit)
-        )
-        return list(result.all())
+        result = await session.execute(select(Agent).where(Agent.status == "active"))
+        agents = list(result.scalars().all())
+        agents.sort(key=_effective_fitness, reverse=True)
+        return agents[:limit]
 
     async def get_bottom_agents(
         self,
@@ -114,17 +135,16 @@ class AgentRankingService:
         bottom_percentile: float | None = None,
     ) -> list[Agent]:
         """
-        Get bottom performing agents using SQL LIMIT.
+        Get bottom performing agents by effective fitness (OOS-penalized).
 
         Args:
-            session: Database session
+            session: AsyncSession
             bottom_n: Number of bottom agents to return (if bottom_percentile not set)
             bottom_percentile: Bottom X% to return (overrides bottom_n)
 
         Returns:
             List of bottom agents
         """
-        # Determine limit: either fixed count or percentile-based
         if bottom_percentile:
             count_result = await session.exec(select(func.count(Agent.id)).where(Agent.status == "active"))
             total = count_result.one()
@@ -132,11 +152,10 @@ class AgentRankingService:
         else:
             limit = bottom_n
 
-        # Fetch only what we need with SQL LIMIT (ascending for bottom)
-        result = await session.exec(
-            select(Agent).where(Agent.status == "active").order_by(Agent.fitness_score.nulls_last()).limit(limit)
-        )
-        return list(result.all())
+        result = await session.execute(select(Agent).where(Agent.status == "active"))
+        agents = list(result.scalars().all())
+        agents.sort(key=_effective_fitness)
+        return agents[:limit]
 
     async def calculate_population_stats(
         self,

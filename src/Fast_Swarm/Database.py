@@ -10,7 +10,7 @@ import os
 from contextlib import contextmanager
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlmodel import SQLModel
@@ -98,7 +98,11 @@ def get_sync_engine_instance():
 
 
 def async_session_maker():
-    """Get async session maker (created lazily)."""
+    """Create and return a new AsyncSession instance (NOT a session factory).
+
+    Despite the name, this returns a session, not a sessionmaker. Used
+    throughout the codebase as ``async with async_session_maker() as session``.
+    """
     global _async_session_maker
     if _async_session_maker is None:
         _async_session_maker = sessionmaker(get_async_engine(), class_=AsyncSession, expire_on_commit=False)
@@ -149,8 +153,35 @@ def get_engine() -> AsyncEngine:
     return get_async_engine()
 
 
+async def ensure_migration_table(engine):
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("""
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version VARCHAR(20) PRIMARY KEY,
+                applied_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        )
+
+
+async def is_migration_applied(version: str, engine) -> bool:
+    async with engine.begin() as conn:
+        result = await conn.execute(text("SELECT 1 FROM schema_migrations WHERE version = :v"), {"v": version})
+        return result.fetchone() is not None
+
+
+async def record_migration(version: str, engine):
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO schema_migrations (version) VALUES (:v) ON CONFLICT DO NOTHING"), {"v": version}
+        )
+
+
 async def init_db():
-    async with get_async_engine().begin() as conn:
+    engine = get_async_engine()
+    await ensure_migration_table(engine)
+    async with engine.begin() as conn:
         # await conn.run_sync(SQLModel.metadata.drop_all)
         await conn.run_sync(SQLModel.metadata.create_all)
 

@@ -1092,17 +1092,13 @@ def resolve_indicator(name: str, available: set[str]) -> str | None:
     if snake_name in available:
         return snake_name
 
-    # Also try snake_case without trailing numbers
-    for col in available:
-        # Match if column starts with snake_name (handles period suffixes)
-        if col.lower().startswith(snake_name):
-            return col
-        # Match if snake_name starts with column (handles missing periods)
-        col_base = col.lower().rstrip("_0123456789")
-        if snake_name.startswith(col_base) and col_base:
-            return col
+    # Canonical reverse lookup: check if snake_name is a known canonical
+    # short name that maps back to a PostgreSQL column in INDICATOR_CANONICAL
+    for canonical_short, pg_col in INDICATOR_CANONICAL.items():
+        if snake_name == canonical_short and pg_col in available:
+            return pg_col
 
-    # Fuzzy period matching: ema_20 might be stored as ema_21
+    # Fuzzy period matching (BEFORE prefix): ema_20 might be stored as ema_21
     period_match = re.match(r"([a-z_]+)(\d+)", snake_name)
     if period_match:
         base, period = period_match.groups()
@@ -1112,6 +1108,17 @@ def resolve_indicator(name: str, available: set[str]) -> str | None:
             try_name = f"{base}_{try_period}"
             if try_name in available:
                 return try_name
+
+    # Prefix match — LAST RESORT, only when query has NO numeric period
+    # This prevents sma_20 from greedily matching sma_200
+    has_period = bool(re.search(r"\d", snake_name))
+    if not has_period:
+        for col in available:
+            if col.lower().startswith(snake_name):
+                return col
+            col_base = col.lower().rstrip("_0123456789")
+            if snake_name.startswith(col_base) and col_base:
+                return col
 
     return None
 

@@ -95,7 +95,7 @@ def calculate_max_hold_duration_ms(hold_duration_bias: float) -> int:
     return int(ONE_HOUR_MS + clamped * SIX_DAYS_MS)
 
 
-def calculate_derived_traits(base_traits: dict[str, float]) -> dict[str, float]:
+def calculate_derived_traits(base_traits: dict[str, float], seed: int | None = None) -> dict[str, float]:
     """
     Calculate derived traits from base traits.
 
@@ -106,23 +106,24 @@ def calculate_derived_traits(base_traits: dict[str, float]) -> dict[str, float]:
 
     Args:
         base_traits: Dictionary of base trait values
+        seed: Optional random seed for deterministic noise (uses local RNG)
 
     Returns:
         Dictionary with derived traits added
     """
-    import random
+    import random as _random
 
+    rng = _random.Random(seed)
     traits = base_traits.copy()
 
-    # Get base traits with defaults
     risk_tolerance = traits.get("risk_tolerance", 0.5)
+    volatility_seeking = traits.get("volatility_seeking", 0.5)
     hold_duration_bias = traits.get("hold_duration_bias", 0.5)
 
-    # Derive with small noise (+-5%)
     def noise():
-        return random.uniform(-0.05, 0.05)
+        return rng.uniform(-0.05, 0.05)
 
-    traits["drawdown_sensitivity"] = max(0.0, min(1.0, 1.0 - risk_tolerance + noise()))
+    traits["drawdown_sensitivity"] = max(0.0, min(1.0, 1.0 - volatility_seeking + noise()))
     traits["stop_loss_tightness"] = max(0.0, min(1.0, 1.0 - risk_tolerance + noise()))
     traits["exit_aggression"] = max(0.0, min(1.0, 1.0 - hold_duration_bias + noise()))
 
@@ -143,8 +144,10 @@ def get_trading_parameters(traits: dict[str, Any]) -> dict[str, float]:
         - take_profit_pct
         - max_hold_ms
     """
+    derived_traits = {"drawdown_sensitivity", "stop_loss_tightness", "exit_aggression"}
+    if not derived_traits.issubset(traits.keys()):
+        traits = calculate_derived_traits(traits)
 
-    # Handle None values by defaulting to 0.5
     def safe_get(key: str, default: float = 0.5) -> float:
         value = traits.get(key, default)
         return default if value is None else value
@@ -234,6 +237,7 @@ async def update_agent_fitness(
     win_rate: float | None = None,
     total_trades: int | None = None,
     total_pnl: float | None = None,
+    backtest_id: str | None = None,
 ) -> Agent | None:
     """
     Update agent fitness metrics after backtest.
@@ -245,6 +249,7 @@ async def update_agent_fitness(
         win_rate: Optional win rate update
         total_trades: Optional trade count update
         total_pnl: Optional PnL update
+        backtest_id: Optional backtest ID for idempotent count tracking
 
     Returns:
         Updated Agent or None if not found
@@ -262,7 +267,16 @@ async def update_agent_fitness(
     if total_pnl is not None:
         agent.total_pnl = total_pnl
 
-    agent.backtest_count += 1
+    if backtest_id:
+        counted = agent.traits.get("_counted_backtests", []) if agent.traits else []
+        if backtest_id not in counted:
+            agent.backtest_count += 1
+            counted.append(backtest_id)
+            if agent.traits is None:
+                agent.traits = {}
+            agent.traits["_counted_backtests"] = counted
+    else:
+        agent.backtest_count += 1
 
     await session.commit()
     await session.refresh(agent)

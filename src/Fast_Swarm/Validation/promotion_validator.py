@@ -53,10 +53,10 @@ def validate_promotion_eligibility(
     1. Agent generation must be divisible by 5 (gen % 5 == 0)
     2. Agent must be in top quintile (top 20%) of overall ranking
     3. Agent must be top quintile in at least 2 regimes
-    4. Agent must have ≥ 3 backtest windows of history
+      4. Agent must have ≥ 3 backtest_count of history
 
     Args:
-        agent: Agent dict with 'generation', 'backtest_windows', etc.
+        agent: Agent dict with 'generation', 'backtest_count', etc.
         ranking: List of agents ranked by fitness (best first)
         regime_rankings: Dict mapping regime names to ranked agent lists
 
@@ -76,11 +76,11 @@ def validate_promotion_eligibility(
         return False, f"Generation {generation} < {MINIMUM_GENERATION_FOR_PROMOTION}, need min generation"
 
     # Validate backtest history
-    backtest_windows = agent.get("backtest_windows", [])
-    if len(backtest_windows) < MINIMUM_BACKTEST_WINDOWS:
+    backtest_count = agent.get("backtest_count", 0) if isinstance(agent, dict) else getattr(agent, "backtest_count", 0)
+    if backtest_count < MINIMUM_BACKTEST_WINDOWS:
         return (
             False,
-            f"Insufficient backtest history: {len(backtest_windows)} windows, need {MINIMUM_BACKTEST_WINDOWS}",
+            f"Insufficient backtest history: {backtest_count} backtest_count, need {MINIMUM_BACKTEST_WINDOWS}",
         )
 
     # Validate top quintile in overall ranking

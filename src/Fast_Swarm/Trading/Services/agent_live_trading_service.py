@@ -52,6 +52,8 @@ class AgentLiveTradingService:
     LIMIT_BUFFER_PCT = 0.001  # 0.1% buffer from signal price
     ORDER_POLL_INTERVAL = 5  # seconds between order status checks
     ORDER_TIMEOUT = 300  # 5 minutes before cancelling unfilled limit orders
+    MAX_DRAWDOWN_PCT = 0.25  # 25% drawdown triggers halt
+    MAX_CONSECUTIVE_FAILURES = 5
 
     def __init__(
         self,
@@ -67,6 +69,8 @@ class AgentLiveTradingService:
         self._client: CryptoComRESTClient | None = None
         self._initialized = False
         self._lock = asyncio.Lock()
+        self._peak_equities: dict[str, float] = {}
+        self._consecutive_failures: dict[str, int] = {}
 
     # =========================================================================
     # INITIALIZATION
@@ -172,6 +176,8 @@ class AgentLiveTradingService:
             "daily_reset": datetime.now(UTC).date(),
         }
 
+        await self._persist_session(agent_id)
+
         logger.info(
             "Started LIVE trading for agent %s (%s) on %s [%s]",
             agent_id[:8],
@@ -189,7 +195,7 @@ class AgentLiveTradingService:
             "environment": "sandbox" if self.use_sandbox else "production",
         }
 
-    async def stop_live_trading(self, agent_id: str) -> dict:
+    async def stop_live_trading(self, agent_id: str, reason: str = "manual") -> dict:
         """
         Stop live trading for an agent.
 
@@ -198,12 +204,15 @@ class AgentLiveTradingService:
 
         Args:
             agent_id: Agent to stop
+            reason: Why trading was stopped (manual, circuit_breaker, etc.)
 
         Returns:
             Session summary with trade statistics
         """
         if agent_id not in self.active_agents:
             return {"error": "Agent not actively live trading", "agent_id": agent_id}
+
+        await self._mark_session_stopped(agent_id)
 
         agent_info = self.active_agents.pop(agent_id)
         duration = datetime.now(UTC) - agent_info["started_at"]
@@ -222,6 +231,7 @@ class AgentLiveTradingService:
         return {
             "status": "stopped",
             "agent_id": agent_id,
+            "reason": reason,
             "duration_seconds": duration.total_seconds(),
             "trades_count": agent_info["trades_count"],
             "total_pnl": agent_info["total_pnl"],
@@ -229,6 +239,108 @@ class AgentLiveTradingService:
             "orders_cancelled": cancelled,
             "warning": (f"{open_positions} positions still open on exchange!" if open_positions > 0 else None),
         }
+
+    # =========================================================================
+    # SESSION PERSISTENCE AND RECOVERY
+    # =========================================================================
+
+    async def restore_live_sessions(self) -> int:
+        """Restore live trading sessions from DB after restart."""
+        from Fast_Swarm.Database import async_session_maker
+        from Fast_Swarm.Trading.Models.trading_models import LiveTradingSession
+
+        session = async_session_maker()
+        try:
+            result = await session.execute(select(LiveTradingSession).where(LiveTradingSession.status == "active"))
+            active_sessions = result.scalars().all()
+
+            restored = 0
+            for s in active_sessions:
+                try:
+                    self.active_agents[s.agent_id] = {
+                        "agent_id": s.agent_id,
+                        "symbols": s.symbols or ["BTC-USDT"],
+                        "status": "restoring",
+                        "total_pnl": float(s.total_pnl or 0),
+                        "peak_equity": float(s.peak_equity or 0),
+                        "started_at": s.started_at,
+                    }
+                    restored += 1
+                except Exception as e:
+                    logger.warning("Failed to restore session for %s: %s", s.agent_id[:8], e)
+
+            if restored:
+                logger.info("Restored %d live trading sessions from DB", restored)
+            return restored
+        except Exception as e:
+            logger.error("Failed to restore live trading sessions: %s", e)
+            return 0
+        finally:
+            await session.close()
+
+    async def sync_all_positions(self):
+        """Reconcile all active agents with exchange positions."""
+        from Fast_Swarm.Database import async_session_maker
+
+        session = async_session_maker()
+        try:
+            await self.sync_positions(session)
+        except Exception as e:
+            logger.error("Position sync failed: %s", e)
+        finally:
+            await session.close()
+
+    async def _persist_session(self, agent_id: str):
+        """Persist a live trading session to DB."""
+        from Fast_Swarm.Database import async_session_maker
+        from Fast_Swarm.Trading.Models.trading_models import LiveTradingSession
+
+        session = async_session_maker()
+        try:
+            result = await session.execute(select(LiveTradingSession).where(LiveTradingSession.agent_id == agent_id))
+            record = result.scalar_one_or_none()
+
+            agent_info = self.active_agents.get(agent_id, {})
+
+            if record:
+                record.status = "active"
+                record.total_pnl = agent_info.get("total_pnl", 0)
+                record.peak_equity = agent_info.get("peak_equity", 0)
+                record.updated_at = datetime.now(UTC)
+            else:
+                record = LiveTradingSession(
+                    agent_id=agent_id,
+                    status="active",
+                    symbols=agent_info.get("symbols", ["BTC-USDT"]),
+                    total_pnl=0,
+                    peak_equity=0,
+                    started_at=datetime.now(UTC),
+                )
+                session.add(record)
+
+            await session.commit()
+        except Exception as e:
+            logger.warning("Failed to persist session for %s: %s", agent_id[:8], e)
+        finally:
+            await session.close()
+
+    async def _mark_session_stopped(self, agent_id: str):
+        """Mark a live trading session as stopped in DB."""
+        from Fast_Swarm.Database import async_session_maker
+        from Fast_Swarm.Trading.Models.trading_models import LiveTradingSession
+
+        session = async_session_maker()
+        try:
+            result = await session.execute(select(LiveTradingSession).where(LiveTradingSession.agent_id == agent_id))
+            record = result.scalar_one_or_none()
+            if record:
+                record.status = "stopped"
+                record.updated_at = datetime.now(UTC)
+                await session.commit()
+        except Exception as e:
+            logger.warning("Failed to mark session stopped for %s: %s", agent_id[:8], e)
+        finally:
+            await session.close()
 
     # =========================================================================
     # EVALUATION AND EXECUTION
@@ -266,6 +378,14 @@ class AgentLiveTradingService:
 
         # Check if paused
         if agent_info.get("paused", False):
+            return None
+
+        # Circuit breaker: halt if excessive drawdown
+        if await self._check_circuit_breaker(agent_id):
+            return {"action": "circuit_breaker_triggered", "agent_id": agent_id}
+
+        # Exchange health: skip if too many consecutive failures
+        if not await self._check_exchange_health(agent_id):
             return None
 
         # Reset daily trade counter if new day
@@ -311,12 +431,18 @@ class AgentLiveTradingService:
 
         # Entry signals
         if current_position is None and signal in ("buy", "long"):
-            return await self._place_entry_order(session, agent, symbol, "long", current_price, candle_data, regime)
+            result = await self._place_entry_order(session, agent, symbol, "long", current_price, candle_data, regime)
+            self._record_exchange_result(agent_id, "error" not in result)
+            return result
         elif current_position is None and signal in ("sell", "short"):
-            return await self._place_entry_order(session, agent, symbol, "short", current_price, candle_data, regime)
+            result = await self._place_entry_order(session, agent, symbol, "short", current_price, candle_data, regime)
+            self._record_exchange_result(agent_id, "error" not in result)
+            return result
         # Exit signal
         elif current_position is not None and signal == "close":
-            return await self._place_exit_order(session, agent_id, symbol, current_price, "signal")
+            result = await self._place_exit_order(session, agent_id, symbol, current_price, "signal")
+            self._record_exchange_result(agent_id, "error" not in result)
+            return result
 
         return None
 
@@ -1201,6 +1327,65 @@ class AgentLiveTradingService:
             "discrepancies": discrepancies,
             "synced_at": datetime.now(UTC).isoformat(),
         }
+
+    # =========================================================================
+    # RISK CONTROLS (Circuit Breaker + Exchange Health)
+    # =========================================================================
+
+    async def _check_circuit_breaker(self, agent_id: str) -> bool:
+        """Returns True if agent should be halted due to excessive drawdown."""
+        if agent_id not in self.active_agents:
+            return False
+
+        try:
+            balance_data = await self._client.get_account_balance()
+            if not balance_data or (isinstance(balance_data, dict) and "error" in balance_data):
+                return False
+
+            current_equity = float(balance_data.get("total_equity", balance_data.get("USD", 0)))
+            if current_equity <= 0:
+                return False
+
+            peak = self._peak_equities.get(agent_id, current_equity)
+            if current_equity > peak:
+                self._peak_equities[agent_id] = current_equity
+                peak = current_equity
+
+            drawdown = (peak - current_equity) / peak
+
+            if drawdown >= self.MAX_DRAWDOWN_PCT:
+                logger.warning(
+                    "CIRCUIT BREAKER: Agent %s drawdown %.1f%% >= %.0f%%, halting",
+                    agent_id[:8],
+                    drawdown * 100,
+                    self.MAX_DRAWDOWN_PCT * 100,
+                )
+                await self.stop_live_trading(agent_id, reason="circuit_breaker")
+                return True
+
+            return False
+        except Exception as e:
+            logger.error("Circuit breaker check failed for %s: %s", agent_id[:8], e)
+            return False
+
+    async def _check_exchange_health(self, agent_id: str) -> bool:
+        """Returns True if exchange is healthy, False if degraded."""
+        failures = self._consecutive_failures.get(agent_id, 0)
+        if failures >= self.MAX_CONSECUTIVE_FAILURES:
+            logger.warning(
+                "Agent %s paused: %d consecutive exchange failures",
+                agent_id[:8],
+                failures,
+            )
+            return False
+        return True
+
+    def _record_exchange_result(self, agent_id: str, success: bool):
+        """Track consecutive exchange failures per agent."""
+        if success:
+            self._consecutive_failures[agent_id] = 0
+        else:
+            self._consecutive_failures[agent_id] = self._consecutive_failures.get(agent_id, 0) + 1
 
     # =========================================================================
     # UTILITIES

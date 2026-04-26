@@ -1103,3 +1103,60 @@ async def get_approval_stats(
     """
     stats = approval_service.get_queue_stats()
     return ApprovalStatsResponse(**stats)
+
+
+# =============================================================================
+# Global Kill Switch / Panic Endpoints
+# =============================================================================
+
+
+@router.post("/panic")
+async def global_kill_switch():
+    """EMERGENCY: Halt all trading, cancel all orders, close all positions."""
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+
+    results = []
+    try:
+        live_service = AgentLiveTradingService()
+
+        active = list(live_service.active_agents.keys())
+
+        for agent_id in active:
+            try:
+                await live_service.stop_live_trading(agent_id, reason="global_kill_switch")
+                await live_service.close_all_positions(agent_id)
+                results.append({"agent_id": agent_id, "status": "closed"})
+            except Exception as e:
+                results.append({"agent_id": agent_id, "status": "failed", "error": str(e)})
+
+        from Fast_Swarm.Infrastructure.Services.notification_service import notify_critical
+
+        await notify_critical("KILL_SWITCH", f"All trading halted. {len(active)} agents stopped.")
+
+    except Exception as e:
+        return {"status": "error", "message": str(e), "partial_results": results}
+
+    return {"status": "completed", "agents_affected": len(results), "details": results}
+
+
+@router.post("/panic/cancel-orders")
+async def cancel_all_orders():
+    """EMERGENCY: Cancel all open orders across all agents."""
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+
+    live_service = AgentLiveTradingService()
+    results = []
+
+    for agent_id in list(live_service.active_agents.keys()):
+        try:
+            await live_service._execution_service.cancel_all_orders()
+            results.append({"agent_id": agent_id, "status": "cancelled"})
+        except Exception as e:
+            results.append({"agent_id": agent_id, "status": "failed", "error": str(e)})
+
+    return {"status": "completed", "orders_cancelled": len(results)}
+
+
+async def trigger_global_kill_switch():
+    """Called from signal handler or external watchdog."""
+    await global_kill_switch()

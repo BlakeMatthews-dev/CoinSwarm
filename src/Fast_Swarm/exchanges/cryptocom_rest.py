@@ -9,6 +9,7 @@ UAT Sandbox: https://uat-api.3ona.co/exchange/v1/{method}
 Authentication: API Key + HMAC-SHA256 signature
 """
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -18,6 +19,12 @@ from typing import Any
 import httpx
 
 logger = logging.getLogger(__name__)
+
+
+class TransientError(Exception):
+    """Raised when a transient (retryable) exchange error occurs."""
+
+    pass
 
 
 class CryptoComRESTClient:
@@ -164,6 +171,58 @@ class CryptoComRESTClient:
             logger.error("Crypto.com request error: %s", e)
             return {"error": "request_error", "message": str(e)}
 
+    _TRANSIENT_ERRORS = frozenset(
+        {
+            "http_error",
+            "request_error",
+            "429",
+            "502",
+            "503",
+            "timeout",
+            "rate_limit",
+        }
+    )
+
+    async def _signed_request_with_retry(
+        self,
+        method: str,
+        params: dict | None = None,
+        max_retries: int = 3,
+    ) -> dict:
+        """Signed request with exponential backoff retry for transient errors."""
+        last_result = None
+
+        for attempt in range(max_retries):
+            result = await self._signed_request(method, params)
+
+            if not isinstance(result, dict) or "error" not in result:
+                return result
+
+            error_code = result.get("error", "")
+            if error_code not in self._TRANSIENT_ERRORS:
+                return result
+
+            last_result = result
+            backoff = min(2**attempt, 8)
+            logger.warning(
+                "[Exchange] Attempt %d/%d failed (error=%s). Retrying in %ds",
+                attempt + 1,
+                max_retries,
+                error_code,
+                backoff,
+            )
+            await asyncio.sleep(backoff)
+
+        if last_result is not None:
+            logger.error(
+                "[Exchange] All %d attempts exhausted for %s",
+                max_retries,
+                method,
+            )
+            return last_result
+
+        return {"error": "retry_exhausted", "message": f"All {max_retries} attempts failed for {method}"}
+
     async def _public_request(self, method: str, params: dict | None = None) -> dict:
         """
         Make a public (unauthenticated) request.
@@ -213,7 +272,7 @@ class CryptoComRESTClient:
         Returns:
             Dict mapping asset symbol to available balance
         """
-        result = await self._signed_request("private/user-balance")
+        result = await self._signed_request_with_retry("private/user-balance")
 
         if "error" in result:
             logger.error("Failed to get balance: %s", result.get("message"))
@@ -242,7 +301,7 @@ class CryptoComRESTClient:
         Returns:
             List of position dicts with symbol, side, size, entry_price
         """
-        result = await self._signed_request("private/get-positions")
+        result = await self._signed_request_with_retry("private/get-positions")
 
         if "error" in result:
             logger.error("Failed to get positions: %s", result.get("message"))
@@ -294,7 +353,7 @@ class CryptoComRESTClient:
         # We'll use quantity for both since we specify base currency size
         params["quantity"] = str(size)
 
-        result = await self._signed_request("private/create-order", params)
+        result = await self._signed_request_with_retry("private/create-order", params)
 
         if "error" in result:
             return result
@@ -347,7 +406,7 @@ class CryptoComRESTClient:
             "time_in_force": tif_map.get(time_in_force.upper(), "GOOD_TILL_CANCEL"),
         }
 
-        result = await self._signed_request("private/create-order", params)
+        result = await self._signed_request_with_retry("private/create-order", params)
 
         if "error" in result:
             return result
@@ -375,7 +434,7 @@ class CryptoComRESTClient:
             True if cancelled successfully
         """
         params = {"order_id": order_id}
-        result = await self._signed_request("private/cancel-order", params)
+        result = await self._signed_request_with_retry("private/cancel-order", params)
 
         if "error" in result:
             logger.error("Failed to cancel order %s: %s", order_id, result.get("message"))
@@ -395,7 +454,7 @@ class CryptoComRESTClient:
             Order status dict
         """
         params = {"order_id": order_id}
-        result = await self._signed_request("private/get-order-detail", params)
+        result = await self._signed_request_with_retry("private/get-order-detail", params)
 
         if "error" in result:
             return result
@@ -474,7 +533,7 @@ class CryptoComRESTClient:
         if symbol:
             params["instrument_name"] = symbol
 
-        result = await self._signed_request("private/get-open-orders", params)
+        result = await self._signed_request_with_retry("private/get-open-orders", params)
 
         if "error" in result:
             return []
@@ -510,7 +569,7 @@ class CryptoComRESTClient:
         if symbol:
             params["instrument_name"] = symbol
 
-        result = await self._signed_request("private/cancel-all-orders", params)
+        result = await self._signed_request_with_retry("private/cancel-all-orders", params, max_retries=5)
 
         if "error" in result:
             return 0
@@ -521,22 +580,58 @@ class CryptoComRESTClient:
         """
         Close entire position for a symbol using market order.
 
+        Uses elevated retry count (5) since this is an emergency operation.
+
         Args:
             symbol: Instrument name
 
         Returns:
             Order result dict
         """
-        # Get current position
-        positions = await self.get_positions()
-        position = next((p for p in positions if p["symbol"] == symbol), None)
+        result = await self._signed_request_with_retry("private/get-positions", max_retries=5)
+
+        if "error" in result:
+            return result
+
+        position = None
+        for pos in result.get("data", []):
+            quantity = float(pos.get("quantity", 0))
+            if quantity == 0:
+                continue
+            if pos.get("instrument_name") == symbol:
+                position = {
+                    "symbol": pos.get("instrument_name"),
+                    "side": "long" if quantity > 0 else "short",
+                    "size": abs(quantity),
+                }
+                break
 
         if not position:
             return {"error": "no_position", "message": f"No open position for {symbol}"}
 
-        # Place closing order
         close_side = "sell" if position["side"] == "long" else "buy"
-        return await self.place_market_order(symbol, close_side, position["size"])
+        params = {
+            "instrument_name": symbol,
+            "side": close_side.upper(),
+            "type": "MARKET",
+            "quantity": str(position["size"]),
+        }
+
+        order_result = await self._signed_request_with_retry("private/create-order", params, max_retries=5)
+
+        if "error" in order_result:
+            return order_result
+
+        return {
+            "order_id": order_result.get("order_id"),
+            "client_oid": order_result.get("client_oid"),
+            "symbol": symbol,
+            "side": close_side,
+            "size": position["size"],
+            "price": float(order_result.get("avg_price", 0)) if order_result.get("avg_price") else 0,
+            "status": order_result.get("status", "submitted"),
+            "commission": 0,
+        }
 
     # =========================================================================
     # Utility Methods

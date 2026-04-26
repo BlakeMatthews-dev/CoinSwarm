@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
 
 from Fast_Swarm.exchanges import (
     BinanceWebSocket,
@@ -389,12 +390,16 @@ class HivemindOrchestrator:
                 return
 
             # Execute voting round
+            candle_data = {**snapshot.candle, **snapshot.indicators}
             decision, leg = await execute_trio_voting_round(
                 session=session,
                 trio=trio,
-                symbol=snapshot.symbol,
+                candle_data=candle_data,
+                patterns=getattr(snapshot, "patterns", []),
+                asset=snapshot.symbol,
+                candle_idx=getattr(snapshot, "candle_idx", 0),
                 current_price=snapshot.candle["close"],
-                data_snapshot=snapshot,
+                leg_type="entry",
             )
 
             if not decision:
@@ -476,7 +481,7 @@ class HivemindOrchestrator:
             trailing_stop_pct=self.config.default_trailing_stop_pct,
             timeout_minutes=self.config.default_timeout_minutes,
             confidence=decision.avg_confidence,
-            reason=f"trio_vote:{decision.direction}:{decision.vote_breakdown}",
+            reason=f"trio_vote:{decision.direction}:{decision.votes_for}f-{decision.votes_against}a",
             leg_id=leg.leg_id if leg else None,
         )
 
@@ -585,9 +590,39 @@ class HivemindOrchestrator:
                 for cmd_id, info in closed_commands:
                     leg_id = self._pending_legs.get(cmd_id)
                     if leg_id:
+                        from ..Models.coach_models import TradeLeg as _TradeLeg
+
+                        leg_row = await session.exec(select(_TradeLeg).where(_TradeLeg.leg_id == leg_id))
+                        leg = leg_row.first()
+
+                        pnl_pct = 0.0
+                        price_change_pct = 0.0
+                        if leg and leg.pnl_pct is not None:
+                            pnl_pct = float(leg.pnl_pct)
+                            open_price = float(leg.open_price)
+                            if open_price > 0 and leg.close_price is not None:
+                                price_change_pct = ((float(leg.close_price) - open_price) / open_price) * 100
+                            else:
+                                price_change_pct = pnl_pct
+                        else:
+                            snapshot = info.get("snapshot")
+                            fill = info.get("fill_result")
+                            if snapshot and fill:
+                                open_price = snapshot.candle["close"]
+                                exit_price = fill.filled_price
+                                if open_price > 0:
+                                    price_change_pct = ((exit_price - open_price) / open_price) * 100
+                                    direction = info.get("decision")
+                                    if direction and hasattr(direction, "direction"):
+                                        pnl_pct = price_change_pct if direction.direction > 0 else -price_change_pct
+                                    else:
+                                        pnl_pct = price_change_pct
+
                         await process_trade_leg_results(
                             session=session,
                             leg_id=leg_id,
+                            pnl_pct=pnl_pct,
+                            price_change_pct=price_change_pct,
                         )
                         info["scored"] = True
                         logger.info("Scored trade leg %s", leg_id[:8])

@@ -560,7 +560,13 @@ def calculate_fitness(
     )
 
     # Calculate components
-    alpha_component = calculate_alpha_component(benchmark_pct)
+    # Alpha is already captured in alpha_ev (line 533) and scored via the EV
+    # gate / multiplier.  Zero the standalone component to avoid
+    # double-counting.  calculate_alpha_component(0.0) returns 0.0 anyway
+    # (flat market = zero alpha by definition), so this is a no-op for the
+    # default case — but using `is not None` is semantically correct for when
+    # benchmark_pct might be explicitly passed as 0.0 vs omitted.
+    alpha_component = 0.0 if benchmark_pct is not None else calculate_alpha_component(benchmark_pct)
     calibration_component = calculate_calibration_component(calibration_score)
     win_rate_component = calculate_win_rate_component(win_rate)
     sortino_component = calculate_sortino_component(sortino)

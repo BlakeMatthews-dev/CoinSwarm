@@ -10,6 +10,7 @@ Provides common functionality for:
 
 import asyncio
 import json
+import random
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -330,6 +331,7 @@ class BaseWebSocketClient(ABC):
                     parsed = self._parse_message(data)
 
                     if isinstance(parsed, NormalizedTrade):
+                        # TODO: Add trade deduplication after reconnect to prevent double-processing
                         for callback in self._trade_callbacks:
                             try:
                                 callback(parsed)
@@ -407,6 +409,8 @@ class BaseWebSocketClient(ABC):
         self.state = ConnectionState.RECONNECTING
         self._reconnect_count += 1
         delay = min(self.RECONNECT_DELAY * (2 ** (self._reconnect_count - 1)), 60)
+        jitter = delay * 0.1
+        delay = delay + random.uniform(0, jitter)
         logger.info(
             "Reconnecting to WebSocket",
             extra=ctx(
@@ -447,22 +451,15 @@ class BaseWebSocketClient(ABC):
             await asyncio.sleep(_CHANNEL_DELAY)
         if "klines" in self._subscriptions and hasattr(self, "_subscribe_klines_impl"):
             kline_subs = self._subscriptions["klines"]
-            # _subscriptions["klines"] is a set of "SYMBOL:TIMEFRAME" strings.
-            # Collect ALL unique symbols and ALL unique timeframes and send
-            # one consolidated SUBSCRIBE call. The per-exchange impl produces
-            # the cartesian product internally (symbols × timeframes), which
-            # is exactly the original subscription set as long as the user
-            # subscribed every requested symbol to every requested timeframe
-            # (which is the case for stream_manager_service.start()).
-            symbols: set[str] = set()
-            timeframes: set[str] = set()
+            # Group by symbol to avoid cartesian product with timeframes.
+            # Each symbol gets only the timeframes it was originally subscribed to.
+            sym_to_tfs: dict[str, set[str]] = {}
             for entry in kline_subs:
                 if ":" in entry:
                     sym, tf = entry.split(":", 1)
-                    symbols.add(sym)
-                    timeframes.add(tf)
-            if symbols and timeframes:
-                await self._subscribe_klines_impl(list(symbols), list(timeframes))
+                    sym_to_tfs.setdefault(sym, set()).add(tf)
+            for sym, tfs in sym_to_tfs.items():
+                await self._subscribe_klines_impl([sym], list(tfs))
                 await asyncio.sleep(_CHANNEL_DELAY)
         if "book_ticker" in self._subscriptions and hasattr(self, "_subscribe_book_ticker_impl"):
             await self._subscribe_book_ticker_impl(list(self._subscriptions["book_ticker"]))

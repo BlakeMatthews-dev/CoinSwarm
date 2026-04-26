@@ -253,6 +253,7 @@ class MLPatternDiscoveryService:
         records: list[dict[str, Any]] = []
         for (sym, tf), trade_list in by_pair.items():
             ts_unique = sorted({t for t, _ in trade_list})
+            await session.execute(text("SAVEPOINT indicator_lookup"))
             try:
                 q = await session.execute(
                     text(
@@ -271,12 +272,10 @@ class MLPatternDiscoveryService:
                     {"sym": sym, "tf": tf, "ts_list": ts_unique},
                 )
                 cand_rows = q.fetchall()
+                await session.execute(text("RELEASE SAVEPOINT indicator_lookup"))
             except Exception as e:
+                await session.execute(text("ROLLBACK TO SAVEPOINT indicator_lookup"))
                 print(f"[MLDiscovery] Indicator lookup failed for {sym}/{tf}: {e}")
-                try:
-                    await session.rollback()
-                except Exception:
-                    pass
                 continue
 
             # Build a ts -> indicator dict map for this group
@@ -520,6 +519,7 @@ class MLPatternDiscoveryService:
         inserted = 0
         skipped_dup = 0
         for p in patterns:
+            await session.execute(text("SAVEPOINT pattern_insert"))
             try:
                 entry_conditions = p["entry_conditions"]
                 exit_conditions = p["exit_conditions"]
@@ -565,12 +565,10 @@ class MLPatternDiscoveryService:
                     inserted += 1
                 else:
                     skipped_dup += 1
+                await session.execute(text("RELEASE SAVEPOINT pattern_insert"))
             except Exception as e:
+                await session.execute(text("ROLLBACK TO SAVEPOINT pattern_insert"))
                 print(f"[MLDiscovery] Insert failed for {p['name']}: {e}")
-                try:
-                    await session.rollback()
-                except Exception:
-                    pass
         if skipped_dup:
             print(f"[MLDiscovery] Dedup: {skipped_dup} duplicates skipped")
         return inserted

@@ -9,6 +9,7 @@ if sys.platform == "win32":
 import asyncio
 import logging
 import os
+import signal
 from contextlib import asynccontextmanager
 
 logger = logging.getLogger(__name__)
@@ -479,7 +480,134 @@ async def paper_trading_loop():
         except Exception as e:
             logger.error(f"[Paper Trading] Loop error: {e}")
 
-        # Run every 15 seconds — evaluate on 1m candles for fast signals
+        await asyncio.sleep(15)
+
+
+async def live_trading_loop():
+    """
+    Background loop that evaluates live trading agents against live market data.
+
+    Runs every 15 seconds (evaluates on 1m candles for fast signals).
+    Mirrors paper_trading_loop enrichment pipeline with live execution.
+    Includes bear protection enrichment (defensive_trigger computation).
+    """
+    import logging
+
+    from Fast_Swarm.Database import async_session_maker
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+
+    logger = logging.getLogger(__name__)
+    logger.info("[LiveTrading] Starting background live trading loop...")
+
+    await asyncio.sleep(35)
+
+    live_service = AgentLiveTradingService()
+    await live_service.initialize()
+
+    while True:
+        try:
+            session = async_session_maker()
+            try:
+                active_live_agents = await live_service.get_all_active_agents(session)
+                logger.info(f"[LiveTrading] Cycle: {len(active_live_agents)} active live agents")
+
+                if not active_live_agents:
+                    await asyncio.sleep(15)
+                    continue
+
+                all_symbols = set()
+                for info in active_live_agents:
+                    all_symbols.update(info.get("symbols", ["BTCUSDT"]))
+
+                candle_cache = {}
+                for symbol in all_symbols:
+                    try:
+                        candle = None
+                        for base_tf in ["1m", "5m", "15m", "1h"]:
+                            candle = await get_latest_enriched_candle(session, symbol, timeframe=base_tf)
+                            if candle and candle.get("close"):
+                                break
+                        if candle:
+                            for tf in ["5m", "15m", "1h", "4h", "1d"]:
+                                tf_candle = await get_latest_enriched_candle(session, symbol, timeframe=tf)
+                                if tf_candle:
+                                    for key, val in tf_candle.items():
+                                        if val is not None and key not in (
+                                            "time",
+                                            "exchange",
+                                            "symbol",
+                                            "timeframe",
+                                            "open",
+                                            "high",
+                                            "low",
+                                            "close",
+                                            "volume",
+                                        ):
+                                            candle[f"{key}_{tf}"] = val
+                            from Fast_Swarm.Infrastructure.Services.multi_tf_aggregator_service import (
+                                get_multi_tf_indicators,
+                            )
+
+                            try:
+                                base_symbol = symbol.replace("-USDT", "").replace("-USD", "")
+                                mtf = await get_multi_tf_indicators(session, base_symbol, "binance")
+                                candle.update(mtf)
+                            except Exception:
+                                pass
+
+                            try:
+                                from Fast_Swarm.Infrastructure.Services.bear_protection_service import (
+                                    BearProtectionService,
+                                )
+
+                                bp_service = BearProtectionService()
+                                enriched_for_bp = {}
+                                for tf in ["1m", "5m", "15m", "1h", "4h"]:
+                                    tf_c = await get_latest_enriched_candle(session, symbol, timeframe=tf)
+                                    if tf_c:
+                                        enriched_for_bp[tf] = tf_c
+                                if enriched_for_bp:
+                                    defensive = await bp_service.evaluate(symbol, enriched_for_bp)
+                                    candle["defensive_trigger"] = 1 if defensive.get("regime") == "DEFENSIVE" else 0
+                                    candle["regime"] = defensive.get("regime", "NEUTRAL")
+                            except Exception as bp_err:
+                                logger.debug(f"[LiveTrading] Bear protection eval failed for {symbol}: {bp_err}")
+
+                            candle_cache[symbol] = candle
+                    except Exception as e:
+                        logger.error(f"[LiveTrading] Failed to fetch {symbol}: {e}")
+
+                for agent_info in active_live_agents:
+                    agent_id = agent_info.get("agent_id")
+                    symbols = agent_info.get("symbols", ["BTCUSDT"])
+                    for symbol in symbols:
+                        candle = candle_cache.get(symbol)
+                        try:
+                            if candle is None:
+                                logger.debug(f"[LiveTrading] No candle data for {symbol}")
+                                continue
+
+                            current_price = candle.get("close", 0.0)
+                            if current_price <= 0:
+                                continue
+
+                            await live_service.evaluate_and_execute(
+                                agent_id=agent_id,
+                                candle_data=candle,
+                            )
+
+                        except Exception as e:
+                            try:
+                                await session.rollback()
+                            except Exception:
+                                pass
+                            logger.error(f"[LiveTrading] Error for {agent_id[:8]}/{symbol}: {e}")
+            finally:
+                await session.close()
+
+        except Exception as e:
+            logger.error(f"[LiveTrading] Loop error: {e}")
+
         await asyncio.sleep(15)
 
 
@@ -574,6 +702,25 @@ async def lifespan(app: FastAPI):
     print("[Startup] Starting paper trading loop...")
     background_tasks.append(asyncio.create_task(paper_trading_loop()))
 
+    # 8.5. Restore live trading sessions from DB
+    try:
+        from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+
+        live_restore_service = AgentLiveTradingService()
+        await live_restore_service.initialize()
+        restored = await live_restore_service.restore_live_sessions()
+        print(f"[LiveTrading] Restored {restored} live sessions, syncing positions...")
+        await live_restore_service.sync_all_positions()
+    except Exception as e:
+        print(f"[WARN] Live trading restore failed (may be no active sessions): {e}")
+
+    LIVE_TRADING_ENABLED = os.getenv("LIVE_TRADING_ENABLED", "0") == "1"
+    if LIVE_TRADING_ENABLED:
+        background_tasks.append(asyncio.create_task(live_trading_loop()))
+        print("[LiveTrading] Live trading loop started")
+    else:
+        print("[LiveTrading] Live trading disabled (LIVE_TRADING_ENABLED != 1)")
+
     # 9. Start Sentiment Collector (Fear & Greed backfill + 4h refresh)
     print("[Startup] Starting sentiment collector...")
     from Fast_Swarm.Infrastructure.Services.sentiment_collector import sentiment_collector_loop
@@ -585,6 +732,21 @@ async def lifespan(app: FastAPI):
     from Fast_Swarm.Agents.Hivemind.Services.hivemind_scheduler_service import hivemind_scheduler_loop
 
     background_tasks.append(asyncio.create_task(hivemind_scheduler_loop()))
+
+    # 11. Emergency shutdown: trigger global kill switch on SIGTERM/SIGINT
+    def _emergency_shutdown(signum, frame):
+        print(f"[EMERGENCY] Signal {signum} received, triggering global kill switch...")
+        asyncio.create_task(_trigger_kill_switch())
+
+    async def _trigger_kill_switch():
+        try:
+            from Fast_Swarm.Trading.Routers.trading_router import trigger_global_kill_switch
+
+            await trigger_global_kill_switch()
+        except Exception as e:
+            print(f"[EMERGENCY] Kill switch failed: {e}")
+
+    signal.signal(signal.SIGTERM, _emergency_shutdown)
 
     yield
 

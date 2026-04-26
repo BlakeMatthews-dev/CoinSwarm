@@ -343,16 +343,22 @@ async def recalculate_all_priorities(session: AsyncSession) -> dict[str, int]:
     # Calculate buckets
     buckets = calculate_priority_buckets(patterns)
 
-    # Batch update
+    # Batch update using a single UPDATE with CASE expression
     priority_map = {Priority.HIGH: 1, Priority.NORMAL: 2, Priority.LOW: 3}
 
+    case_clauses = []
+    pattern_ids = []
     for _bucket_name, bucket_patterns in buckets.items():
         for p in bucket_patterns:
             db_priority = priority_map.get(p["priority"], 2)
-            await session.execute(
-                text("UPDATE patterns SET priority = :priority WHERE pattern_id = :pid"),
-                {"priority": db_priority, "pid": p["pattern_id"]},
-            )
+            pid = p["pattern_id"]
+            case_clauses.append(f"WHEN pattern_id = '{pid}' THEN {db_priority}")
+            pattern_ids.append(f"'{pid}'")
+
+    if pattern_ids:
+        case_expr = "CASE " + " ".join(case_clauses) + " END"
+        ids_csv = ",".join(pattern_ids)
+        await session.execute(text(f"UPDATE patterns SET priority = {case_expr} WHERE pattern_id IN ({ids_csv})"))
 
     await session.commit()
 

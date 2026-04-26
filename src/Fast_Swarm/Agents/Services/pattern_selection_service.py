@@ -269,7 +269,7 @@ async def fetch_pattern_leaderboard(session, limit: int = 50) -> list[dict[str, 
             SELECT pattern_id, name, origin AS type, entry_conditions, exit_conditions,
                    fitness_score, fitness_by_regime, win_rate
             FROM patterns
-            WHERE status = 'active' AND fitness_score IS NOT NULL
+            WHERE is_active = true AND status = 'active' AND fitness_score IS NOT NULL
             ORDER BY fitness_score DESC
             LIMIT :limit
             """
@@ -277,3 +277,42 @@ async def fetch_pattern_leaderboard(session, limit: int = 50) -> list[dict[str, 
         {"limit": limit},
     )
     return [dict(row._mapping) for row in rows.fetchall()]
+
+
+# =============================================================================
+# Weight Evolution
+# =============================================================================
+
+
+def update_pattern_weights(
+    agent_traits: dict,
+    pattern_results: dict[str, float],
+    learning_rate: float = 0.1,
+    weight_range: tuple[float, float] = (0.1, 2.0),
+) -> dict[str, float]:
+    """
+    Update pattern weights based on backtest performance.
+
+    Patterns that produced positive ROI get weight increased.
+    Patterns that produced negative ROI get weight decreased.
+
+    Args:
+        agent_traits: Agent's traits dict containing pattern_weights
+        pattern_results: Dict of pattern_id -> roi_pct from backtest
+        learning_rate: How much to adjust (default 0.1)
+        weight_range: Min/max allowed weight (default 0.1 to 2.0)
+
+    Returns:
+        Updated pattern_weights dict
+    """
+    weights = dict(agent_traits.get("pattern_weights", {}))
+
+    for pattern_id, roi_pct in pattern_results.items():
+        if pattern_id not in weights:
+            weights[pattern_id] = 1.0
+
+        current = weights[pattern_id]
+        adjustment = learning_rate * (roi_pct / 100.0)
+        weights[pattern_id] = max(weight_range[0], min(weight_range[1], current + adjustment))
+
+    return weights

@@ -57,6 +57,7 @@ class DydxWebSocket(BaseWebSocketClient):
         self._oi_callbacks: list[OICallback] = []
         self._polling_task: asyncio.Task | None = None
         self._poll_interval = 60
+        self._http_session: aiohttp.ClientSession | None = None
 
     def on_funding(self, callback: FundingCallback):
         """Register callback for funding rate updates."""
@@ -93,7 +94,10 @@ class DydxWebSocket(BaseWebSocketClient):
     async def _fetch_markets_data(self, symbols: list[str]):
         """Fetch funding rates and OI from REST API."""
         try:
-            async with aiohttp.ClientSession() as session, session.get(f"{self.REST_URL}/perpetualMarkets") as resp:
+            if self._http_session is None or self._http_session.closed:
+                self._http_session = aiohttp.ClientSession()
+
+            async with self._http_session.get(f"{self.REST_URL}/perpetualMarkets") as resp:
                 if resp.status != 200:
                     logger.error(
                         "REST API error", extra=ctx(LogContext.API_ERROR, exchange="dydx", status_code=resp.status)
@@ -275,4 +279,7 @@ class DydxWebSocket(BaseWebSocketClient):
         if self._polling_task:
             self._polling_task.cancel()
             self._polling_task = None
+        if self._http_session and not self._http_session.closed:
+            await self._http_session.close()
+            self._http_session = None
         await super().disconnect()

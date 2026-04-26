@@ -427,6 +427,78 @@ def _adx(candles: list[dict], period: int = 14) -> dict | None:
     }
 
 
+def _adx_per_candle(candles: list[dict], period: int = 14) -> list[float | None]:
+    """
+    Compute ADX at every candle position in O(n) instead of O(n^2).
+
+    Returns a list aligned with the candles index.  Each element is the ADX
+    value as-of that candle, or None where insufficient data exists.
+
+    Used by _update_indicators to enrich candle history for motion-derivative
+    computation without calling _adx() once per candle (which is O(n^2)).
+    """
+    n = len(candles)
+    result: list[float | None] = [None] * n
+
+    if n < period + 1:
+        return result
+
+    true_ranges: list[float] = []
+    plus_dm: list[float] = []
+    minus_dm: list[float] = []
+
+    for i in range(1, n):
+        high, low = candles[i]["high"], candles[i]["low"]
+        prev_high, prev_low = candles[i - 1]["high"], candles[i - 1]["low"]
+        prev_close = candles[i - 1]["close"]
+
+        true_ranges.append(max(high - low, abs(high - prev_close), abs(low - prev_close)))
+        up, down = high - prev_high, prev_low - low
+        plus_dm.append(up if up > down and up > 0 else 0)
+        minus_dm.append(down if down > up and down > 0 else 0)
+
+    if len(true_ranges) < period:
+        return result
+
+    def _wilder(values: list[float], p: int) -> list[float]:
+        s = [sum(values[:p])]
+        for i in range(p, len(values)):
+            s.append(s[-1] - s[-1] / p + values[i])
+        return s
+
+    atr_s = _wilder(true_ranges, period)
+    pdm_s = _wilder(plus_dm, period)
+    mdm_s = _wilder(minus_dm, period)
+
+    dx: list[float] = []
+    for i in range(len(atr_s)):
+        if atr_s[i] > 0:
+            pdi = pdm_s[i] / atr_s[i] * 100
+            mdi = mdm_s[i] / atr_s[i] * 100
+            ds = pdi + mdi
+            dx.append(abs(pdi - mdi) / ds * 100 if ds > 0 else 0)
+        else:
+            dx.append(0)
+
+    # Wilder-smooth DX to get per-position ADX (only when enough DX values)
+    adx_s = _wilder(dx, period) if len(dx) >= period else []
+
+    for i in range(len(dx)):
+        candle_idx = period + i
+        if candle_idx >= n:
+            break
+        if i < period - 1:
+            result[candle_idx] = sum(dx[: i + 1]) / (i + 1)
+        elif i == period - 1:
+            result[candle_idx] = adx_s[0] if adx_s else sum(dx[:period]) / period
+        else:
+            adx_idx = i - period + 1
+            if adx_idx < len(adx_s):
+                result[candle_idx] = adx_s[adx_idx]
+
+    return result
+
+
 # =============================================================================
 # Hivemind Data Feed Service
 # =============================================================================
@@ -643,18 +715,14 @@ class HivemindDataFeedService:
         state.indicators = compute_indicators(candles)
         state.last_indicator_update = int(datetime.utcnow().timestamp())
 
-        # For motion derivatives, we need ADX values in the candle history
-        # Enrich each candle with its ADX value for derivative computation
-        # We compute ADX incrementally for each candle in the history
+        # Enrich each candle with its ADX value for motion-derivative computation.
+        # Uses O(n) _adx_per_candle instead of calling _adx per candle (O(n^2)).
+        adx_series = _adx_per_candle(candles, 14)
         enriched_candles = []
         for i, candle in enumerate(candles):
             enriched = candle.copy()
-            # Compute ADX for candles up to this point
-            if i >= 14:
-                history_slice = candles[: i + 1]
-                adx_result = _adx(history_slice, 14)
-                if adx_result:
-                    enriched["adx_14"] = adx_result["adx"]
+            if adx_series[i] is not None:
+                enriched["adx_14"] = adx_series[i]
             enriched_candles.append(enriched)
 
         # Compute motion derivatives if we have enough history (24+ candles)

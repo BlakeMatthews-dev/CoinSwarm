@@ -28,8 +28,29 @@ MIN_ORDER_SIZE_USD = 10.0  # Minimum order in USD (exchange floor)
 
 ALLOWED_SYMBOLS = {
     "BTC-USDT",
+    "BTC-USD",
+    "BTCUSDT",
     "ETH-USDT",
+    "ETH-USD",
+    "ETHUSDT",
     "SOL-USDT",
+    "SOL-USD",
+    "SOLUSDT",
+    "BNB-USDT",
+    "BNB-USD",
+    "BNBUSDT",
+    "XRP-USDT",
+    "XRP-USD",
+    "XRPUSDT",
+    "ADA-USDT",
+    "ADA-USD",
+    "ADAUSDT",
+    "AVAX-USDT",
+    "AVAX-USD",
+    "AVAXUSDT",
+    "DOGE-USDT",
+    "DOGE-USD",
+    "DOGEUSDT",
 }
 
 
@@ -349,27 +370,25 @@ def validate_pre_order(
     errors: list[str] = []
     adjusted_size = order_size_usd
 
+    # Position size check runs first to capture capped value for balance check
+    pos_ok, pos_msg, adjusted_size = validate_position_size(order_size_usd, total_balance_usd, max_position_pct)
+    if not pos_ok:
+        errors.append(pos_msg)
+        adjusted_size = 0.0
+
     checks = [
         validate_symbol_allowed(symbol, allowed_symbols),
         validate_daily_loss_limit(session_pnl_usd, total_balance_usd, max_daily_loss_pct),
         validate_concurrent_positions(open_positions_count, max_concurrent),
         validate_order_price_sanity(limit_price, current_price, max_price_deviation_pct),
-        validate_account_balance(available_balance_usd, order_size_usd),
     ]
+
+    if pos_ok:
+        checks.append(validate_account_balance(available_balance_usd, adjusted_size))
 
     for ok, msg in checks:
         if not ok:
             errors.append(msg)
-
-    # Position size check runs separately to capture adjusted value
-    ok, msg, adjusted_size = validate_position_size(order_size_usd, total_balance_usd, max_position_pct)
-    if not ok:
-        errors.append(msg)
-        adjusted_size = 0.0
-    elif msg:
-        # Capped but still valid — include the cap notice
-        errors_or_warnings = errors  # keep separate for clarity
-        _ = errors_or_warnings  # suppresses linter; msg is informational only
 
     if errors:
         return False, errors, 0.0

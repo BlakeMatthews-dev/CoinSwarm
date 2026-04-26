@@ -151,12 +151,11 @@ def generate_base_traits(seed: int | None = None) -> dict[str, float]:
     Returns:
         Dictionary of base trait values
     """
-    if seed is not None:
-        random.seed(seed)
+    rng = random.Random(seed)
 
     traits = {}
     for trait_name in BASE_TRAITS:
-        traits[trait_name] = random.random()
+        traits[trait_name] = rng.random()
 
     return traits
 
@@ -173,17 +172,12 @@ def generate_all_traits(seed: int | None = None) -> dict[str, float]:
     """
     base_traits = generate_base_traits(seed)
 
-    # Use calculate_derived_traits to add derived traits
-    # Need to temporarily set seed for the noise in derived traits
-    if seed is not None:
-        random.seed(seed + 1000)  # Different seed for derived noise
+    derived_seed = (seed + 1000) if seed is not None else None
+    all_traits = calculate_derived_traits(base_traits, seed=derived_seed)
 
-    all_traits = calculate_derived_traits(base_traits)
-
-    # Ensure all 22 traits are present
     for trait_name in ALL_22_TRAITS:
         if trait_name not in all_traits:
-            all_traits[trait_name] = 0.5  # Default
+            all_traits[trait_name] = 0.5
 
     return all_traits
 
@@ -209,13 +203,11 @@ def mutate_trait(
     Returns:
         Mutated value, clamped to [0.0, 1.0]
     """
-    if seed is not None:
-        random.seed(seed)
+    rng = random.Random(seed)
 
-    mutation = random.uniform(-mutation_rate, mutation_rate)
+    mutation = rng.uniform(-mutation_rate, mutation_rate)
     new_value = value + mutation
 
-    # Clamp to bounds
     return max(0.0, min(1.0, new_value))
 
 
@@ -235,20 +227,18 @@ def mutate_traits(
     Returns:
         Dictionary of mutated traits
     """
-    if seed is not None:
-        random.seed(seed)
+    rng = random.Random(seed)
 
     mutated = {}
     for trait_name, value in traits.items():
         if trait_name in DERIVED_TRAITS:
-            # Skip derived traits, recalculate after
             continue
 
-        mutation = random.uniform(-mutation_rate, mutation_rate)
+        mutation = rng.uniform(-mutation_rate, mutation_rate)
         mutated[trait_name] = max(0.0, min(1.0, value + mutation))
 
-    # Recalculate derived traits from mutated base traits
-    return calculate_derived_traits(mutated)
+    derived_seed = (seed + 2000) if seed is not None else None
+    return calculate_derived_traits(mutated, seed=derived_seed)
 
 
 # =============================================================================
@@ -279,11 +269,10 @@ def crossover_traits(
         val_b = parent_b.get(trait_name, 0.5)
         child[trait_name] = (val_a + val_b) / 2.0
 
-    # Recalculate derived traits
-    if seed is not None:
-        random.seed(seed)
+    _rng = random.Random(seed)
 
-    return calculate_derived_traits(child)
+    derived_seed = (seed + 3000) if seed is not None else None
+    return calculate_derived_traits(child, seed=derived_seed)
 
 
 def crossover_and_mutate(
@@ -327,17 +316,16 @@ def fill_missing_traits(
     Returns:
         Complete dictionary with all 22 traits
     """
-    if seed is not None:
-        random.seed(seed)
+    rng = random.Random(seed)
 
     complete = partial_traits.copy()
 
     for trait_name in BASE_TRAITS:
         if trait_name not in complete:
-            complete[trait_name] = random.random()
+            complete[trait_name] = rng.random()
 
-    # Add derived traits
-    return calculate_derived_traits(complete)
+    derived_seed = (seed + 4000) if seed is not None else None
+    return calculate_derived_traits(complete, seed=derived_seed)
 
 
 def clamp_traits(traits: dict[str, float]) -> dict[str, float]:

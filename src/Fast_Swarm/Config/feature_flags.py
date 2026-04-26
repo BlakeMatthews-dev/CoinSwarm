@@ -160,11 +160,15 @@ def get_fitness_impl():
 
 def get_backtest_impl():
     """Get the active backtest service implementation."""
-    if FLAGS.is_green("backtest_service"):
-        from Fast_Swarm.Backtest.Services import backtest_service_green as impl
-    else:
-        from Fast_Swarm.Backtest.Services import backtest_service_blue as impl
-    return impl
+    try:
+        from Fast_Swarm.Backtest.Services import backtest_service as impl
+
+        return impl
+    except ImportError:
+        import logging
+
+        logging.getLogger(__name__).warning("Could not import backtest_service from Fast_Swarm.Backtest.Services")
+        return None
 
 
 # =============================================================================

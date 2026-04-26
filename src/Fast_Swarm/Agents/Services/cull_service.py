@@ -30,8 +30,16 @@ def get_best_regime_fitness(agent: Agent) -> float:
     regime_fitness = agent.fitness_by_regime or {}
 
     if regime_fitness:
-        # Filter out None values and get the max
-        valid_scores = [v for v in regime_fitness.values() if v is not None and isinstance(v, (int, float))]
+        valid_scores = []
+        for v in regime_fitness.values():
+            if v is None:
+                continue
+            if isinstance(v, dict):
+                fitness = v.get("fitness")
+                if isinstance(fitness, (int, float)):
+                    valid_scores.append(fitness)
+            elif isinstance(v, (int, float)):
+                valid_scores.append(v)
         if valid_scores:
             return max(valid_scores)
 

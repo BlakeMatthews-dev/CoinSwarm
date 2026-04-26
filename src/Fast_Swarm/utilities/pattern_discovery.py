@@ -342,6 +342,7 @@ class PatternDiscoveryScheduler:
         for (sym, tf), ts_list in lookups_by_pair.items():
             # Dedupe timestamps inside the group.
             ts_unique = sorted(set(ts_list))
+            await session.execute(text("SAVEPOINT indicator_lookup"))
             try:
                 result = await session.execute(
                     text(
@@ -360,13 +361,10 @@ class PatternDiscoveryScheduler:
                     {"sym": sym, "tf": tf, "ts_list": ts_unique},
                 )
                 rows = result.fetchall()
+                await session.execute(text("RELEASE SAVEPOINT indicator_lookup"))
             except Exception as e:
+                await session.execute(text("ROLLBACK TO SAVEPOINT indicator_lookup"))
                 print(f"[PatternDiscovery] Indicator lookup failed for {sym}/{tf}: {e}")
-                # Roll back so the next group's query doesn't hit InFailedSqlTransaction.
-                try:
-                    await session.rollback()
-                except Exception:
-                    pass
                 continue
 
             for r in rows:
@@ -866,6 +864,7 @@ Output ONLY valid JSON:
         inserted = 0
         skipped_dup = 0
         for p in patterns:
+            await session.execute(text("SAVEPOINT pattern_insert"))
             try:
                 pattern_id = f"auto_{uuid.uuid4().hex[:12]}"
                 entry_conditions = p.get("entry_conditions", [])
@@ -913,14 +912,10 @@ Output ONLY valid JSON:
                     skipped_dup += 1
                     print(f"[PatternDiscovery] Skipped duplicate: {p.get('name')}")
 
+                await session.execute(text("RELEASE SAVEPOINT pattern_insert"))
             except Exception as e:
+                await session.execute(text("ROLLBACK TO SAVEPOINT pattern_insert"))
                 print(f"[PatternDiscovery] Insert failed: {e}")
-                # Roll back the failing statement so the next insert
-                # doesn't hit InFailedSqlTransaction
-                try:
-                    await session.rollback()
-                except Exception:
-                    pass
 
         await session.commit()
         if skipped_dup:

@@ -121,8 +121,13 @@ class SpawnedAgent:
     traits: dict[str, float]
     assigned_patterns: list[dict[str, Any]]  # Full pattern dicts with entry_conditions
     trading_philosophy: str
+    pattern_weights: dict[str, float] = None  # Inherited/evolved weights per pattern_id
     parent_a_id: str | None = None
     parent_b_id: str | None = None
+
+    def __post_init__(self):
+        if self.pattern_weights is None:
+            self.pattern_weights = {}
 
 
 # =============================================================================
@@ -167,8 +172,7 @@ def generate_agent_name(traits: dict[str, float], generation: int, seed: int | N
     suffix gives 65,536 variants per base, which effectively eliminates
     collisions while keeping names readable.
     """
-    if seed is not None:
-        random.seed(seed)
+    rng = random.Random(seed)
     dominant = get_dominant_traits(traits, top_n=2)
     if len(dominant) >= 2:
         trait1_desc, trait2_desc = dominant[0][1], dominant[1][1]
@@ -176,8 +180,8 @@ def generate_agent_name(traits: dict[str, float], generation: int, seed: int | N
         trait1_desc, trait2_desc = dominant[0][1], "Balanced"
     else:
         trait1_desc, trait2_desc = "Neutral", "Balanced"
-    name = random.choice(NAME_POOL)
-    suffix = f"{random.randint(0, 0xFFFF):04x}"
+    name = rng.choice(NAME_POOL)
+    suffix = f"{rng.randint(0, 0xFFFF):04x}"
     return f"{trait1_desc}_{trait2_desc}_{name}_G{generation}_{suffix}"
 
 
@@ -241,8 +245,7 @@ def select_patterns_for_agent(
     Returns FULL pattern dicts (with entry_conditions/exit_conditions),
     not just pattern IDs. This is critical for backtesting.
     """
-    if seed is not None:
-        random.seed(seed)
+    rng = random.Random(seed)
     if not available_patterns:
         return []
 
@@ -250,9 +253,9 @@ def select_patterns_for_agent(
     scored = [(calculate_pattern_affinity(traits, p), p) for p in available_patterns]
     scored.sort(reverse=True, key=lambda x: x[0])
 
-    count = random.randint(min_patterns, min(max_patterns, len(scored)))
+    count = rng.randint(min_patterns, min(max_patterns, len(scored)))
     candidates = scored[: max(count * 2, 5)]
-    random.shuffle(candidates)
+    rng.shuffle(candidates)
 
     # Return full pattern dicts (with entry_conditions, exit_conditions, etc.)
     selected = [pattern for _, pattern in candidates[:count]]
@@ -296,8 +299,6 @@ def spawn_agent(
     """Spawn a single new agent (genesis)."""
     if config is None:
         config = SpawnConfig(seed=seed)
-    if seed is not None:
-        random.seed(seed)
     agent_id = generate_agent_id()
     traits = generate_all_traits(seed=seed)
     name = generate_agent_name(traits, generation, seed=seed)
@@ -362,8 +363,6 @@ def spawn_child(
       a crossover child is always max(parent gens)+1 ≥ 2): fall back to the
       old deduped-union of parent patterns.
     """
-    if seed is not None:
-        random.seed(seed)
     traits_a = parent_a.get("traits", {})
     traits_b = parent_b.get("traits", {})
     child_traits = crossover_and_mutate(traits_a, traits_b, mutation_rate, seed)
@@ -406,6 +405,15 @@ def spawn_child(
         patterns = list(patterns_by_id.values())
 
     philosophy = generate_trading_philosophy(child_traits)
+
+    # Inherit pattern weights from both parents (averaged)
+    child_pattern_weights = {}
+    all_pattern_ids = set(parent_a.get("pattern_weights", {}).keys()) | set(parent_b.get("pattern_weights", {}).keys())
+    for pid in all_pattern_ids:
+        wa = parent_a.get("pattern_weights", {}).get(pid, 1.0)
+        wb = parent_b.get("pattern_weights", {}).get(pid, 1.0)
+        child_pattern_weights[pid] = (wa + wb) / 2.0
+
     return SpawnedAgent(
         agent_id=agent_id,
         name=name,
@@ -413,6 +421,7 @@ def spawn_child(
         traits=child_traits,
         assigned_patterns=patterns,
         trading_philosophy=philosophy,
+        pattern_weights=child_pattern_weights,
         parent_a_id=parent_a.get("agent_id"),
         parent_b_id=parent_b.get("agent_id"),
     )
@@ -420,8 +429,6 @@ def spawn_child(
 
 def spawn_clone(parent: dict[str, Any], mutation_rate: float = 0.10, seed: int | None = None) -> SpawnedAgent:
     """Spawn a clone from a single parent with mutation."""
-    if seed is not None:
-        random.seed(seed)
     parent_traits = parent.get("traits", {})
     clone_traits = mutate_traits(parent_traits, mutation_rate, seed)
     clone_generation = parent.get("generation", 1) + 1
@@ -531,6 +538,7 @@ async def get_regime_priority_patterns(
                 ) as category_fitness
             FROM patterns p
             WHERE p.is_active = true
+              AND p.status = 'active'
               AND p.fitness_by_regime IS NOT NULL
               AND p.fitness_by_regime->:category IS NOT NULL
             ORDER BY category_fitness DESC NULLS LAST
@@ -684,12 +692,14 @@ async def spawn_child_and_persist(
         "traits": parent_a.traits,
         "generation": parent_a.generation,
         "assigned_patterns": _extract_full_patterns(parent_a.assigned_patterns),
+        "pattern_weights": dict(parent_a.pattern_weights or {}),
     }
     parent_b_dict = {
         "agent_id": parent_b.agent_id,
         "traits": parent_b.traits,
         "generation": parent_b.generation,
         "assigned_patterns": _extract_full_patterns(parent_b.assigned_patterns),
+        "pattern_weights": dict(parent_b.pattern_weights or {}),
     }
 
     # Fetch the pattern leaderboard once for the gen-aware selector. The
@@ -743,6 +753,7 @@ async def spawn_child_and_persist(
         is_active=True,
         fitness_score=0.0,
         elo_rating=1500.0,
+        pattern_weights=child.pattern_weights or {},
     )
     session.add(agent)
 

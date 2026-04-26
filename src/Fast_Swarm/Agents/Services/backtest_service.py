@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "local_agent
 
 from dataclasses import dataclass
 
+from Fast_Swarm.Config.feature_flags import get_fitness_impl
 from Fast_Swarm.local_agents.backtest.data import OHLCVLoader, preload_candles_for_windows
 from Fast_Swarm.local_agents.backtest.engine import BacktestConfig, LocalBacktestEngine
 from Fast_Swarm.local_agents.core.canonical_periods import (
@@ -37,7 +38,16 @@ from ...Validation.backtesting_validator import (
     validate_trade_persistence_after_backtest,
 )
 from ..Models.agent_models import Agent
-from .fitness_service import TradeData, calculate_fitness
+from .fitness_service import TradeData
+
+
+def _get_calculate_fitness():
+    impl = get_fitness_impl()
+    if impl and hasattr(impl, "calculate_fitness"):
+        return impl.calculate_fitness
+    from .fitness_service import calculate_fitness
+
+    return calculate_fitness
 
 
 @dataclass
@@ -563,6 +573,7 @@ class AgentBacktestService:
                                 "win_rate": w_metrics.get("win_rate"),
                                 "roi": w_metrics.get("annualized_roi_pct", 0.0),
                                 "pnl": w_metrics.get("total_pnl", 0.0),
+                                "kelly": w_metrics.get("kelly_fraction", 0.0),
                             }
                         )
                 else:
@@ -585,6 +596,7 @@ class AgentBacktestService:
                             "win_rate": w_metrics.get("win_rate"),
                             "roi": w_metrics.get("annualized_roi_pct", 0.0),
                             "pnl": w_metrics.get("total_pnl", 0.0),
+                            "kelly": w_metrics.get("kelly_fraction", 0.0),
                         }
                     )
 
@@ -664,6 +676,8 @@ class AgentBacktestService:
                     # Max drawdown: take worst (highest) across all windows
                     max_dd = max((w.get("max_drawdown") or 0) for w in valid_windows)
                     avg_roi = sum(w["roi"] * w["trades"] for w in valid_windows) / total_w
+                    # Kelly: trade-weighted average across windows
+                    avg_kelly = sum(w.get("kelly", 0.0) * w["trades"] for w in valid_windows) / total_w
                 else:
                     avg_fitness = 0.0
                     avg_win_rate = None
@@ -672,6 +686,7 @@ class AgentBacktestService:
                     avg_calmar = None
                     max_dd = 0.0
                     avg_roi = 0.0
+                    avg_kelly = 0.0
 
                 metrics = {
                     "total_trades": total_trades,
@@ -683,6 +698,7 @@ class AgentBacktestService:
                     "win_rate": avg_win_rate,
                     "annualized_roi_pct": avg_roi,
                     "total_pnl": total_pnl,
+                    "kelly_fraction": avg_kelly,
                 }
 
                 # AGGREGATE by regime: group window metrics, average
@@ -750,6 +766,7 @@ class AgentBacktestService:
                 agent.sharpe_ratio = metrics.get("sharpe_ratio")
                 agent.sortino_ratio = metrics.get("sortino_ratio")
                 agent.calmar_ratio = metrics.get("calmar_ratio")
+                agent.kelly_fraction = metrics.get("kelly_fraction")
                 agent.max_drawdown_pct = metrics.get("max_drawdown_pct", 0.0)
                 agent.annualized_roi_pct = metrics.get("annualized_roi_pct", 0.0)
                 agent.win_rate = metrics.get("win_rate")
@@ -791,6 +808,7 @@ class AgentBacktestService:
                 "win_rate": None,
                 "total_pnl": 0.0,
                 "avg_trade_pct": 0.0,
+                "kelly_fraction": 0.0,
             }
 
         # Calculate basic stats
@@ -846,6 +864,7 @@ class AgentBacktestService:
 
         # Fitness score using the proper 100-point model from fitness_service.py
         # Includes: EV gate, EV multiplier, Sortino, Drawdown, Alpha, etc.
+        kelly = 0.0
         try:
             trade_data_list = [
                 TradeData(
@@ -861,8 +880,9 @@ class AgentBacktestService:
             ]
 
             if trade_data_list:
-                fitness_result = calculate_fitness(trade_data_list, benchmark_pct=benchmark_pct)
+                fitness_result = _get_calculate_fitness()(trade_data_list, benchmark_pct=benchmark_pct)
                 fitness = fitness_result.fitness_score
+                kelly = fitness_result.kelly_fraction
             else:
                 fitness = 0.0
         except Exception as e:
@@ -888,6 +908,7 @@ class AgentBacktestService:
             "win_rate": win_rate,
             "total_pnl": total_pnl,
             "avg_trade_pct": avg_pnl,
+            "kelly_fraction": kelly,
         }
 
     def _calculate_weighted_fitness(self, fitness_by_regime: dict[str, dict], fallback_fitness: float = 0.0) -> float:
@@ -1120,6 +1141,7 @@ class AgentBacktestService:
                     "win_rate": w_metrics.get("win_rate"),
                     "roi": w_metrics.get("annualized_roi_pct", 0.0),
                     "pnl": w_metrics.get("total_pnl", 0.0),
+                    "kelly": w_metrics.get("kelly_fraction", 0.0),
                 }
             )
 
@@ -1137,10 +1159,14 @@ class AgentBacktestService:
             avg_win_rate = sum((w["win_rate"] or 0) * w["trades"] for w in valid_windows) / total_w
             sortino_windows = [w for w in valid_windows if w["sortino"] is not None]
             avg_sortino = sum(w["sortino"] for w in sortino_windows) / len(sortino_windows) if sortino_windows else None
+            avg_kelly = (
+                sum(w.get("kelly", 0.0) * w["trades"] for w in valid_windows) / total_w if valid_windows else 0.0
+            )
         else:
             avg_fitness = 0.0
             avg_win_rate = None
             avg_sortino = None
+            avg_kelly = 0.0
 
         # Update agent in DB (agent is already tracked, no need to add)
         # Convert to proper types to avoid Decimal + float errors
@@ -1148,6 +1174,7 @@ class AgentBacktestService:
 
         agent.fitness_score = float(avg_fitness) if avg_fitness else 0.0
         agent.sortino_ratio = float(avg_sortino) if avg_sortino else None
+        agent.kelly_fraction = avg_kelly
         agent.win_rate = float(avg_win_rate) if avg_win_rate else None
         agent.total_trades = int(agent.total_trades or 0) + int(total_trades)
         agent.winning_trades = int(agent.winning_trades or 0) + int(total_winning_trades)

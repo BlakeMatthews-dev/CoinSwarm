@@ -96,15 +96,6 @@ class Window:
         return (self.end_ts - self.start_ts) / (1000 * 60 * 60 * 24)
 
 
-# Module state
-_DATA_RANGES: dict[tuple[str, str], tuple[datetime, datetime]] = {}
-_POOL: list[Window] = []
-_LAST_REFRESH: datetime | None = None
-
-
-# Connection is handled by Database.py async_session_maker
-
-
 def classify_window_regime(window: Window) -> str:
     """
     Classify a temporal window by regime type based on canonical periods.
@@ -506,7 +497,7 @@ def get_training_windows(count: int = 10, oos_days: int = 180, seed: int | None 
     if not _POOL:
         raise RuntimeError("Pool not generated. Call generate_pool() or initialize() first.")
 
-    cutoff_ts = int((_datetime.utcnow() - timedelta(days=oos_days)).timestamp() * 1000)
+    cutoff_ts = int((_datetime.now(UTC) - timedelta(days=oos_days)).timestamp() * 1000)
     candidates = [w for w in _POOL if w.end_ts < cutoff_ts]
 
     if not candidates:
@@ -537,7 +528,7 @@ def get_oos_windows(
     if not _POOL:
         raise RuntimeError("Pool not generated. Call generate_pool() or initialize() first.")
 
-    cutoff_ts = int((_datetime.utcnow() - timedelta(days=oos_days)).timestamp() * 1000)
+    cutoff_ts = int((_datetime.now(UTC) - timedelta(days=oos_days)).timestamp() * 1000)
     candidates = [w for w in _POOL if w.start_ts >= cutoff_ts]
 
     if timeframes:
@@ -1025,9 +1016,6 @@ async def refresh_and_extend(conn_string: str | None = None) -> dict:
     global _POOL, _DATA_RANGES, _LAST_REFRESH
 
     from collections import defaultdict
-
-    # Store old data ranges to detect new data
-    _DATA_RANGES.copy()
 
     # Refresh data ranges from DB
     await refresh_data_ranges(conn_string)

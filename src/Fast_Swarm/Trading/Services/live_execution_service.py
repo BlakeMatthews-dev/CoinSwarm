@@ -130,21 +130,13 @@ class LiveExecutionService:
             Execution result dict
         """
         if not self.is_ready():
-            # Simulated execution when not connected to exchange
-            return await self._simulated_execution(
-                session=session,
-                trade_id=trade_id,
-                agent_id=agent_id,
-                symbol=symbol,
-                side=side,
-                size=size,
-                limit_price=limit_price,
-                order_type=order_type,
-                pattern_id=pattern_id,
-                pattern_name=pattern_name,
-                regime=regime,
-                reason=reason,
-            )
+            return {
+                "success": False,
+                "error": "exchange_not_connected",
+                "message": "Exchange client is not connected. Cannot place real order.",
+                "status": "rejected",
+                "trade_id": trade_id,
+            }
 
         try:
             # Convert symbol format (BTC-USDT -> BTCUSD-PERP)
@@ -380,12 +372,12 @@ class LiveExecutionService:
     ) -> LiveTradeUnified:
         """Record a trade in the database."""
         # Calculate size_usd
-        price = fill_price or requested_price or 0
+        price = fill_price if fill_price is not None else (requested_price if requested_price is not None else 0)
         size_usd = size * price
 
         # Calculate slippage if we have both prices
         slippage_pct = None
-        if requested_price and fill_price and requested_price > 0:
+        if requested_price is not None and fill_price is not None and requested_price > 0:
             slippage_pct = ((fill_price - requested_price) / requested_price) * 100
 
         trade = LiveTradeUnified(
