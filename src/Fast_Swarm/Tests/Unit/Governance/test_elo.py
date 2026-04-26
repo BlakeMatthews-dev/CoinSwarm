@@ -18,8 +18,11 @@ from Fast_Swarm.Agents.Hivemind.Services.elo_transfer_service import (
     VoteOutcome,
     calculate_elo_change,
     calculate_trio_transfers,
+    elo_adjusted_fitness,
+    elo_expected_score,
     evaluate_hold_vote,
     evaluate_trade_vote,
+    k_factor,
     sqrt_scale_pnl,
 )
 from Fast_Swarm.Agents.Hivemind.Services.governance_service import (
@@ -503,3 +506,174 @@ class TestTrioTransfers:
         base_entry = result_entry.outcomes[0].elo_change + result_entry.total_tax / 3
         base_mid = result_mid.outcomes[0].elo_change + result_mid.total_tax / 3
         assert abs(base_entry) > abs(base_mid)
+
+
+# ============================================================================
+# ZERO-SUM INVARIANT TESTS (M5 — audit fix)
+# ============================================================================
+
+
+class TestZeroSumInvariant:
+    """CONTRACT: ELO transfers between coaches must be zero-sum (before tax).
+    Net ELO moved = -total_tax (only deflationary pressure from tax sink).
+    Audit source: swarm/botresearch/elo_system.md
+    """
+
+    def _trio_votes(self, directions=(1, -1, 1), elos=(1500.0, 1500.0, 1500.0)):
+        """Build 3 mock votes with given directions and elo map."""
+        ids = ["c1", "c2", "c3"]
+        votes = [_mock_vote(ids[i], directions[i], 0.8) for i in range(3)]
+        elo_map = dict(zip(ids, elos))
+        return votes, elo_map
+
+    def test_zero_sum_two_correct_one_wrong(self):
+        """Zero-sum: 2 correct + 1 wrong — winners' gains == loser's loss."""
+        votes, elo_map = self._trio_votes(directions=(1, 1, -1))
+        result = calculate_trio_transfers(
+            votes,
+            pnl_pct=5.0,
+            price_change_pct=5.0,
+            leg_type="add",
+            coach_elo_map=elo_map,
+        )
+        base_deltas = [o.elo_change + result.total_tax / 3 for o in result.outcomes]
+        assert sum(base_deltas) == pytest.approx(0.0, abs=1e-6)
+
+    def test_zero_sum_all_correct(self):
+        """Zero-sum invariant holds even when all coaches are correct."""
+        votes, elo_map = self._trio_votes(directions=(1, 1, 1))
+        result = calculate_trio_transfers(
+            votes,
+            pnl_pct=3.0,
+            price_change_pct=3.0,
+            leg_type="add",
+            coach_elo_map=elo_map,
+        )
+        base_deltas = [o.elo_change + result.total_tax / 3 for o in result.outcomes]
+        assert sum(base_deltas) == pytest.approx(0.0, abs=1e-6)
+
+    def test_net_elo_equals_negative_tax(self):
+        """After zero-sum transfers, net ELO moved = -total_tax (deflationary sink)."""
+        votes, elo_map = self._trio_votes()
+        result = calculate_trio_transfers(
+            votes,
+            pnl_pct=4.0,
+            price_change_pct=4.0,
+            leg_type="entry",
+            coach_elo_map=elo_map,
+        )
+        assert result.net_elo_moved == pytest.approx(-result.total_tax, abs=1e-6)
+
+    def test_zero_sum_unequal_elos(self):
+        """Zero-sum holds regardless of coach ELO spread."""
+        votes, elo_map = self._trio_votes(directions=(1, -1, 1), elos=(1800.0, 1200.0, 1600.0))
+        result = calculate_trio_transfers(
+            votes,
+            pnl_pct=6.0,
+            price_change_pct=6.0,
+            leg_type="add",
+            coach_elo_map=elo_map,
+        )
+        base_deltas = [o.elo_change + result.total_tax / 3 for o in result.outcomes]
+        assert sum(base_deltas) == pytest.approx(0.0, abs=1e-6)
+
+    def test_high_elo_gains_less_on_expected_win(self):
+        """High-ELO coach gains less ELO from a win over weaker opponents."""
+        # High ELO coach vs low ELO opponents: expected score is high → small gain
+        votes_high = [
+            _mock_vote("strong", 1, 0.9),
+            _mock_vote("weak1", 1, 0.9),
+            _mock_vote("weak2", 1, 0.9),
+        ]
+        elo_high = {"strong": 1900.0, "weak1": 1300.0, "weak2": 1300.0}
+        result_high = calculate_trio_transfers(
+            votes_high,
+            pnl_pct=5.0,
+            price_change_pct=5.0,
+            leg_type="add",
+            coach_elo_map=elo_high,
+        )
+        # Strong coach (all correct, high ELO, many correct peers) vs baseline
+        elo_equal = {"strong": 1500.0, "weak1": 1500.0, "weak2": 1500.0}
+        result_equal = calculate_trio_transfers(
+            votes_high,
+            pnl_pct=5.0,
+            price_change_pct=5.0,
+            leg_type="add",
+            coach_elo_map=elo_equal,
+        )
+        # strong coach's base delta with equal opponents
+        base_strong_high = result_high.outcomes[0].elo_change + result_high.total_tax / 3
+        base_strong_equal = result_equal.outcomes[0].elo_change + result_equal.total_tax / 3
+        # With equal opponents, expected score is 0.5 → larger gain than when strong (expected ~1)
+        assert base_strong_equal > base_strong_high
+
+
+class TestKFactor:
+    """CONTRACT: Variable K-factor (audit fix: implement K=32 new / K=16 experienced)."""
+
+    def test_k_factor_new_coach(self):
+        assert k_factor(0) == pytest.approx(32.0)
+        assert k_factor(29) == pytest.approx(32.0)
+
+    def test_k_factor_experienced_coach(self):
+        assert k_factor(30) == pytest.approx(16.0)
+        assert k_factor(1000) == pytest.approx(16.0)
+
+    def test_k_factor_boundary(self):
+        assert k_factor(29) == pytest.approx(32.0)
+        assert k_factor(30) == pytest.approx(16.0)
+
+
+class TestEloExpectedScore:
+    """CONTRACT: Pairwise ELO expected score formula."""
+
+    def test_equal_elos_expect_50pct(self):
+        assert elo_expected_score(1500.0, 1500.0) == pytest.approx(0.5)
+
+    def test_higher_elo_expects_more(self):
+        assert elo_expected_score(1700.0, 1300.0) > 0.8
+
+    def test_lower_elo_expects_less(self):
+        assert elo_expected_score(1300.0, 1700.0) < 0.2
+
+    def test_symmetry(self):
+        ea = elo_expected_score(1600.0, 1400.0)
+        eb = elo_expected_score(1400.0, 1600.0)
+        assert ea + eb == pytest.approx(1.0)
+
+
+class TestEloAdjustedFitness:
+    """CONTRACT: Bounded ELO → fitness formula (coach-system-design.md:245-289)."""
+
+    def test_baseline_elo_no_change(self):
+        """ELO=1500 (baseline) should not change fitness."""
+        assert elo_adjusted_fitness(80.0, 1500.0) == pytest.approx(80.0)
+
+    def test_high_elo_moves_toward_ceiling(self):
+        """ELO=1800 (+20% above baseline) → gain 20% of room to ceiling."""
+        result = elo_adjusted_fitness(80.0, 1800.0)
+        assert result == pytest.approx(84.0)  # 80 + 0.2*(100-80) = 84
+
+    def test_low_elo_moves_toward_floor(self):
+        """ELO=1200 (-20% below baseline) → lose 20% of room to floor."""
+        result = elo_adjusted_fitness(80.0, 1200.0)
+        assert result == pytest.approx(64.0)  # 80 - 0.2*(80-0) = 64
+
+    def test_asymmetric_risk_high_fitness(self):
+        """High-fitness traders have less upside than downside (asymmetric risk)."""
+        upside = elo_adjusted_fitness(95.0, 1800.0) - 95.0  # small room up
+        downside = 95.0 - elo_adjusted_fitness(95.0, 1200.0)  # large room down
+        assert downside > upside
+
+    def test_low_fitness_more_upside(self):
+        """Low-fitness traders have more upside (more room to ceiling)."""
+        upside_low = elo_adjusted_fitness(30.0, 1800.0) - 30.0
+        upside_high = elo_adjusted_fitness(80.0, 1800.0) - 80.0
+        assert upside_low > upside_high
+
+    def test_never_exceeds_ceiling(self):
+        assert elo_adjusted_fitness(99.0, 2500.0) <= 100.0
+
+    def test_never_below_floor(self):
+        assert elo_adjusted_fitness(1.0, 500.0) >= 0.0

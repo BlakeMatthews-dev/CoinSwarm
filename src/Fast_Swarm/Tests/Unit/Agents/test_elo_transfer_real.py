@@ -222,30 +222,37 @@ class TestCalculateEloChange:
         change = calculate_elo_change(pnl_pct=4.0, confidence=1.0, was_correct=False)
         assert change == pytest.approx(-ELO_K_BASE * 2.0)
 
-    def test_half_confidence_halves_change(self):
+    def test_confidence_does_not_scale_elo_change(self):
+        """CONTRACT (audit fix): confidence is NOT applied to K-factor.
+        Confidence affects vote aggregation weight, not ELO accounting.
+        Same P&L + same elo_weight → same ELO change regardless of confidence."""
         full = calculate_elo_change(pnl_pct=1.0, confidence=1.0, was_correct=True)
         half = calculate_elo_change(pnl_pct=1.0, confidence=0.5, was_correct=True)
-        assert half == pytest.approx(full * 0.5)
+        assert full == pytest.approx(half)
 
     def test_elo_weight_multiplier(self):
         base = calculate_elo_change(pnl_pct=1.0, confidence=1.0, elo_weight=1.0, was_correct=True)
         doubled = calculate_elo_change(pnl_pct=1.0, confidence=1.0, elo_weight=2.0, was_correct=True)
         assert doubled == pytest.approx(base * 2.0)
 
-    def test_zero_confidence_zero_change(self):
+    def test_zero_confidence_nonzero_change(self):
+        """CONTRACT (audit fix): confidence=0 does NOT produce zero ELO change.
+        ELO change is driven by P&L magnitude and elo_weight, not confidence."""
         change = calculate_elo_change(pnl_pct=4.0, confidence=0.0, was_correct=True)
-        assert change == 0.0
+        assert change > 0  # positive: correct trade gains ELO regardless of confidence
 
     def test_zero_pnl_zero_change(self):
         change = calculate_elo_change(pnl_pct=0.0, confidence=1.0, was_correct=True)
         assert change == 0.0
 
     @pytest.mark.critical
-    def test_confidence_affects_losses_too(self):
-        """Confidence scales both gains AND losses per design."""
+    def test_confidence_does_not_affect_losses(self):
+        """CONTRACT (audit fix): confidence does NOT scale losses.
+        P&L magnitude and elo_weight determine the penalty, not confidence.
+        Confidence is reserved for vote aggregation weighting."""
         high_conf_loss = calculate_elo_change(pnl_pct=1.0, confidence=0.9, was_correct=False)
         low_conf_loss = calculate_elo_change(pnl_pct=1.0, confidence=0.3, was_correct=False)
-        assert abs(high_conf_loss) > abs(low_conf_loss)
+        assert abs(high_conf_loss) == pytest.approx(abs(low_conf_loss))
 
 
 # ============================================================================

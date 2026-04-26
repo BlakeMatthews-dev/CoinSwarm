@@ -75,13 +75,45 @@ def sqrt_scale_pnl(pnl_pct: float) -> float:
         4% → 2.0
         9% → 3.0
         16% → 4.0
-
-    This prevents outlier trades (10%+ wins) from dominating ELO changes.
     """
     if pnl_pct == 0:
         return 0.0
     sign = 1 if pnl_pct > 0 else -1
     return sign * math.sqrt(abs(pnl_pct))
+
+
+def k_factor(games: int) -> float:
+    """Variable K-factor: K=32 for new coaches (<30 games), K=16 for experienced."""
+    return 32.0 if games < 30 else 16.0
+
+
+def elo_expected_score(self_elo: float, opponent_elo: float) -> float:
+    """Standard pairwise ELO expected score: 1 / (1 + 10^((Ro - Rs) / 400))."""
+    return 1.0 / (1.0 + 10.0 ** ((opponent_elo - self_elo) / 400.0))
+
+
+def elo_adjusted_fitness(
+    original_fitness: float,
+    elo: float,
+    baseline_elo: float = 1500.0,
+    ceiling: float = 100.0,
+    floor: float = 0.0,
+) -> float:
+    """
+    Bounded ELO → fitness adjustment (coach-system-design.md:245-289).
+
+    ELO moves fitness TOWARD ceiling/floor, not multiplicatively.
+    Asymmetric risk: high-fitness traders have less upside, more downside —
+    which is naturally Sortino-favorable.
+    """
+    if elo >= baseline_elo:
+        elo_pct = (elo - baseline_elo) / baseline_elo
+        room = ceiling - original_fitness
+        return original_fitness + (room * elo_pct)
+    else:
+        elo_pct = (baseline_elo - elo) / baseline_elo
+        room = original_fitness - floor
+        return original_fitness - (room * elo_pct)
 
 
 def calculate_elo_change(
@@ -91,26 +123,14 @@ def calculate_elo_change(
     was_correct: bool = True,
 ) -> float:
     """
-    Calculate ELO change for a vote.
+    Legacy single-vote ELO change utility (no opponent model).
 
-    Formula: K_BASE * sqrt(|P&L%|) * confidence * elo_weight * direction
-
-    Args:
-        pnl_pct: The P&L percentage of the trade
-        confidence: Vote confidence (0.0 to 1.0)
-        elo_weight: Multiplier (2.0 for entry/exit, 1.0 for mid-trade)
-        was_correct: Whether the vote was correct
-
-    Returns:
-        ELO change (positive if correct, negative if wrong)
+    Confidence is NOT applied to K per audit recommendation — confidence
+    affects vote aggregation weight, not ELO accounting.
+    Use calculate_trio_transfers for zero-sum pairwise trio scoring.
     """
-    # Sqrt scale the P&L
     scaled_pnl = sqrt_scale_pnl(abs(pnl_pct))
-
-    # Base ELO change
-    base_change = ELO_K_BASE * scaled_pnl * confidence * elo_weight
-
-    # Direction based on correctness
+    base_change = ELO_K_BASE * scaled_pnl * elo_weight
     return base_change if was_correct else -base_change
 
 
@@ -178,76 +198,112 @@ def calculate_trio_transfers(
     pnl_pct: float,
     price_change_pct: float,
     leg_type: str,
+    coach_elo_map: dict[str, float] | None = None,
+    coach_games_map: dict[str, int] | None = None,
 ) -> TransferResult:
     """
-    Calculate ELO transfers for all votes on a trade leg.
+    Calculate zero-sum pairwise ELO transfers for all votes on a trade leg.
 
-    This is the main entry point for scoring a completed trade leg.
+    Zero-sum invariant: sum of base deltas (before tax) = 0.
+    Winners steal exactly what losers lose. The flat backtest tax is a
+    separate deflationary sink — net ELO moved = -total_tax.
 
     Args:
         votes: List of HivemindVote records for this leg
         pnl_pct: Actual P&L of the trade leg
         price_change_pct: Raw price change (for HOLD evaluation)
         leg_type: Type of leg (entry, add, trim, exit, flip)
+        coach_elo_map: Optional {coach_id: elo} for pairwise calculation;
+                       defaults to 1500 per coach when absent
+        coach_games_map: Optional {coach_id: games_played} for K-factor;
+                         defaults to 0 (K=32) per coach when absent
 
     Returns:
-        TransferResult with all outcomes and transfers
+        TransferResult with zero-sum outcomes (plus deflationary tax)
     """
-    # Determine ELO weight based on leg type
-    if leg_type in (TradeLegType.ENTRY.value, TradeLegType.EXIT.value, TradeLegType.FLIP.value):
-        elo_weight = 2.0
-    else:
-        elo_weight = 1.0
+    import logging as _logging
 
-    outcomes: list[VoteOutcome] = []
+    _log = _logging.getLogger(__name__)
 
+    if not votes:
+        return TransferResult(leg_id="", outcomes=[], total_tax=0.0, net_elo_moved=0.0)
+
+    elo_weight = (
+        2.0 if leg_type in (TradeLegType.ENTRY.value, TradeLegType.EXIT.value, TradeLegType.FLIP.value) else 1.0
+    )
+
+    # --- Step 1: Evaluate correctness ----------------------------------------
+    elo_map = coach_elo_map or {}
+    games_map = coach_games_map or {}
+
+    evaluations: list[tuple[HivemindVote, bool, str]] = []
     for vote in votes:
         direction = vote.vote_direction
         confidence = float(vote.confidence)
-
         if direction == 0:
-            # HOLD vote - different evaluation
             was_correct, reason = evaluate_hold_vote(confidence, price_change_pct)
-            # HOLD votes use price change magnitude, not trade P&L
-            elo_change = calculate_elo_change(
-                pnl_pct=price_change_pct if not was_correct else 0,  # Only penalize if wrong
-                confidence=confidence,
-                elo_weight=elo_weight,
-                was_correct=was_correct,
-            )
         else:
-            # Trade vote
             was_correct, reason = evaluate_trade_vote(direction, confidence, pnl_pct)
-            elo_change = calculate_elo_change(
-                pnl_pct=pnl_pct,
-                confidence=confidence,
-                elo_weight=elo_weight,
-                was_correct=was_correct,
-            )
+        evaluations.append((vote, was_correct, reason))
 
+    # --- Step 2: Convert correctness to ELO scores ---------------------------
+    # 1.0 = correct trade/miss, 0.5 = correct HOLD (neutral), 0.0 = wrong
+    def _to_score(was_correct: bool, reason: str) -> float:
+        if was_correct and reason == "correct_hold":
+            return 0.5
+        return 1.0 if was_correct else 0.0
+
+    n = len(evaluations)
+    coach_ids = [v.coach_id for v, _, _ in evaluations]
+    elos = [elo_map.get(cid, 1500.0) for cid in coach_ids]
+    scores = [_to_score(wc, r) for _, wc, r in evaluations]
+
+    # --- Step 3: Pairwise expected scores and raw deltas ---------------------
+    raw_deltas: list[float] = []
+    for i, (vote, was_correct, reason) in enumerate(evaluations):
+        self_elo = elos[i]
+        games = games_map.get(vote.coach_id, 0)
+        K = k_factor(games) * elo_weight
+
+        other_elos = [elos[j] for j in range(n) if j != i]
+        opponent_elo = sum(other_elos) / len(other_elos) if other_elos else self_elo
+        expected = elo_expected_score(self_elo, opponent_elo)
+        raw_deltas.append(K * (scores[i] - expected))
+
+    # --- Step 4: Force zero-sum (2+ players only) ----------------------------
+    if n >= 2:
+        mean_delta = sum(raw_deltas) / n
+        zero_sum_deltas = [d - mean_delta for d in raw_deltas]
+    else:
+        zero_sum_deltas = list(raw_deltas)
+
+    _log.debug(
+        "[ELO] Zero-sum check: sum_base_deltas=%.6f (target 0.0), n=%d",
+        sum(zero_sum_deltas),
+        n,
+    )
+
+    # --- Step 5: Apply flat deflationary tax (sink outside the zero-sum) ----
+    tax_per_coach = BACKTEST_ELO_TAX / max(n, 1)
+
+    outcomes: list[VoteOutcome] = []
+    for i, (vote, was_correct, reason) in enumerate(evaluations):
         outcomes.append(
             VoteOutcome(
                 coach_id=vote.coach_id,
-                vote_direction=direction,
-                confidence=confidence,
+                vote_direction=vote.vote_direction,
+                confidence=float(vote.confidence),
                 was_correct=was_correct,
-                elo_change=elo_change,
+                elo_change=zero_sum_deltas[i] - tax_per_coach,
                 reason=reason,
             )
         )
 
-    # Calculate flat tax (split across trio)
-    tax_per_coach = BACKTEST_ELO_TAX / 3.0
-
-    # Apply tax to all participants
-    for outcome in outcomes:
-        outcome.elo_change -= tax_per_coach
-
-    # Calculate net ELO moved (should be negative due to tax = deflationary)
     net_elo = sum(o.elo_change for o in outcomes)
+    _log.debug("[ELO] Net ELO moved: %.4f (tax sink: -%.4f)", net_elo, BACKTEST_ELO_TAX)
 
     return TransferResult(
-        leg_id=votes[0].leg_id if votes else "",
+        leg_id=votes[0].leg_id,
         outcomes=outcomes,
         total_tax=BACKTEST_ELO_TAX,
         net_elo_moved=net_elo,
