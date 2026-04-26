@@ -14,7 +14,8 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
+from Fast_Swarm.Agents.Services.fitness_service import TradeData
+from Fast_Swarm.Config.feature_flags import get_fitness_impl
 from Fast_Swarm.local_agents.backtest.engine import create_backtest_engine
 from Fast_Swarm.local_agents.core.state import AgentRecord
 from Fast_Swarm.Metrics.metrics_engine import (
@@ -25,6 +26,15 @@ from Fast_Swarm.Metrics.metrics_engine import (
 )
 
 from ..Models.crucible_models import CrucibleEntry
+
+
+def _get_calculate_fitness():
+    impl = get_fitness_impl()
+    if impl and hasattr(impl, "calculate_fitness"):
+        return impl.calculate_fitness
+    from Fast_Swarm.Agents.Services.fitness_service import calculate_fitness
+
+    return calculate_fitness
 
 
 class CrucibleTestService:
@@ -237,7 +247,7 @@ class CrucibleTestService:
         ]
 
         if trade_data_list:
-            fitness_result = calculate_fitness(trade_data_list)
+            fitness_result = _get_calculate_fitness()(trade_data_list)
             overall_fitness = fitness_result.fitness_score
         else:
             overall_fitness = 0.0
@@ -278,7 +288,7 @@ class CrucibleTestService:
                 if t.pnl_pct is not None
             ]
             if regime_td:
-                regime_result = calculate_fitness(regime_td)
+                regime_result = _get_calculate_fitness()(regime_td)
                 fitness = regime_result.fitness_score
             else:
                 fitness = 0.0
