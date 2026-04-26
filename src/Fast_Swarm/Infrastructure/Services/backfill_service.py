@@ -17,7 +17,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 
-import ccxt.async_support as ccxt
+try:
+    import ccxt.async_support as ccxt
+except ImportError:
+    ccxt = None  # type: ignore[assignment]
 from sqlalchemy import func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select

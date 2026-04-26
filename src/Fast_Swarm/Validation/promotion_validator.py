@@ -12,6 +12,7 @@ Spec:
   3. Has sufficient backtest history (≥ 3 windows)
 """
 
+import math
 from typing import Any
 
 
@@ -19,6 +20,10 @@ class PromotionValidationError(Exception):
     """Raised when promotion validation fails."""
 
     pass
+
+
+# Valid origin_types accepted by the coach catalog
+_VALID_ORIGIN_TYPES: frozenset[str] = frozenset({"crucible", "release", "clone"})
 
 
 # =============================================================================
@@ -155,50 +160,58 @@ def validate_agent_template(
     original: dict[str, Any],
 ) -> tuple[bool, str]:
     """
-    Validate agent template is a valid static copy.
+    Validate an AgentTemplate snapshot is well-formed for the coach catalog.
 
-    Spec:
-    1. Template generation must match original generation
-    2. Template must have different agent_id (new ID)
-    3. All required fields must be copied (traits, patterns, philosophy)
-    4. Template status must be "template"
-    5. Template must not be live reference (different object identity)
+    Checks template's own required fields against the AgentTemplate schema
+    (template_id, name, traits, assigned_patterns, origin_type, overall_fitness)
+    then cross-references copied fields against original where available.
 
     Args:
-        template: Template agent dict
-        original: Original agent dict
+        template: AgentTemplate.model_dump() dict
+        original: Agent.model_dump() dict (used for copy-fidelity checks)
 
     Returns:
-        Tuple of (is_valid, error_message)
+        (True, "") on success; (False, reason) on failure -- reason names the field.
     """
-    # Validate not live reference (check first)
-    if template is original:
-        return False, "Template is live reference, must be static copy"
-
-    # Validate generation match
-    if template.get("generation") != original.get("generation"):
-        return (
-            False,
-            f"Template generation {template.get('generation')} != original {original.get('generation')}",
-        )
-
-    # Validate different agent_id
-    if template.get("agent_id") == original.get("agent_id"):
-        return False, "Template agent_id must be different from original"
-
-    # Validate required fields copied
-    required_fields = ["traits", "patterns", "philosophy"]
-    for field in required_fields:
-        if field not in template or template[field] is None:
+    # --- Required non-empty string fields ---
+    for field in ("template_id", "name"):
+        val = template.get(field)
+        if not val:
             return False, f"Template missing required field: {field}"
 
-        # Validate field is copied (not None/empty)
-        if template[field] != original[field]:
-            return False, f"Template {field} != original {field}"
+    # --- traits: must be a non-empty dict ---
+    traits = template.get("traits")
+    if not traits or not isinstance(traits, dict):
+        return False, "Template missing required field: traits"
 
-    # Validate template status
-    if template.get("status") != "template":
-        return False, f"Template status must be 'template', got {template.get('status')}"
+    # --- assigned_patterns: must be a non-empty list ---
+    assigned_patterns = template.get("assigned_patterns")
+    if not assigned_patterns or not isinstance(assigned_patterns, list):
+        return False, "Template missing required field: assigned_patterns"
+
+    # --- origin_type: must be one of the known catalog types ---
+    origin_type = template.get("origin_type")
+    if origin_type not in _VALID_ORIGIN_TYPES:
+        return False, f"Template has invalid origin_type: {origin_type!r} (valid: {sorted(_VALID_ORIGIN_TYPES)})"
+
+    # --- overall_fitness: must be present and mathematically finite ---
+    fitness = template.get("overall_fitness")
+    if fitness is None:
+        return False, "Template missing required field: overall_fitness"
+    try:
+        if not math.isfinite(float(fitness)):
+            return False, f"Template overall_fitness is not finite: {fitness}"
+    except (TypeError, ValueError):
+        return False, f"Template overall_fitness is not numeric: {fitness!r}"
+
+    # --- Copy-fidelity: cross-reference against original where fields overlap ---
+    orig_traits = original.get("traits")
+    if orig_traits is not None and traits != orig_traits:
+        return False, "Template traits != original traits (copy fidelity failed)"
+
+    orig_patterns = original.get("assigned_patterns")
+    if orig_patterns is not None and assigned_patterns != orig_patterns:
+        return False, "Template assigned_patterns != original assigned_patterns (copy fidelity failed)"
 
     return True, ""
 

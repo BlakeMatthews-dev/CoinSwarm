@@ -166,8 +166,10 @@ class TestSpawnPureFunctions:
 
     def test_validate_spawned_agent_checks_traits(self):
         """Validation should catch invalid trait values."""
+        import dataclasses
+
         agent = spawn_agent(generation=1, seed=42)
-        ok, _ = validate_spawned_agent(agent)
+        ok, _ = validate_spawned_agent(dataclasses.asdict(agent))
         assert ok is True
 
     def test_generate_agent_name_format(self):

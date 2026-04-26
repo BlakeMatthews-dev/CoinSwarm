@@ -51,6 +51,10 @@ exclude = [
     "__pycache__",
     "tmpclaude-*",
     ".hypothesis",
+    "Documentation",
+    "logs",
+    "legacy",
+    "scripts",
 ]
 
 [tool.ruff.lint]

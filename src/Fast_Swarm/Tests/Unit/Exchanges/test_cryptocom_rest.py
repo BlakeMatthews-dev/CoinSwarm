@@ -418,8 +418,14 @@ class TestFactory:
             client = create_cryptocom_client(api_key="k", api_secret="s")
             assert isinstance(client, CryptoComRESTClient)
 
+    @pytest.mark.skipif(
+        __import__("importlib.util", fromlist=["find_spec"]).find_spec("ccxt") is None,
+        reason="ccxt not installed (Docker-only dependency)",
+    )
     def test_ccxt_backend_creates_ccxt_client(self):
         """EXCHANGE_BACKEND=ccxt creates CCXTClient."""
+        import Fast_Swarm.exchanges.ccxt_client  # ensure module is loaded for patching
+
         with patch.dict("os.environ", {"EXCHANGE_BACKEND": "ccxt"}, clear=False):
             with patch("Fast_Swarm.exchanges.ccxt_client.create_exchange_client") as mock_ccxt:
                 mock_ccxt.return_value = MagicMock()

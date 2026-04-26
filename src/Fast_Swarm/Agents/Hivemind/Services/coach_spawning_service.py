@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import func, select
 
+from ...Models.agent_models import Agent
 from ..Models.coach_models import (
     COACH_CLONE_THRESHOLD,
     COACH_DEATH_THRESHOLD,
@@ -651,3 +652,93 @@ async def bootstrap_coach_population(
         spawned.append(coach)
 
     return spawned
+
+
+# =============================================================================
+# Template Seeding (release-origin bootstrap)
+# =============================================================================
+
+
+def _extract_regime_scores(fitness_by_regime: dict[str, Any]) -> dict[str, float]:
+    """Flatten nested fitness_by_regime dict to {regime: float}."""
+    out: dict[str, float] = {}
+    for regime, val in fitness_by_regime.items():
+        if isinstance(val, dict):
+            out[regime] = float(val.get("fitness", 0.0))
+        else:
+            try:
+                out[regime] = float(val)
+            except (TypeError, ValueError):
+                out[regime] = 0.0
+    return out
+
+
+async def seed_release_templates(
+    session: AsyncSession,
+    count: int = 10,
+) -> list[AgentTemplate]:
+    """
+    Seed release-origin templates from top-N active agents.
+
+    Idempotent (skips agents that already have a release template).
+    Skips agents with empty traits or empty assigned_patterns.
+    Converts Agent.assigned_patterns (dict) -> list[str] (sorted keys).
+    """
+    # 1. Fetch top-N active agents ordered by fitness descending
+    active_result = await session.exec(
+        select(Agent)
+        .where(Agent.status == "active")
+        .order_by(Agent.fitness_score.desc())  # type: ignore[attr-defined]
+        .limit(count)
+    )
+    candidates = active_result.all()
+
+    if not candidates:
+        return []
+
+    # 2. Bulk-fetch already-seeded agent IDs to avoid duplicates
+    candidate_ids = [a.agent_id for a in candidates]
+    existing_result = await session.exec(
+        select(AgentTemplate).where(
+            AgentTemplate.origin_type == "release",
+            AgentTemplate.source_agent_id.in_(candidate_ids),  # type: ignore[union-attr]
+        )
+    )
+    already_seeded: set[str] = {t.source_agent_id for t in existing_result.all()}
+
+    created: list[AgentTemplate] = []
+
+    for agent in candidates:
+        # Skip already-seeded agents
+        if agent.agent_id in already_seeded:
+            continue
+
+        # Skip agents with no usable state
+        if not agent.traits or not agent.assigned_patterns:
+            continue
+
+        pattern_list: list[str] = sorted(str(k) for k in agent.assigned_patterns)
+        regime_scores = _extract_regime_scores(agent.fitness_by_regime or {})
+        name = f"{agent.name} (Release)" if agent.name else f"{agent.agent_id[:8]} (Release)"
+
+        template = AgentTemplate(
+            template_id=str(uuid.uuid4()),
+            origin_type="release",
+            source_agent_id=agent.agent_id,
+            name=name,
+            traits=dict(agent.traits),
+            assigned_patterns=pattern_list,
+            pattern_weights=dict(agent.pattern_weights or {}),
+            overall_fitness=Decimal(str(agent.fitness_score or 0)),
+            regime_scores=regime_scores,
+            times_copied=0,
+            created_at=datetime.utcnow(),
+        )
+
+        session.add(template)
+        created.append(template)
+
+    if created:
+        await session.flush()
+
+    return created

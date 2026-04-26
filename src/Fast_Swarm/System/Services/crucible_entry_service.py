@@ -165,9 +165,8 @@ class CrucibleEntryService:
         )
 
         if not is_valid:
-            print(f"[Crucible] Template validation failed: {error_msg}")
-            # Roll back template creation
-            session.delete(template)
+            print(f"[Crucible] WARN template validation failed for agent {agent_id[:8]}: {error_msg}")
+            # template was never added to session -- only commit the entry
             await session.commit()
             return None
 

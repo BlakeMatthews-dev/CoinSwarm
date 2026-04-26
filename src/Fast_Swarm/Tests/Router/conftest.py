@@ -23,17 +23,21 @@ def _build_test_app() -> FastAPI:
 
     from Fast_Swarm.Agents.Routers.agent_router import router as agent_router
     from Fast_Swarm.Agents.Routers.evolution_router import router as evolution_router
+    from Fast_Swarm.Evolution.Routers.evolution_router import router as evolution_monitor_router
     from Fast_Swarm.Patterns.Routers.pattern_router import router as pattern_router
     from Fast_Swarm.System.Routers.system_router import router as system_router
     from Fast_Swarm.Tests.Router.router import router as test_runner_router
     from Fast_Swarm.Trades.Routers.trade_router import router as trade_router
+    from Fast_Swarm.Trading.Routers.trading_router import router as trading_router
 
     app.include_router(system_router)
     app.include_router(trade_router)
     app.include_router(evolution_router)
+    app.include_router(evolution_monitor_router)
     app.include_router(agent_router)
     app.include_router(pattern_router)
     app.include_router(test_runner_router)
+    app.include_router(trading_router)
 
     return app
 

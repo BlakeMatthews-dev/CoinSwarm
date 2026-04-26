@@ -370,7 +370,7 @@ def main() -> int:
                 # the aggregator's TICK_TO_ENHANCED map matches.
                 # stream_import_trades takes `our_symbol` as an opaque string
                 # and writes it verbatim.
-                inserted = stream_import_trades(conn, zip_path, binance_sym, gentle=True)
+                inserted = stream_import_trades(conn, zip_path, binance_sym, chunk_size=200_000)
                 log(f"  ingested {inserted:,} ticks in {time.time() - t0:.0f}s")
             except Exception as e:
                 log(f"  ingest FAILED: {type(e).__name__}: {e}")

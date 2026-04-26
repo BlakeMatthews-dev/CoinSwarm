@@ -91,7 +91,7 @@ class TestCanonicalPeriodsClassification:
     def test_get_canonical_periods_returns_all_regimes(self):
         """get_canonical_periods_for_backtesting should return periods for all regimes."""
         periods = get_canonical_periods_for_backtesting(assets=["BTC"], timeframes=["1h"])
-        regimes_found = set(p["regime"] for p in periods)
+        regimes_found = {p["regime"] for p in periods}
         assert len(regimes_found) >= 6  # Should have all 6 regimes
         assert "crash" in regimes_found
         assert "bull" in regimes_found

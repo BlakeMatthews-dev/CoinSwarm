@@ -31,6 +31,8 @@ from sqlalchemy import and_, select, text
 from Fast_Swarm.Infrastructure.Models.market_data_models import BacktestWindow
 from Fast_Swarm.local_agents.core.canonical_periods import CANONICAL_PERIODS
 
+_datetime = datetime
+
 
 # Stub Window for type checking (will be redefined by full class below)
 class _WindowStub:
@@ -49,41 +51,6 @@ if typing.TYPE_CHECKING:
 
     class Window:
         pass
-
-
-def classify_window_regime(window: _WindowStub) -> str:
-    """
-    Classify a temporal window by regime type based on canonical periods.
-
-    Returns:
-        "crash" - If window overlaps with crash period (COVID, Luna, FTX)
-        "blowoff" - If window overlaps with ATH euphoria period
-        "bull" - If window is within parabolic bull run
-        "bear" - If window is within extended bear market
-        "recovery" - If window is post-crash bounce
-        "sideways" - If window is range-bound consolidation
-        "random" - If no canonical period overlap
-    """
-    for period_name, period_data in CANONICAL_PERIODS.items():
-        period_start = _datetime.strptime(period_data["start"], "%Y-%m-%d").replace(tzinfo=UTC)
-        period_end = _datetime.strptime(period_data["end"], "%Y-%m-%d").replace(tzinfo=UTC)
-        window_start = _datetime.fromtimestamp(window.start_ts / 1000, tz=UTC)
-        window_end = _datetime.fromtimestamp(window.end_ts / 1000, tz=UTC)
-
-        # Calculate overlap
-        overlap_start = max(window_start, period_start)
-        overlap_end = min(window_end, period_end)
-
-        if overlap_end > overlap_start:
-            # Has overlap, calculate dominant (>50%)
-            overlap_duration = (overlap_end - overlap_start).total_seconds()
-            window_duration = (window_end - window_start).total_seconds()
-
-            if overlap_duration / window_duration > 0.5:
-                return period_data["regime"]
-
-    # No dominant overlap found
-    return "random"
 
 
 def extend_pool(failures: list, seed: int | None = None) -> dict:

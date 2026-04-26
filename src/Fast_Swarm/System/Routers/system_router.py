@@ -6,6 +6,7 @@ from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...Database import get_session
+from ...Dependencies import robustness_service, stream_manager
 from ..Models.crucible_models import CrucibleEntry, Wisdom
 from ..Services.crucible_entry_service import CrucibleEntryService
 from ..Services.crucible_test_service import CrucibleTestService
@@ -232,8 +233,6 @@ async def get_system_health():
     # Get stream status - convert any non-serializable objects
     import math
 
-    from ...Dependencies import robustness_service, stream_manager
-
     try:
         streams_status = {}
         for name, client in stream_manager.clients.items():
@@ -264,15 +263,16 @@ async def get_system_health():
 @router.post("/robustness/trigger_chaos")
 async def trigger_chaos_test():
     """Manually trigger a random chaos validation test."""
-    from ...Dependencies import robustness_service
-
     if not robustness_service._test_registry:
         raise HTTPException(status_code=400, detail="No tests registered")
 
     import random
 
     test_func = random.choice(robustness_service._test_registry)
-    await test_func()
+    try:
+        await test_func()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {"message": f"Triggered {test_func.__name__}"}
 
 
@@ -483,8 +483,6 @@ async def event_stream():
 
     async def generate():
         import math
-
-        from ...Dependencies import stream_manager
 
         while True:
             try:

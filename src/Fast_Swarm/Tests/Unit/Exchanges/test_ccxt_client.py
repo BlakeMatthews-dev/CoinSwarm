@@ -417,15 +417,19 @@ class TestFactory:
             client = create_cryptocom_client(api_key="k", api_secret="s")
             assert isinstance(client, CryptoComRESTClient)
 
+    @pytest.mark.skipif(
+        __import__("importlib.util", fromlist=["find_spec"]).find_spec("ccxt") is None,
+        reason="ccxt not installed (Docker-only dependency)",
+    )
     def test_factory_sandbox_mode(self):
-        """Factory respects sandbox flag."""
-        client = create_cryptocom_client(api_key="k", api_secret="s", use_sandbox=True)
-        # Factory now wraps ccxt.cryptocom — when sandbox is enabled, ccxt
-        # rewires urls['api'] to its uat-api endpoints. There's no dedicated
-        # base_url attribute on the wrapper anymore.
-        api_urls = client._exchange.urls.get("api", {})
-        joined = " ".join(str(v) for v in api_urls.values())
-        assert "uat" in joined
+        """Factory with ccxt backend respects sandbox flag."""
+        with patch.dict("os.environ", {"EXCHANGE_BACKEND": "ccxt"}, clear=False):
+            client = create_cryptocom_client(api_key="k", api_secret="s", use_sandbox=True)
+            # When EXCHANGE_BACKEND=ccxt, factory returns a CCXTClient which
+            # wraps ccxt.cryptocom and rewires urls['api'] to uat endpoints.
+            api_urls = client._exchange.urls.get("api", {})
+            joined = " ".join(str(v) for v in api_urls.values())
+            assert "uat" in joined
 
     def test_factory_from_env(self):
         """Factory reads credentials from environment."""

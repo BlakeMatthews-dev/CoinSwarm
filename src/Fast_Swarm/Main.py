@@ -64,7 +64,7 @@ if OTEL_ENABLED:
 else:
     OTEL_TRACER = None
 
-from Fast_Swarm.Agents.Hivemind.Routers import governance_router
+from Fast_Swarm.Agents.Hivemind.Routers import governance_router, hivemind_router
 from Fast_Swarm.Agents.Routers import actions_router, evolution_router
 
 # Import Domain Routers
@@ -574,6 +574,12 @@ async def lifespan(app: FastAPI):
 
     asyncio.create_task(sentiment_collector_loop())
 
+    # 10. Start Hivemind Scheduler (coopetition loop -- gated behind HIVEMIND_ENABLED=true)
+    print(f"[Startup] Starting hivemind scheduler (HIVEMIND_ENABLED={os.getenv('HIVEMIND_ENABLED', 'false')})...")
+    from Fast_Swarm.Agents.Hivemind.Services.hivemind_scheduler_service import hivemind_scheduler_loop
+
+    asyncio.create_task(hivemind_scheduler_loop())
+
     yield
 
     # Shutdown logic
@@ -627,6 +633,7 @@ for _router in [
     trading_router.router,
     evolution_monitor_router.router,
     governance_router.router,
+    hivemind_router.router,
     market_data_router.router,
     exchanges_router.router,
     sentiment_router.router,

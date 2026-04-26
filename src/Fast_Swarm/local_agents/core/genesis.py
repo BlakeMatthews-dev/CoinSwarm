@@ -548,15 +548,9 @@ def select_patterns_llm(
     top_40_pct_fitness = sorted_by_fitness[: max(1, len(sorted_by_fitness) * 2 // 5)]
     print(f"[Genesis:LLM] Step 2: Top 40% by fitness = {len(top_40_pct_fitness)} patterns")
 
-    # Step 3: Shuffle for diversity
-    import random
-
-    shuffled = top_40_pct_fitness.copy()
-    random.shuffle(shuffled)
-
-    # Step 4: Take 20 for LLM
-    top_patterns = shuffled[:20]
-    print(f"[Genesis:LLM] Step 3-4: Shuffled, showing {len(top_patterns)} to LLM")
+    # Step 3: Take top 20 by affinity order (deterministic, no shuffle)
+    top_patterns = top_40_pct_fitness[:20]
+    print(f"[Genesis:LLM] Step 3: Top {len(top_patterns)} patterns by affinity+fitness")
 
     # Step 4: Render prompt with RAW data (no affinity scores) + regime fitness
     prompt_data = prepare_spawn_prompt_data(traits, top_patterns)

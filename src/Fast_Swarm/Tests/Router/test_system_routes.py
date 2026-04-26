@@ -537,12 +537,6 @@ class TestAPICORS:
 
     async def test_cors_headers_present(self, async_client):
         """CONTRACT: CORS middleware is configured on the app."""
-        # The test app does not include CORSMiddleware by default;
-        # verify the production app has it configured.
-        from Fast_Swarm.Main import app as production_app
-
-        [type(m).__name__ for m in getattr(production_app, "user_middleware", [])]
-        # CORSMiddleware is added via add_middleware, stored differently
         # Just verify that the health endpoint is reachable (CORS doesn't block same-origin)
         with (
             patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
@@ -555,6 +549,10 @@ class TestAPICORS:
             resp = await async_client.get("/system/health")
             assert resp.status_code == 200
 
+    @pytest.mark.skipif(
+        __import__("importlib.util", fromlist=["find_spec"]).find_spec("ccxt") is None,
+        reason="Full production app import requires ccxt (Docker-only dependency)",
+    )
     async def test_cors_allowed_origins(self, async_client):
         """CONTRACT: Production app allows all origins."""
         from Fast_Swarm.Main import app as production_app

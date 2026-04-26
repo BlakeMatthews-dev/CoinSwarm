@@ -39,10 +39,11 @@ class TestEVMultiplier:
     """CONTRACT: EV multiplier scaling."""
 
     def test_ev_multiplier_zero(self):
-        """CONTRACT: expectancy=0 -> multiplier=0.35."""
-        # EV <= 0 returns 0.35
+        """CONTRACT: expectancy=0 -> multiplier=0.0 (hard gate)."""
+        # EV <= 0 hits the hard gate — breakeven agents get zero fitness.
+        # This prevents zero-edge agents from accumulating via score inflation.
         mult = calculate_ev_multiplier(0.0)
-        assert mult == pytest.approx(0.35)
+        assert mult == pytest.approx(0.0)
 
     def test_ev_multiplier_low(self):
         """CONTRACT: expectancy=1 -> multiplier~0.8."""
