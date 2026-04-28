@@ -4,11 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CoinSwarm Command Center</title>
-    <link rel="stylesheet" href="/dashboard/css/cyberpunk.css">
+    <link rel="stylesheet" href="/dashboard/css/cyberpunk.css?v=2">
 </head>
 <body>
     <div class="app-container">
-        <!-- Header -->
         <header class="main-header">
             <div class="header-left">
                 <h1 class="logo">
@@ -22,149 +21,144 @@
                     <span class="status-dot"></span>
                     <span class="status-text">ONLINE</span>
                 </div>
+                <div class="header-metric" id="header-regime">
+                    <span class="header-metric-label">REGIME</span>
+                    <span class="header-metric-value" id="header-regime-value">--</span>
+                </div>
+                <div class="header-metric" id="header-pipeline">
+                    <span class="header-metric-label">PIPELINE</span>
+                    <span class="header-metric-value" id="header-pipeline-value">IDLE</span>
+                </div>
                 <div class="clock" id="clock">--:--:--</div>
             </div>
         </header>
 
-        <!-- Navigation -->
         <nav class="main-nav">
-            <button class="nav-btn active" data-page="orchestrator">
-                <span class="nav-icon">&#9881;</span>
-                ORCHESTRATOR
-            </button>
-            <button class="nav-btn" data-page="market">
-                <span class="nav-icon">&#9670;</span>
-                MARKET
-            </button>
-            <button class="nav-btn" data-page="patterns">
-                <span class="nav-icon">&#9632;</span>
-                PATTERNS
-            </button>
-            <button class="nav-btn" data-page="agents">
-                <span class="nav-icon">&#9733;</span>
-                AGENTS
-            </button>
-            <button class="nav-btn" data-page="trades">
-                <span class="nav-icon">&#8644;</span>
-                TRADES
-            </button>
+            <div class="nav-row">
+                <button class="nav-btn active" data-page="overview">
+                    <span class="nav-icon">&#9737;</span> OVERVIEW
+                </button>
+                <button class="nav-btn" data-page="pipeline">
+                    <span class="nav-icon">&#9881;</span> PIPELINE
+                </button>
+                <button class="nav-btn" data-page="evolution">
+                    <span class="nav-icon">&#9650;</span> EVOLUTION
+                </button>
+                <button class="nav-btn" data-page="paper">
+                    <span class="nav-icon">&#9830;</span> PAPER
+                </button>
+                <button class="nav-btn" data-page="regimes">
+                    <span class="nav-icon">&#9728;</span> REGIMES
+                </button>
+            </div>
+            <div class="nav-row">
+                <button class="nav-btn" data-page="market">
+                    <span class="nav-icon">&#9670;</span> MARKET
+                </button>
+                <button class="nav-btn" data-page="patterns">
+                    <span class="nav-icon">&#9632;</span> PATTERNS
+                </button>
+                <button class="nav-btn" data-page="agents">
+                    <span class="nav-icon">&#9733;</span> AGENTS
+                </button>
+                <button class="nav-btn" data-page="trades">
+                    <span class="nav-icon">&#8644;</span> TRADES
+                </button>
+                <button class="nav-btn" data-page="system">
+                    <span class="nav-icon">&#9888;</span> SYSTEM
+                </button>
+            </div>
         </nav>
 
-        <!-- Main Content Area -->
         <main class="content-area">
-            <!-- Page: Orchestrator -->
-            <section class="page active" id="page-orchestrator">
-                <!-- Phase HUD Row -->
-                <div class="hud-row">
-                    <div class="phase-card">
-                        <div class="phase-ring" data-progress="0">
-                            <svg viewBox="0 0 100 100">
-                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
-                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-chaos-ring"/>
-                            </svg>
-                            <div class="phase-label">CHAOS</div>
-                        </div>
-                        <div class="phase-status" id="phase-chaos-status">IDLE</div>
-                    </div>
-                    <div class="phase-card">
-                        <div class="phase-ring" data-progress="0">
-                            <svg viewBox="0 0 100 100">
-                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
-                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-discovery-ring"/>
-                            </svg>
-                            <div class="phase-label">DISCOVERY</div>
-                        </div>
-                        <div class="phase-status" id="phase-discovery-status">IDLE</div>
-                    </div>
-                    <div class="phase-card">
-                        <div class="phase-ring" data-progress="0">
-                            <svg viewBox="0 0 100 100">
-                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
-                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-backtest-ring"/>
-                            </svg>
-                            <div class="phase-label">BACKTEST</div>
-                        </div>
-                        <div class="phase-status" id="phase-backtest-status">IDLE</div>
-                    </div>
-                    <div class="phase-card">
-                        <div class="phase-ring" data-progress="0">
-                            <svg viewBox="0 0 100 100">
-                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
-                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-select-ring"/>
-                            </svg>
-                            <div class="phase-label">SELECT</div>
-                        </div>
-                        <div class="phase-status" id="phase-select-status">IDLE</div>
-                    </div>
-                </div>
 
-                <!-- Metrics Row -->
-                <div class="metrics-row">
+            <!-- ===== OVERVIEW ===== -->
+            <section class="page active" id="page-overview">
+                <div class="metrics-row six-col">
                     <div class="metric-card">
                         <div class="metric-header">ACTIVE AGENTS</div>
-                        <div class="metric-value" id="metric-agents">--</div>
-                        <div class="metric-bar"><div class="metric-fill cyan" id="agents-bar" style="width: 0%"></div></div>
-                    </div>
-                    <div class="metric-card">
-                        <div class="metric-header">AVG FITNESS</div>
-                        <div class="metric-value" id="metric-fitness">--</div>
-                        <div class="metric-bar"><div class="metric-fill green" id="fitness-bar" style="width: 0%"></div></div>
-                    </div>
-                    <div class="metric-card">
-                        <div class="metric-header">TOP ELO</div>
-                        <div class="metric-value" id="metric-elo">--</div>
-                        <div class="metric-bar"><div class="metric-fill magenta" id="elo-bar" style="width: 0%"></div></div>
+                        <div class="metric-value" id="ov-agents">--</div>
                     </div>
                     <div class="metric-card">
                         <div class="metric-header">PATTERNS</div>
-                        <div class="metric-value" id="metric-patterns">--</div>
-                        <div class="metric-bar"><div class="metric-fill yellow" id="patterns-bar" style="width: 0%"></div></div>
+                        <div class="metric-value" id="ov-patterns">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">AVG FITNESS</div>
+                        <div class="metric-value" id="ov-fitness">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">PAPER TRADERS</div>
+                        <div class="metric-value" id="ov-paper">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">CYCLES</div>
+                        <div class="metric-value" id="ov-cycles">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">HEALTH</div>
+                        <div class="metric-value" id="ov-health">--</div>
                     </div>
                 </div>
 
-                <!-- Controls + Chart Row -->
-                <div class="controls-chart-row">
-                    <div class="controls-panel">
-                        <div class="panel-header">TACTICAL CONTROLS</div>
-                        <div class="controls-grid">
-                            <button class="action-btn primary" id="btn-evolution">
-                                <span class="btn-icon">&#9654;</span>
-                                START EVOLUTION
-                            </button>
-                            <button class="action-btn" id="btn-spawn">
-                                <span class="btn-icon">+</span>
-                                SPAWN AGENTS
-                            </button>
-                            <button class="action-btn" id="btn-backtest">
-                                <span class="btn-icon">&#8635;</span>
-                                RUN BACKTEST
-                            </button>
-                            <button class="action-btn warning" id="btn-cull">
-                                <span class="btn-icon">&#10006;</span>
-                                CULL WEAK
-                            </button>
-                            <button class="action-btn danger" id="btn-chaos">
-                                <span class="btn-icon">&#9888;</span>
-                                TRIGGER CHAOS
-                            </button>
-                            <button class="action-btn" id="btn-tests">
-                                <span class="btn-icon">&#10003;</span>
-                                RUN ALL TESTS
-                            </button>
-                        </div>
-                        <div class="slider-control">
-                            <label>PARALLELISM</label>
-                            <input type="range" min="1" max="10" value="4" id="parallelism-slider">
-                            <span class="slider-value" id="parallelism-value">4</span>
+                <div class="overview-grid">
+                    <div class="overview-pipeline">
+                        <div class="panel-header">PIPELINE PHASES</div>
+                        <div class="pipeline-timeline" id="ov-pipeline-phases">
+                            <div class="pipeline-step" data-phase="loading_windows">
+                                <div class="step-dot"></div>
+                                <div class="step-label">LOAD</div>
+                            </div>
+                            <div class="pipeline-connector"></div>
+                            <div class="pipeline-step" data-phase="testing_patterns">
+                                <div class="step-dot"></div>
+                                <div class="step-label">PATTERNS</div>
+                            </div>
+                            <div class="pipeline-connector"></div>
+                            <div class="pipeline-step" data-phase="testing_agents">
+                                <div class="step-dot"></div>
+                                <div class="step-label">AGENTS</div>
+                            </div>
+                            <div class="pipeline-connector"></div>
+                            <div class="pipeline-step" data-phase="evolution">
+                                <div class="step-dot"></div>
+                                <div class="step-label">EVOLVE</div>
+                            </div>
+                            <div class="pipeline-connector"></div>
+                            <div class="pipeline-step" data-phase="pattern_discovery">
+                                <div class="step-dot"></div>
+                                <div class="step-label">DISCOVER</div>
+                            </div>
+                            <div class="pipeline-connector"></div>
+                            <div class="pipeline-step" data-phase="cooldown">
+                                <div class="step-dot"></div>
+                                <div class="step-label">COOLDOWN</div>
+                            </div>
                         </div>
                     </div>
-                    <div class="chart-panel">
-                        <div class="panel-header">MUTATION KILL RATE</div>
-                        <canvas id="kill-rate-chart" width="400" height="200"></canvas>
+
+                    <div class="overview-paper">
+                        <div class="panel-header">PAPER TRADING</div>
+                        <div class="mini-table" id="ov-paper-table">
+                            <div class="table-loading">Loading...</div>
+                        </div>
+                    </div>
+
+                    <div class="overview-regimes">
+                        <div class="panel-header">REGIME FITNESS</div>
+                        <div class="regime-heatmap" id="ov-regime-heatmap">
+                            <div class="table-loading">Loading...</div>
+                        </div>
+                    </div>
+
+                    <div class="overview-evolution">
+                        <div class="panel-header">LATEST EVOLUTION</div>
+                        <div class="evolution-summary" id="ov-evolution">
+                            <div class="table-loading">Loading...</div>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Activity Log -->
                 <div class="activity-panel">
                     <div class="panel-header">ACTIVITY LOG</div>
                     <div class="activity-log" id="activity-log">
@@ -177,17 +171,306 @@
                 </div>
             </section>
 
-            <!-- Page: Market -->
-            <section class="page" id="page-market">
-                <div class="page-header">
-                    <h2>MARKET INTELLIGENCE</h2>
+            <!-- ===== PIPELINE ===== -->
+            <section class="page" id="page-pipeline">
+                <div class="hud-row six-col">
+                    <div class="phase-card">
+                        <div class="phase-ring">
+                            <svg viewBox="0 0 100 100">
+                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
+                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-load-ring"/>
+                            </svg>
+                            <div class="phase-label">LOAD</div>
+                        </div>
+                        <div class="phase-status" id="phase-load-status">IDLE</div>
+                    </div>
+                    <div class="phase-card">
+                        <div class="phase-ring">
+                            <svg viewBox="0 0 100 100">
+                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
+                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-pat-ring"/>
+                            </svg>
+                            <div class="phase-label">PATTERNS</div>
+                        </div>
+                        <div class="phase-status" id="phase-pat-status">IDLE</div>
+                    </div>
+                    <div class="phase-card">
+                        <div class="phase-ring">
+                            <svg viewBox="0 0 100 100">
+                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
+                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-agt-ring"/>
+                            </svg>
+                            <div class="phase-label">AGENTS</div>
+                        </div>
+                        <div class="phase-status" id="phase-agt-status">IDLE</div>
+                    </div>
+                    <div class="phase-card">
+                        <div class="phase-ring">
+                            <svg viewBox="0 0 100 100">
+                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
+                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-evo-ring"/>
+                            </svg>
+                            <div class="phase-label">EVOLVE</div>
+                        </div>
+                        <div class="phase-status" id="phase-evo-status">IDLE</div>
+                    </div>
+                    <div class="phase-card">
+                        <div class="phase-ring">
+                            <svg viewBox="0 0 100 100">
+                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
+                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-disc-ring"/>
+                            </svg>
+                            <div class="phase-label">DISCOVER</div>
+                        </div>
+                        <div class="phase-status" id="phase-disc-status">IDLE</div>
+                    </div>
+                    <div class="phase-card">
+                        <div class="phase-ring">
+                            <svg viewBox="0 0 100 100">
+                                <circle class="ring-bg" cx="50" cy="50" r="45" fill="none"/>
+                                <circle class="ring-progress" cx="50" cy="50" r="45" fill="none" id="phase-cool-ring"/>
+                            </svg>
+                            <div class="phase-label">COOLDOWN</div>
+                        </div>
+                        <div class="phase-status" id="phase-cool-status">IDLE</div>
+                    </div>
                 </div>
+
+                <div class="metrics-row four-col">
+                    <div class="metric-card">
+                        <div class="metric-header">WINDOWS LOADED</div>
+                        <div class="metric-value" id="pipe-windows">0</div>
+                        <div class="metric-bar"><div class="metric-fill cyan" id="pipe-windows-bar" style="width:0%"></div></div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">PATTERNS TESTED</div>
+                        <div class="metric-value" id="pipe-patterns">0/0</div>
+                        <div class="metric-bar"><div class="metric-fill green" id="pipe-patterns-bar" style="width:0%"></div></div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">AGENTS TESTED</div>
+                        <div class="metric-value" id="pipe-agents">0/0</div>
+                        <div class="metric-bar"><div class="metric-fill magenta" id="pipe-agents-bar" style="width:0%"></div></div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">CYCLES COMPLETED</div>
+                        <div class="metric-value" id="pipe-cycles">0</div>
+                    </div>
+                </div>
+
+                <div class="controls-chart-row">
+                    <div class="controls-panel">
+                        <div class="panel-header">CONTROLS</div>
+                        <div class="controls-grid">
+                            <button class="action-btn primary" id="btn-pipe-start">START</button>
+                            <button class="action-btn danger" id="btn-pipe-stop">STOP</button>
+                            <button class="action-btn" id="btn-spawn">SPAWN</button>
+                            <button class="action-btn" id="btn-backtest">BACKTEST</button>
+                            <button class="action-btn warning" id="btn-cull">CULL</button>
+                            <button class="action-btn" id="btn-chaos">CHAOS</button>
+                        </div>
+                    </div>
+                    <div class="chart-panel">
+                        <div class="panel-header">THROUGHPUT</div>
+                        <canvas id="throughput-chart" width="600" height="200"></canvas>
+                    </div>
+                </div>
+
+                <div class="activity-panel">
+                    <div class="panel-header">PIPELINE LOG</div>
+                    <div class="activity-log" id="pipeline-log">
+                        <div class="log-entry">
+                            <span class="log-time">--:--:--</span>
+                            <span class="log-component">[PIPELINE]</span>
+                            <span class="log-message">Waiting for data...</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===== EVOLUTION ===== -->
+            <section class="page" id="page-evolution">
+                <div class="page-header">
+                    <h2>EVOLUTION CYCLE</h2>
+                    <div class="header-info" id="evo-cycle-info">No active cycle</div>
+                </div>
+
+                <div class="metrics-row six-col">
+                    <div class="metric-card">
+                        <div class="metric-header">BACKTESTED</div>
+                        <div class="metric-value" id="evo-tested">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">BRED</div>
+                        <div class="metric-value" id="evo-bred">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">CLONED</div>
+                        <div class="metric-value" id="evo-cloned">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">CULLED</div>
+                        <div class="metric-value" id="evo-culled">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">SPAWNED</div>
+                        <div class="metric-value" id="evo-spawned">--</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">POPULATION</div>
+                        <div class="metric-value" id="evo-pop">--</div>
+                    </div>
+                </div>
+
+                <div class="evo-detail-grid">
+                    <div class="evo-phases-panel">
+                        <div class="panel-header">EVOLUTION PHASE BREAKDOWN</div>
+                        <div class="evo-phases" id="evo-phases">
+                            <div class="table-loading">Loading...</div>
+                        </div>
+                    </div>
+                    <div class="evo-fitness-panel">
+                        <div class="panel-header">FITNESS DISTRIBUTION</div>
+                        <canvas id="evo-fitness-chart" width="400" height="250"></canvas>
+                    </div>
+                </div>
+
+                <div class="evo-history">
+                    <div class="panel-header">CYCLE HISTORY</div>
+                    <div class="leaderboard-table" id="evo-history-table">
+                        <div class="table-loading">Loading...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===== PAPER TRADING ===== -->
+            <section class="page" id="page-paper">
+                <div class="page-header">
+                    <h2>PAPER TRADING</h2>
+                    <div class="filter-controls">
+                        <button class="action-btn primary" id="btn-paper-refresh">REFRESH</button>
+                    </div>
+                </div>
+
+                <div class="metrics-row five-col">
+                    <div class="metric-card">
+                        <div class="metric-header">ACTIVE AGENTS</div>
+                        <div class="metric-value" id="pt-active">0</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">OPEN POSITIONS</div>
+                        <div class="metric-value" id="pt-positions">0</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">TOTAL P&L</div>
+                        <div class="metric-value" id="pt-pnl">$0</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">TOTAL TRADES</div>
+                        <div class="metric-value" id="pt-trades">0</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-header">WIN RATE</div>
+                        <div class="metric-value" id="pt-winrate">--</div>
+                    </div>
+                </div>
+
+                <div class="panel-header">ACTIVE TRADERS</div>
+                <div class="leaderboard-table" id="pt-agents-table">
+                    <div class="table-loading">Loading...</div>
+                </div>
+
+                <div style="margin-top:20px">
+                    <div class="panel-header">OPEN POSITIONS</div>
+                    <div class="leaderboard-table" id="pt-positions-table">
+                        <div class="table-loading">Loading...</div>
+                    </div>
+                </div>
+
+                <div style="margin-top:20px">
+                    <div class="panel-header">RECENT PAPER TRADES</div>
+                    <div class="leaderboard-table" id="pt-trades-table">
+                        <div class="table-loading">Loading...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===== REGIMES ===== -->
+            <section class="page" id="page-regimes">
+                <div class="page-header">
+                    <h2>REGIME ANALYSIS</h2>
+                </div>
+
+                <div class="metrics-row six-col">
+                    <div class="metric-card regime-card" data-regime="crash">
+                        <div class="metric-header">CRASH</div>
+                        <div class="metric-value" id="reg-crash">--</div>
+                        <div class="regime-bar"><div class="regime-fill" id="reg-crash-bar"></div></div>
+                    </div>
+                    <div class="metric-card regime-card" data-regime="bear">
+                        <div class="metric-header">BEAR</div>
+                        <div class="metric-value" id="reg-bear">--</div>
+                        <div class="regime-bar"><div class="regime-fill" id="reg-bear-bar"></div></div>
+                    </div>
+                    <div class="metric-card regime-card" data-regime="sideways">
+                        <div class="metric-header">SIDEWAYS</div>
+                        <div class="metric-value" id="reg-sideways">--</div>
+                        <div class="regime-bar"><div class="regime-fill" id="reg-sideways-bar"></div></div>
+                    </div>
+                    <div class="metric-card regime-card" data-regime="recovery">
+                        <div class="metric-header">RECOVERY</div>
+                        <div class="metric-value" id="reg-recovery">--</div>
+                        <div class="regime-bar"><div class="regime-fill" id="reg-recovery-bar"></div></div>
+                    </div>
+                    <div class="metric-card regime-card" data-regime="bull">
+                        <div class="metric-header">BULL</div>
+                        <div class="metric-value" id="reg-bull">--</div>
+                        <div class="regime-bar"><div class="regime-fill" id="reg-bull-bar"></div></div>
+                    </div>
+                    <div class="metric-card regime-card" data-regime="blowoff">
+                        <div class="metric-header">BLOWOFF</div>
+                        <div class="metric-value" id="reg-blowoff">--</div>
+                        <div class="regime-bar"><div class="regime-fill" id="reg-blowoff-bar"></div></div>
+                    </div>
+                </div>
+
+                <div class="regime-detail-grid">
+                    <div class="regime-heatmap-panel">
+                        <div class="panel-header">AGENT REGIME FITNESS HEATMAP (TOP 20)</div>
+                        <div class="regime-heatmap-full" id="regime-full-heatmap">
+                            <div class="table-loading">Loading...</div>
+                        </div>
+                    </div>
+                    <div class="regime-specialists">
+                        <div class="panel-header">TOP SPECIALISTS PER REGIME</div>
+                        <div id="regime-specialists">
+                            <div class="table-loading">Loading...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top:20px">
+                    <div class="panel-header">BACKTEST TRADE REGIME DISTRIBUTION</div>
+                    <canvas id="regime-dist-chart" width="800" height="200"></canvas>
+                </div>
+            </section>
+
+            <!-- ===== MARKET ===== -->
+            <section class="page" id="page-market">
+                <div class="page-header"><h2>MARKET INTELLIGENCE</h2></div>
                 <div class="market-grid">
                     <div class="market-card wide">
                         <div class="panel-header">FEAR & GREED INDEX</div>
                         <div class="fear-greed-gauge">
                             <div class="gauge-arc">
                                 <svg viewBox="0 0 200 120">
+                                    <defs>
+                                        <linearGradient id="gauge-gradient" x1="0%" y1="0%" x2="100%">
+                                            <stop offset="0%" style="stop-color:#ff3366"/>
+                                            <stop offset="50%" style="stop-color:#ffcc00"/>
+                                            <stop offset="100%" style="stop-color:#00ff88"/>
+                                        </linearGradient>
+                                    </defs>
                                     <path class="gauge-bg" d="M20,100 A80,80 0 0,1 180,100"/>
                                     <path class="gauge-fill" d="M20,100 A80,80 0 0,1 180,100" id="fear-greed-arc"/>
                                 </svg>
@@ -203,7 +486,6 @@
                             <span class="price-value" id="btc-price">$--,---</span>
                             <span class="price-change positive" id="btc-change">+0.00%</span>
                         </div>
-                        <canvas id="btc-chart" width="300" height="100"></canvas>
                     </div>
                     <div class="market-card">
                         <div class="panel-header">ETH/USD</div>
@@ -211,7 +493,6 @@
                             <span class="price-value" id="eth-price">$--,---</span>
                             <span class="price-change positive" id="eth-change">+0.00%</span>
                         </div>
-                        <canvas id="eth-chart" width="300" height="100"></canvas>
                     </div>
                     <div class="market-card">
                         <div class="panel-header">SOL/USD</div>
@@ -219,35 +500,21 @@
                             <span class="price-value" id="sol-price">$---.--</span>
                             <span class="price-change positive" id="sol-change">+0.00%</span>
                         </div>
-                        <canvas id="sol-chart" width="300" height="100"></canvas>
                     </div>
                     <div class="market-card">
                         <div class="panel-header">BTC DOMINANCE</div>
-                        <div class="price-display">
-                            <span class="price-value" id="btc-dominance-value">--.-%</span>
-                        </div>
+                        <div class="price-display"><span class="price-value" id="btc-dominance-value">--.-%</span></div>
                     </div>
                     <div class="market-card">
                         <div class="panel-header">TOTAL MARKET CAP</div>
-                        <div class="price-display">
-                            <span class="price-value" id="market-cap-value">$--</span>
-                        </div>
+                        <div class="price-display"><span class="price-value" id="market-cap-value">$--</span></div>
                     </div>
                     <div class="market-card wide">
                         <div class="panel-header">FUNDING RATES (8H)</div>
                         <div class="funding-rates-grid" id="funding-rates-container">
-                            <div class="funding-item">
-                                <span class="funding-symbol">BTC</span>
-                                <span class="funding-value" id="funding-btc">--</span>
-                            </div>
-                            <div class="funding-item">
-                                <span class="funding-symbol">ETH</span>
-                                <span class="funding-value" id="funding-eth">--</span>
-                            </div>
-                            <div class="funding-item">
-                                <span class="funding-symbol">SOL</span>
-                                <span class="funding-value" id="funding-sol">--</span>
-                            </div>
+                            <div class="funding-item"><span class="funding-symbol">BTC</span><span class="funding-value" id="funding-btc">--</span></div>
+                            <div class="funding-item"><span class="funding-symbol">ETH</span><span class="funding-value" id="funding-eth">--</span></div>
+                            <div class="funding-item"><span class="funding-symbol">SOL</span><span class="funding-value" id="funding-sol">--</span></div>
                         </div>
                         <div class="funding-legend">
                             <span class="positive">+ Longs pay shorts</span>
@@ -257,7 +524,7 @@
                 </div>
             </section>
 
-            <!-- Page: Patterns -->
+            <!-- ===== PATTERNS ===== -->
             <section class="page" id="page-patterns">
                 <div class="page-header">
                     <h2>PATTERN LEADERBOARD</h2>
@@ -268,30 +535,16 @@
                         <button class="sort-btn" data-sort="win_rate">WIN RATE</button>
                     </div>
                 </div>
-                <div class="stats-bar" id="pattern-stats">
-                    <div class="stat-card">
-                        <div class="stat-value" id="stat-pattern-total">--</div>
-                        <div class="stat-label">TOTAL</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value green" id="stat-pattern-fitness">--</div>
-                        <div class="stat-label">AVG FITNESS</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value cyan" id="stat-pattern-sharpe">--</div>
-                        <div class="stat-label">AVG SORTINO</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value yellow" id="stat-pattern-roi">--</div>
-                        <div class="stat-label">AVG ROI</div>
-                    </div>
+                <div class="stats-bar">
+                    <div class="stat-card"><div class="stat-value" id="stat-pattern-total">--</div><div class="stat-label">TOTAL</div></div>
+                    <div class="stat-card"><div class="stat-value green" id="stat-pattern-fitness">--</div><div class="stat-label">AVG FITNESS</div></div>
+                    <div class="stat-card"><div class="stat-value cyan" id="stat-pattern-sharpe">--</div><div class="stat-label">AVG SORTINO</div></div>
+                    <div class="stat-card"><div class="stat-value yellow" id="stat-pattern-roi">--</div><div class="stat-label">AVG ROI</div></div>
                 </div>
-                <div class="leaderboard-table" id="patterns-table">
-                    <div class="table-loading">Loading patterns...</div>
-                </div>
+                <div class="leaderboard-table" id="patterns-table"><div class="table-loading">Loading patterns...</div></div>
             </section>
 
-            <!-- Page: Agents -->
+            <!-- ===== AGENTS ===== -->
             <section class="page" id="page-agents">
                 <div class="page-header">
                     <h2>AGENT LEADERBOARD</h2>
@@ -302,47 +555,25 @@
                         <button class="sort-btn" data-sort="sortino_ratio">SORTINO</button>
                     </div>
                 </div>
-                <div class="stats-bar" id="agent-stats">
-                    <div class="stat-card">
-                        <div class="stat-value" id="stat-agent-active">--</div>
-                        <div class="stat-label">ACTIVE</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value green" id="stat-agent-fitness">--</div>
-                        <div class="stat-label">AVG FITNESS</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value magenta" id="stat-agent-elo">--</div>
-                        <div class="stat-label">AVG ELO</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value cyan" id="stat-agent-sortino">--</div>
-                        <div class="stat-label">AVG SORTINO</div>
-                    </div>
+                <div class="stats-bar">
+                    <div class="stat-card"><div class="stat-value" id="stat-agent-active">--</div><div class="stat-label">ACTIVE</div></div>
+                    <div class="stat-card"><div class="stat-value green" id="stat-agent-fitness">--</div><div class="stat-label">AVG FITNESS</div></div>
+                    <div class="stat-card"><div class="stat-value magenta" id="stat-agent-elo">--</div><div class="stat-label">AVG ELO</div></div>
+                    <div class="stat-card"><div class="stat-value cyan" id="stat-agent-sortino">--</div><div class="stat-label">AVG SORTINO</div></div>
                 </div>
                 <div class="distribution-row">
-                    <div class="distribution-card">
-                        <div class="panel-header">ELO DISTRIBUTION</div>
-                        <canvas id="elo-distribution" width="300" height="100"></canvas>
-                    </div>
-                    <div class="distribution-card">
-                        <div class="panel-header">FITNESS DISTRIBUTION</div>
-                        <canvas id="fitness-distribution" width="300" height="100"></canvas>
-                    </div>
+                    <div class="distribution-card"><div class="panel-header">ELO DISTRIBUTION</div><canvas id="elo-distribution" width="300" height="100"></canvas></div>
+                    <div class="distribution-card"><div class="panel-header">FITNESS DISTRIBUTION</div><canvas id="fitness-distribution" width="300" height="100"></canvas></div>
                 </div>
-                <div class="leaderboard-table" id="agents-table">
-                    <div class="table-loading">Loading agents...</div>
-                </div>
+                <div class="leaderboard-table" id="agents-table"><div class="table-loading">Loading agents...</div></div>
             </section>
 
-            <!-- Page: Trades -->
+            <!-- ===== TRADES ===== -->
             <section class="page" id="page-trades">
                 <div class="page-header">
                     <h2>TRADE HISTORY</h2>
                     <div class="filter-controls">
-                        <select id="filter-agent">
-                            <option value="">All Agents</option>
-                        </select>
+                        <select id="filter-agent"><option value="">All Agents</option></select>
                         <select id="filter-asset">
                             <option value="">All Assets</option>
                             <option value="BTC">BTC</option>
@@ -352,37 +583,69 @@
                         <input type="number" id="filter-limit" value="100" min="10" max="500" placeholder="Limit">
                     </div>
                 </div>
-                <div class="stats-bar" id="trade-stats">
-                    <div class="stat-card">
-                        <div class="stat-value" id="stat-trade-total">--</div>
-                        <div class="stat-label">TOTAL TRADES</div>
+                <div class="stats-bar">
+                    <div class="stat-card"><div class="stat-value" id="stat-trade-total">--</div><div class="stat-label">TOTAL TRADES</div></div>
+                    <div class="stat-card"><div class="stat-value green" id="stat-trade-pnl">--</div><div class="stat-label">TOTAL P&L</div></div>
+                    <div class="stat-card"><div class="stat-value cyan" id="stat-trade-winrate">--</div><div class="stat-label">WIN RATE</div></div>
+                    <div class="stat-card"><div class="stat-value yellow" id="stat-trade-avg">--</div><div class="stat-label">AVG TRADE</div></div>
+                </div>
+                <div class="leaderboard-table" id="trades-table"><div class="table-loading">Loading trades...</div></div>
+            </section>
+
+            <!-- ===== SYSTEM ===== -->
+            <section class="page" id="page-system">
+                <div class="page-header"><h2>SYSTEM HEALTH</h2></div>
+
+                <div class="metrics-row four-col">
+                    <div class="metric-card">
+                        <div class="metric-header">OVERALL</div>
+                        <div class="metric-value" id="sys-overall">--</div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-value green" id="stat-trade-pnl">--</div>
-                        <div class="stat-label">TOTAL P&L</div>
+                    <div class="metric-card">
+                        <div class="metric-header">STREAMS</div>
+                        <div class="metric-value" id="sys-streams">--</div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-value cyan" id="stat-trade-winrate">--</div>
-                        <div class="stat-label">WIN RATE</div>
+                    <div class="metric-card">
+                        <div class="metric-header">UPTIME</div>
+                        <div class="metric-value" id="sys-uptime">--</div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-value yellow" id="stat-trade-avg">--</div>
-                        <div class="stat-label">AVG TRADE</div>
+                    <div class="metric-card">
+                        <div class="metric-header">LAST ERROR</div>
+                        <div class="metric-value" id="sys-error" style="font-size:0.9em">--</div>
                     </div>
                 </div>
-                <div class="leaderboard-table" id="trades-table">
-                    <div class="table-loading">Loading trades...</div>
+
+                <div class="system-grid">
+                    <div class="system-components">
+                        <div class="panel-header">COMPONENTS</div>
+                        <div id="sys-components">
+                            <div class="table-loading">Loading...</div>
+                        </div>
+                    </div>
+                    <div class="system-streams">
+                        <div class="panel-header">EXCHANGE STREAMS</div>
+                        <div id="sys-stream-detail">
+                            <div class="table-loading">Loading...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top:20px">
+                    <div class="panel-header">ALERTS</div>
+                    <div class="leaderboard-table" id="sys-alerts">
+                        <div class="table-loading">Loading...</div>
+                    </div>
                 </div>
             </section>
+
         </main>
 
-        <!-- Footer -->
         <footer class="main-footer">
-            <span class="footer-text">COINSWARM v1.0 | FastAPI Backend</span>
+            <span class="footer-text">COINSWARM v2.0 | All Phases Dashboard</span>
             <span class="footer-text" id="last-update">Last update: --:--:--</span>
         </footer>
     </div>
 
-    <script src="/dashboard/js/app.js?v=4"></script>
+    <script src="/dashboard/js/app.js?v=5"></script>
 </body>
 </html>
