@@ -560,7 +560,6 @@ class MLPatternDiscoveryService:
                         "entry_hash": entry_hash,
                     },
                 )
-                await session.commit()
                 if result.rowcount and result.rowcount > 0:
                     inserted += 1
                 else:
@@ -569,6 +568,7 @@ class MLPatternDiscoveryService:
             except Exception as e:
                 await session.execute(text("ROLLBACK TO SAVEPOINT pattern_insert"))
                 print(f"[MLDiscovery] Insert failed for {p['name']}: {e}")
+        await session.commit()
         if skipped_dup:
             print(f"[MLDiscovery] Dedup: {skipped_dup} duplicates skipped")
         return inserted

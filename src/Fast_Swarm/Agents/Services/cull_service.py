@@ -4,8 +4,9 @@ Agent Cull Service - Remove underperforming agents.
 This service handles culling the bottom X% of agents based on fitness.
 
 SPECIALIST PROTECTION:
-Culling uses BEST regime fitness (not aggregate) so that specialists
-who excel in one regime but struggle in others are not unfairly penalized.
+Culling uses average of top-2-or-3 regime fitness scores so that
+agents suitable for a roster position (good in 2+ regimes) are
+protected while one-trick ponies face realistic culling pressure.
 """
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,16 +17,17 @@ from ..Models.agent_models import Agent
 
 def get_best_regime_fitness(agent: Agent) -> float:
     """
-    Get the best regime fitness for an agent.
+    Get average of top-2-or-3 regime fitness scores for an agent.
 
     Uses fitness_by_regime if available, otherwise falls back to fitness_score.
-    This protects specialists who excel in specific regimes.
+    Average of top regimes ensures agents must be competent across multiple
+    conditions for the roster, not just one-trick ponies.
 
     Args:
         agent: The agent to evaluate
 
     Returns:
-        Best regime fitness score (or aggregate if no regime data)
+        Average of top-2-or-3 regime fitness scores (or aggregate if no regime data)
     """
     regime_fitness = agent.fitness_by_regime or {}
 
@@ -41,7 +43,9 @@ def get_best_regime_fitness(agent: Agent) -> float:
             elif isinstance(v, (int, float)):
                 valid_scores.append(v)
         if valid_scores:
-            return max(valid_scores)
+            valid_scores.sort(reverse=True)
+            top_n = min(3, len(valid_scores))
+            return sum(valid_scores[:top_n]) / top_n
 
     # Fall back to aggregate fitness_score
     return float(agent.fitness_score or 0)
@@ -51,25 +55,35 @@ def get_cull_score(agent: Agent) -> float:
     """
     Combined cull score: in-sample fitness weighted by OOS performance.
 
-    Agents with high in-sample but low OOS fitness get penalized — they're
-    likely overfit. OOS fitness stored in agent.traits['oos_fitness_score']
-    by the evolution cycle's Phase 1b.
+    DR 2026-04-30 AUDIT FIX: Previous formula penalized agents WITH OOS data.
+    An agent with oos_fitness=15 got multiplier ~0.6, while an agent with NO
+    OOS data got multiplier 1.0. This inverted protection -- validation was
+    punished, ignorance was rewarded.
 
-    Formula: base_fitness * oos_multiplier
-    - No OOS data: multiplier = 1.0 (neutral)
-    - OOS > 30: multiplier = 1.0-1.5 (bonus for generalizing)
-    - OOS < 15: multiplier = 0.3-0.7 (penalty for overfitting)
+    New formula:
+    - No OOS data: multiplier = 0.9 (slight penalty for uncertainty)
+    - OOS ratio >= 0.5 (good generalizer): multiplier = 1.2 (bonus)
+    - OOS ratio 0.25-0.5 (moderate): multiplier = 1.0 (neutral)
+    - OOS ratio < 0.25 (overfit): multiplier = 0.5 (heavy penalty)
     """
     base = get_best_regime_fitness(agent)
     traits = agent.traits or {}
     oos = traits.get("oos_fitness_score")
 
-    if oos is None:
-        return base  # No OOS data yet, use base fitness
+    if oos is None or float(oos) < 0:
+        return base * 0.9
 
-    # OOS multiplier: linear scale from 0.3 (oos=0) to 1.5 (oos=60+)
-    oos_mult = min(1.5, max(0.3, 0.3 + (float(oos) / 60.0) * 1.2))
-    return base * oos_mult
+    is_fitness = float(agent.fitness_score or 0)
+    if is_fitness <= 0:
+        return 0.0
+
+    ratio = float(oos) / is_fitness
+    if ratio >= 0.5:
+        return base * 1.2
+    elif ratio >= 0.25:
+        return base * 1.0
+    else:
+        return base * 0.5
 
 
 class AgentCullService:

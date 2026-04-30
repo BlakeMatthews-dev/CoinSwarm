@@ -116,14 +116,19 @@ def calculate_derived_traits(base_traits: dict[str, float], seed: int | None = N
     rng = _random.Random(seed)
     traits = base_traits.copy()
 
-    risk_tolerance = traits.get("risk_tolerance", 0.5)
-    volatility_seeking = traits.get("volatility_seeking", 0.5)
-    hold_duration_bias = traits.get("hold_duration_bias", 0.5)
+    # Guard against None values — treat them as missing (use default 0.5).
+    def _get(key: str, default: float = 0.5) -> float:
+        v = traits.get(key, default)
+        return default if v is None else float(v)
+
+    risk_tolerance = _get("risk_tolerance")
+    hold_duration_bias = _get("hold_duration_bias")
 
     def noise():
         return rng.uniform(-0.05, 0.05)
 
-    traits["drawdown_sensitivity"] = max(0.0, min(1.0, 1.0 - volatility_seeking + noise()))
+    # drawdown_sensitivity = 1 - risk_tolerance (docstring contract)
+    traits["drawdown_sensitivity"] = max(0.0, min(1.0, 1.0 - risk_tolerance + noise()))
     traits["stop_loss_tightness"] = max(0.0, min(1.0, 1.0 - risk_tolerance + noise()))
     traits["exit_aggression"] = max(0.0, min(1.0, 1.0 - hold_duration_bias + noise()))
 

@@ -109,6 +109,41 @@ from Fast_Swarm.Trading.Routers import trading_router
 # =============================================================================
 
 
+async def quote_heartbeat_alarm_loop(tracked_symbols: list[str]):
+    """
+    DATA-1: Heartbeat alarm — logs a warning if any tracked symbol has been
+    silent for QUOTE_HEARTBEAT_ALARM_SECONDS (60s). Runs every 30 seconds.
+
+    This is a canary for broken WebSocket feeds that pass connection checks
+    but stop delivering data (the 2026-04-02 silent decay pattern).
+    """
+    import time
+
+    from Fast_Swarm.Dependencies import get_stream_manager
+    from Fast_Swarm.Trading.data_freshness import QUOTE_HEARTBEAT_ALARM_SECONDS
+
+    await asyncio.sleep(60)  # wait for first ticks to arrive
+
+    while True:
+        try:
+            sm = get_stream_manager()
+            now = time.monotonic()
+            for symbol in tracked_symbols:
+                last = sm.get_last_quote_at(symbol)
+                if last is None:
+                    logger.warning("[Heartbeat] No quote ever received for %s", symbol)
+                elif now - last > QUOTE_HEARTBEAT_ALARM_SECONDS:
+                    logger.warning(
+                        "[Heartbeat] Quote silence for %s: %.0fs (threshold %.0fs) -- WebSocket may be stale",
+                        symbol,
+                        now - last,
+                        QUOTE_HEARTBEAT_ALARM_SECONDS,
+                    )
+        except Exception as exc:
+            logger.error("[Heartbeat] alarm loop error: %s", exc)
+        await asyncio.sleep(30)
+
+
 async def window_pool_refresh_loop():
     """
     Background loop to refresh window pool daily at 3am.
@@ -192,9 +227,10 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
 
     # DR 2026-04-06: freshness guard. Without this, paper trading happily reads
     # 4-day-old candles when enrichment is broken (the 2026-04-02 incident).
-    # Allow 5x the timeframe duration before declaring it stale.
+    # DATA-1: tightened from 5x timeframe to 1x timeframe + 30s buffer so a
+    # single missed candle does not silently poison a full 5-candle window.
     _tf_seconds = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
-    _max_age = _tf_seconds.get(timeframe, 3600) * 5
+    _max_age = _tf_seconds.get(timeframe, 3600) + 30
     _candle_time = candle.get("time")
     if _candle_time is not None:
         try:
@@ -698,6 +734,11 @@ async def lifespan(app: FastAPI):
     print("[Startup] Starting window pool refresh loop...")
     background_tasks.append(asyncio.create_task(window_pool_refresh_loop()))
 
+    # 7.5. DATA-1: Heartbeat alarm -- pages if any tracked symbol is silent > 60s
+    _heartbeat_symbols = [s for syms in symbols.values() for s in syms]
+    print(f"[Startup] Starting quote heartbeat alarm for {_heartbeat_symbols}...")
+    background_tasks.append(asyncio.create_task(quote_heartbeat_alarm_loop(_heartbeat_symbols)))
+
     # 8. Start Paper Trading Loop (evaluates agents every 15s)
     print("[Startup] Starting paper trading loop...")
     background_tasks.append(asyncio.create_task(paper_trading_loop()))
@@ -736,6 +777,11 @@ async def lifespan(app: FastAPI):
     # 11. Emergency shutdown: trigger global kill switch on SIGTERM/SIGINT
     def _emergency_shutdown(signum, frame):
         print(f"[EMERGENCY] Signal {signum} received, triggering global kill switch...")
+        # RISK-2: raise the sync halt flag immediately in the signal handler
+        # (no event loop needed — threading.Event.set() is always safe here).
+        from Fast_Swarm.Trading.halt_state import set_halted
+
+        set_halted("sigterm")
         asyncio.create_task(_trigger_kill_switch())
 
     async def _trigger_kill_switch():

@@ -109,9 +109,10 @@ class ApprovalQueueService:
 
     async def restore_pending_trades(self):
         """Restore pending trades from DB after crash/restart."""
+        from sqlmodel import select
+
         from Fast_Swarm.Database import async_session_maker
         from Fast_Swarm.Trading.Models.trading_models import PendingTradeDB
-        from sqlmodel import select
 
         async with async_session_maker() as session:
             try:

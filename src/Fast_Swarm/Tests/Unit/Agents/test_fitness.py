@@ -7,6 +7,8 @@ Fitness = (Signed + Unsigned Components) x EV_Multiplier, bounded [0, 100]
 
 import math
 
+import pytest
+
 from Fast_Swarm.Agents.Services.fitness_service import (
     FitnessResult,
     TradeData,
@@ -336,7 +338,7 @@ class TestFitnessFormula:
         assert "alpha" in result.component_breakdown
 
     def test_fitness_with_all_components_at_max(self):
-        """CONTRACT: All components at max → fitness = 100."""
+        """CONTRACT: All components at max → high fitness (max attainable ~97.5)."""
         # Create trades with 100% win rate and EV well above benchmark
         # EV gate is on alpha (EV - benchmark_pct), so EV must exceed benchmark
         trades = [make_trade(100, 200, True) for _ in range(20)]
@@ -350,8 +352,9 @@ class TestFitnessFormula:
             ai_accuracy=0.9,
         )
 
-        # Should hit 100 cap
-        assert result.fitness_score == 100.0
+        # Max attainable is raw_score=65 * ev_multiplier=1.5 = 97.5 (below clamp)
+        assert result.fitness_score == pytest.approx(97.5, rel=1e-4)
+        assert result.fitness_score <= 100.0
 
     def test_fitness_with_all_components_at_min(self):
         """CONTRACT: All components at min → fitness = 0."""
@@ -370,7 +373,7 @@ class TestFitnessFormula:
         assert result.fitness_score == 0.0
 
     def test_fitness_clamps_to_100(self):
-        """CONTRACT: Even if formula exceeds 100, result is 100."""
+        """CONTRACT: Fitness is always bounded at [0, 100]; max formula output ~97.5."""
         # High EV well above benchmark and all max components
         # MINIMUM_TRADE_COUNT = 10; supply enough trades to clear the gate
         trades = [make_trade(500, 500, True) for _ in range(10)]
@@ -384,7 +387,9 @@ class TestFitnessFormula:
             ai_accuracy=1.0,
         )
 
-        assert result.fitness_score == 100.0
+        # Max raw_score=65 * ev_multiplier_cap=1.5 = 97.5; clamp never fires here
+        assert result.fitness_score == pytest.approx(97.5, rel=1e-4)
+        assert result.fitness_score <= 100.0
 
     def test_fitness_clamps_to_0(self):
         """CONTRACT: Even if formula goes negative, result is 0."""

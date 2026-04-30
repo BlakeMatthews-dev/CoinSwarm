@@ -9,7 +9,7 @@ Three trading modes:
 """
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -92,7 +92,7 @@ class TradingConfig:
     initial_balance: float = 10000.0
 
     # Limit order settings
-    limit_buffer_pct: float = 0.1  # 0.1% buffer from suggested price
+    limit_buffer_pct: float = 0.001  # 0.1% buffer from suggested price (fraction; 0.001 = 0.1%)
     order_expiry_hours: int = 24  # Cancel unfilled orders after this
 
     # Approval settings (for APPROVAL mode)
@@ -131,11 +131,11 @@ class LiveTradingSession(SQLModel, table=True):
     total_pnl: float = Field(default=0.0)
     peak_equity: float = Field(default=0.0)
     started_at: datetime | None = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         sa_column=Column(DateTime(timezone=True)),
     )
     updated_at: datetime | None = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         sa_column=Column(DateTime(timezone=True)),
     )
 
@@ -161,11 +161,11 @@ class PendingTradeDB(SQLModel, table=True):
     regime: str | None = None
     status: str = "pending"
     created_at: datetime | None = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         sa_column=Column(DateTime(timezone=True)),
     )
     updated_at: datetime | None = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         sa_column=Column(DateTime(timezone=True)),
     )
     expires_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))

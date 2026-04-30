@@ -174,36 +174,59 @@ async def get_weak_memories(
     ]
 
 
+_CRUCIBLE_REGIME_KEYS = frozenset(
+    {"crash", "blowoff", "recovery", "bull", "bear", "sideways", "volatile", "random"}
+)
+
+
 @router.get("/crucible/leaderboard", tags=["Crucible"])
 async def get_crucible_leaderboard(
     limit: int = Query(20, ge=1, le=100),
+    regime: str | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     """
-    Get the Crucible leaderboard - top performing agents who completed Crucible.
+    Crucible leaderboard -- 9 dimensions.
 
-    Returns agents ranked by overall fitness from Crucible tests, including
-    their wisdom contributions and regime performance breakdown.
+    Default (no ?regime=): overall leaderboard ranked by final dollar balance
+    after the full Phase 1 + Phase 2 gauntlet ($100k start, no resets).
+
+    ?regime=<name>: sub-leaderboard ranked by ROI% during that regime's
+    canonical periods.  Valid: crash, blowoff, recovery, bull, bear,
+    sideways, volatile, random.
     """
+    from fastapi import HTTPException
     from sqlalchemy import text
 
+    if regime and regime not in _CRUCIBLE_REGIME_KEYS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"regime must be one of {sorted(_CRUCIBLE_REGIME_KEYS)}",
+        )
+
+    if regime:
+        order_sql = f"(ce.regime_scores->'{regime}')::numeric DESC NULLS LAST"
+    else:
+        order_sql = "ce.current_balance DESC NULLS LAST"
+
     result = await session.execute(
-        text("""
+        text(f"""
             SELECT
                 ce.agent_id,
                 ce.level_at_entry,
+                ce.current_balance,
                 ce.overall_fitness,
                 ce.regime_scores,
                 ce.completed_at,
-                a.name as agent_name,
+                a.name  AS agent_name,
                 a.generation,
-                w.title as wisdom_title,
-                w.id as wisdom_id
+                w.title AS wisdom_title,
+                w.id    AS wisdom_id
             FROM crucible_entries ce
             LEFT JOIN agents a ON ce.agent_id = a.agent_id
             LEFT JOIN wisdom w ON w.crucible_entry_id = ce.id
             WHERE ce.status = 'completed'
-            ORDER BY ce.overall_fitness DESC
+            ORDER BY {order_sql}
             LIMIT :limit
         """),
         {"limit": limit},
@@ -214,14 +237,20 @@ async def get_crucible_leaderboard(
         {
             "rank": idx + 1,
             "agent_id": row[0],
-            "agent_name": row[5],
+            "agent_name": row[6],
             "level": row[1],
-            "generation": row[6],
-            "fitness": float(row[2]) if row[2] else 0,
-            "regime_scores": row[3] or {},
-            "completed_at": row[4].isoformat() if row[4] else None,
-            "wisdom_title": row[7],
-            "wisdom_id": row[8],
+            "generation": row[7],
+            "score": (
+                float((row[4] or {}).get(regime, 0))
+                if regime
+                else float(row[2] or 0)
+            ),
+            "final_balance": float(row[2] or 0),
+            "overall_roi_pct": float(row[3] or 0),
+            "regime_scores": row[4] or {},
+            "completed_at": row[5].isoformat() if row[5] else None,
+            "wisdom_title": row[8],
+            "wisdom_id": row[9],
         }
         for idx, row in enumerate(rows)
     ]

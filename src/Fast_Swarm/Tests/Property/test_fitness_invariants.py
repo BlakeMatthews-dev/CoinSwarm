@@ -328,12 +328,14 @@ class TestSortinoInvariants:
     @given(trades=trade_list(min_size=0, max_size=100))
     @settings(max_examples=500)
     def test_sortino_bounded(self, trades):
-        """
-        INVARIANT: Sortino is bounded [0, 4].
+        """INVARIANT: Sortino is bounded [-4, 4].
+
+        Negative Sortino is intentionally preserved for losing portfolios
+        so evolution can distinguish bad from terrible.
         """
         sortino = calculate_sortino(trades)
 
-        assert 0.0 <= sortino <= SORTINO_MAX, f"Sortino {sortino} violates bounds [0, {SORTINO_MAX}]"
+        assert -SORTINO_MAX <= sortino <= SORTINO_MAX, f"Sortino {sortino} out of bounds [-{SORTINO_MAX}, {SORTINO_MAX}]"
 
     @given(trades=winning_trade_list(min_size=2, max_size=50))
     @settings(max_examples=200)

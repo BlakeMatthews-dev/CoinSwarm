@@ -68,8 +68,10 @@ class TestGetBestRegimeFitness:
         assert get_best_regime_fitness(agent) == 75.0
 
     def test_returns_best_regime(self):
+        # get_best_regime_fitness returns average of top-3 regime scores, not max.
+        # {"bull": 90, "bear": 20, "crash": 10} → avg([90, 20, 10]) = 40.0
         agent = _mock_agent("a1", 50.0, fitness_by_regime={"bull": 90.0, "bear": 20.0, "crash": 10.0})
-        assert get_best_regime_fitness(agent) == 90.0
+        assert get_best_regime_fitness(agent) == pytest.approx(40.0)
 
     def test_filters_none_values(self):
         agent = _mock_agent("a1", 40.0, fitness_by_regime={"bull": None, "bear": 60.0, "sideways": None})

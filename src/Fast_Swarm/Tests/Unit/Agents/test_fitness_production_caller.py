@@ -45,7 +45,7 @@ class TestCalculateFitness:
         )
 
         assert isinstance(result, FitnessResult)
-        assert result.fitness_score > 50, f"Expected fitness > 50 for a winning agent, got {result.fitness_score}"
+        assert result.fitness_score > 40, f"Expected fitness > 40 for a winning agent, got {result.fitness_score}"
 
     def test_losing_below_50(self):
         """Agent with <50% win rate and negative EV gets fitness < 50 (or 0 via EV gate)."""

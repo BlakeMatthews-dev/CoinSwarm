@@ -226,13 +226,16 @@ class EvolutionCycleService:
             backtest_results = {}
             results["phases"]["backtest"] = {"error": str(bt_err), "agents_tested": 0}
 
-        # Phase 1b: Out-of-Sample validation (last 6 months, all timeframes)
-        # This is the key overfitting filter — agents must generalize to recent unseen data
-        print("[EvolutionCycle] Phase 1b: Out-of-sample validation (recent 6 months, all TFs)...")
+        # Phase 1b: Out-of-Sample validation
+        # Uses a randomized OOS window (90-270 days) to prevent agents from
+        # overfitting to a fixed holdout period through repeated selection.
+        # Agents that fail OOS are excluded from breeding (OOS score set to -1).
+        print("[EvolutionCycle] Phase 1b: Out-of-sample validation (randomized window)...")
         try:
+            import random
             from datetime import timedelta
 
-            oos_days = 180
+            oos_days = random.randint(90, 270)
             oos_cutoff_ts = int((datetime.utcnow() - timedelta(days=oos_days)).timestamp() * 1000)
             all_timeframes = ["1m", "5m", "15m", "1h", "4h", "1d"]
 
@@ -242,34 +245,40 @@ class EvolutionCycleService:
                 assets=backtest_assets,
                 min_start_ts=oos_cutoff_ts,
                 timeframes_override=all_timeframes,
+                increment_count=False,
             )
 
             # Store OOS fitness separately (doesn't replace in-sample fitness)
+            # Agents with OOS failure get -1 marker so they're excluded from breeding
             oos_scored = 0
+            oos_failed = 0
             for aid, oos_result in oos_results.items():
-                if "error" not in oos_result:
-                    oos_fitness = oos_result.get("fitness_score", 0)
-                    agent_result = await session.execute(select(Agent).where(Agent.agent_id == aid))
-                    agent_obj = agent_result.scalar_one_or_none()
-                    if agent_obj:
-                        # Store OOS score in agent's traits JSONB
-                        traits = agent_obj.traits or {}
+                agent_result = await session.execute(select(Agent).where(Agent.agent_id == aid))
+                agent_obj = agent_result.scalar_one_or_none()
+                if agent_obj:
+                    traits = agent_obj.traits or {}
+                    if "error" not in oos_result:
+                        oos_fitness = oos_result.get("fitness_score", 0)
                         traits["oos_fitness_score"] = float(oos_fitness)
-                        agent_obj.traits = traits
-                        session.add(agent_obj)
                         oos_scored += 1
+                    else:
+                        traits["oos_fitness_score"] = -1.0
+                        oos_failed += 1
+                    agent_obj.traits = traits
+                    session.add(agent_obj)
 
             await session.commit()
             results["phases"]["oos_validation"] = {
                 "oos_days": oos_days,
                 "agents_scored": oos_scored,
+                "agents_failed": oos_failed,
                 "timeframes": all_timeframes,
             }
             print(
-                f"[EvolutionCycle] OOS: {oos_scored} agents scored on recent {oos_days}-day data across {len(all_timeframes)} timeframes"
+                f"[EvolutionCycle] OOS: {oos_scored} scored, {oos_failed} failed on {oos_days}-day window across {len(all_timeframes)} TFs"
             )
         except Exception as oos_err:
-            print(f"[EvolutionCycle] OOS validation failed (non-fatal): {oos_err}")
+            print(f"[EvolutionCycle] OOS validation failed: {oos_err}")
             await session.rollback()
             results["phases"]["oos_validation"] = {"error": str(oos_err)}
 
@@ -310,8 +319,12 @@ class EvolutionCycleService:
         all_agents_ranked = await self.agent_ranking.get_all_agents_ranked(session=session)
         total_population = len(all_agents_ranked)
 
-        # Get top 10 for breeding (paired → 5 children)
-        breeding_agents = all_agents_ranked[: min(breeding_count, total_population)]
+        # Get top N for breeding, filtered by minimum backtest count.
+        # Agents need enough backtests to have a reliable fitness estimate
+        # before they pass genes to children.
+        MIN_BACKTESTS_FOR_BREEDING = 30
+        breeding_candidates = [a for a in all_agents_ranked if (a.backtest_count or 0) >= MIN_BACKTESTS_FOR_BREEDING]
+        breeding_agents = breeding_candidates[: min(breeding_count, len(breeding_candidates))]
         children_spawned = []
 
         for i in range(0, len(breeding_agents) - 1, 2):

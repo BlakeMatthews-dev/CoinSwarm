@@ -36,6 +36,7 @@ def mock_agent():
     agent.assigned_patterns = ["pattern-001", "pattern-002"]
     agent.pattern_weights = {"pattern-001": 1.0, "pattern-002": 0.8}
     agent.traits = {"kelly_fraction": 0.1, "risk_tolerance": 0.5}
+    agent.overall_fitness = 50.0  # satisfies crucible graduation gate (threshold=40.0)
     return agent
 
 
@@ -57,10 +58,45 @@ def mock_session():
 
 
 def setup_session_with_agent(session: AsyncMock, agent):
-    """Configure mock session to return the given agent."""
+    """Configure mock session to return the given agent on exec/execute calls."""
     mock_result = MagicMock()
     mock_result.first.return_value = agent
     session.exec = AsyncMock(return_value=mock_result)
+    # PROMO-2: start_paper_trading now calls session.execute() for ranking queries.
+    # Return an empty list so the mock session doesn't need real data.
+    execute_proxy = MagicMock()
+    execute_proxy.scalars.return_value.all.return_value = []
+    session.execute = AsyncMock(return_value=execute_proxy)
+
+
+@pytest.fixture(autouse=True)
+def _bypass_promo2_validator():
+    """
+    Bypass the PROMO-2 promotion validator for all lifecycle contract tests.
+
+    These tests cover start/stop/position/trade lifecycle — not the validation
+    gate.  The gate is tested in test_paper_trading_service.py::TestPromotionGate.
+    Without this fixture every test that calls start_paper_trading without
+    bypass_crucible_check would require a full ranking context to be mocked.
+    """
+    from unittest.mock import AsyncMock as _AsyncMock
+    from unittest.mock import MagicMock as _MagicMock
+    from unittest.mock import patch
+
+    regime_svc = _MagicMock()
+    regime_svc.rank_agents_by_regime = _AsyncMock(return_value={})
+
+    with (
+        patch(
+            "Fast_Swarm.Validation.promotion_validator.validate_promotion_eligibility",
+            return_value=(True, ""),
+        ),
+        patch(
+            "Fast_Swarm.Agents.Services.regime_ranking_service.get_regime_ranking",
+            return_value=regime_svc,
+        ),
+    ):
+        yield
 
 
 # ============================================================================
@@ -433,6 +469,7 @@ class TestMultipleAgents:
         agent1.status = "active"
         agent1.assigned_patterns = ["p1"]
         agent1.traits = {}
+        agent1.overall_fitness = 50.0
 
         agent2 = MagicMock()
         agent2.agent_id = "agent-002"
@@ -440,6 +477,7 @@ class TestMultipleAgents:
         agent2.status = "active"
         agent2.assigned_patterns = ["p2"]
         agent2.traits = {}
+        agent2.overall_fitness = 50.0
 
         # Start agent 1
         setup_session_with_agent(mock_session, agent1)
@@ -471,6 +509,7 @@ class TestMultipleAgents:
         agent1.status = "active"
         agent1.assigned_patterns = []
         agent1.traits = {}
+        agent1.overall_fitness = 50.0
 
         agent2 = MagicMock()
         agent2.agent_id = "agent-002"
@@ -478,6 +517,7 @@ class TestMultipleAgents:
         agent2.status = "active"
         agent2.assigned_patterns = []
         agent2.traits = {}
+        agent2.overall_fitness = 50.0
 
         # Start both
         setup_session_with_agent(mock_session, agent1)

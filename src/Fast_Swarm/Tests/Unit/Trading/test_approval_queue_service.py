@@ -53,7 +53,7 @@ def approval_config():
         mode=TradingMode.APPROVAL,
         symbols=["BTC-USDT"],
         initial_balance=10000.0,
-        limit_buffer_pct=0.1,
+        limit_buffer_pct=0.001,
         approval_timeout_minutes=60,
     )
 
@@ -66,7 +66,7 @@ def full_auto_config():
         mode=TradingMode.FULL_AUTO,
         symbols=["BTC-USDT"],
         initial_balance=10000.0,
-        limit_buffer_pct=0.1,
+        limit_buffer_pct=0.001,
     )
 
 

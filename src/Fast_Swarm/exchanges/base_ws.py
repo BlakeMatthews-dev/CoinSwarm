@@ -13,6 +13,7 @@ import json
 import random
 import time
 from abc import ABC, abstractmethod
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -151,6 +152,11 @@ class BaseWebSocketClient(ABC):
     RECONNECT_DELAY: float = 5.0
     MAX_RECONNECT_ATTEMPTS: int = 10
     COOLDOWN_AFTER_MAX_RETRIES: float = 300.0  # 5 min before retrying after exhausting attempts
+    # Per-symbol rolling window of trade IDs used to drop duplicates after a
+    # WebSocket reconnect (most exchanges replay recent trades on resubscribe).
+    # 1000 IDs per symbol is roughly 30s of high-frequency trading; small enough
+    # for cheap memory, large enough to cover practical reconnect replays.
+    DEDUP_WINDOW: int = 1000
 
     def __init__(self):
         self.state = ConnectionState.DISCONNECTED
@@ -165,6 +171,11 @@ class BaseWebSocketClient(ABC):
         self._running = False
         self._tasks: list[asyncio.Task] = []
         self._last_message_time = 0
+        self._seen_trade_ids: dict[str, set[str]] = {}
+        self._trade_id_order: dict[str, deque[str]] = {}
+        # DATA-1: stamped to time.monotonic() + RECONNECT_WARMUP_SECONDS on each
+        # disconnect so StreamManagerService can block live orders during replay.
+        self.freshness_blocked_until: float = 0.0
 
     # ========== Public API ==========
 
@@ -320,6 +331,26 @@ class BaseWebSocketClient(ABC):
 
     # ========== Internal Methods ==========
 
+    def _should_deliver_trade(self, trade: NormalizedTrade) -> bool:
+        """
+        Return True if `trade` is new for its symbol, False if it duplicates a
+        recently-seen trade_id. Reconnects on most exchanges replay the last
+        few seconds of trades; without this check, callbacks would double-fire
+        and inflate paper-trading P&L.
+        """
+        sym = trade.symbol
+        tid = trade.trade_id
+        seen = self._seen_trade_ids.setdefault(sym, set())
+        if tid in seen:
+            return False
+        order = self._trade_id_order.setdefault(sym, deque())
+        order.append(tid)
+        seen.add(tid)
+        if len(order) > self.DEDUP_WINDOW:
+            evicted = order.popleft()
+            seen.discard(evicted)
+        return True
+
     async def _message_loop(self):
         """Main message receiving loop."""
         try:
@@ -331,16 +362,28 @@ class BaseWebSocketClient(ABC):
                     parsed = self._parse_message(data)
 
                     if isinstance(parsed, NormalizedTrade):
-                        # TODO: Add trade deduplication after reconnect to prevent double-processing
-                        for callback in self._trade_callbacks:
-                            try:
-                                callback(parsed)
-                            except Exception as e:
-                                logger.error(
-                                    "Trade callback error",
-                                    extra=ctx_exception(e, function_name="callback", operation="trade_callback"),
-                                    exc_info=True,
-                                )
+                        if not self._should_deliver_trade(parsed):
+                            logger.debug(
+                                "Duplicate trade dropped (post-reconnect replay)",
+                                extra=ctx(
+                                    LogContext.WS_DISCONNECTED,
+                                    exchange=self.EXCHANGE_NAME,
+                                    symbol=parsed.symbol,
+                                    trade_id=parsed.trade_id,
+                                ),
+                            )
+                        else:
+                            for callback in self._trade_callbacks:
+                                try:
+                                    callback(parsed)
+                                except Exception as e:
+                                    logger.error(
+                                        "Trade callback error",
+                                        extra=ctx_exception(
+                                            e, function_name="callback", operation="trade_callback"
+                                        ),
+                                        exc_info=True,
+                                    )
 
                     elif isinstance(parsed, NormalizedOrderBook):
                         for callback in self._order_book_callbacks:
@@ -411,6 +454,10 @@ class BaseWebSocketClient(ABC):
         delay = min(self.RECONNECT_DELAY * (2 ** (self._reconnect_count - 1)), 60)
         jitter = delay * 0.1
         delay = delay + random.uniform(0, jitter)
+        # DATA-1: block live orders during reconnect replay window.
+        from Fast_Swarm.Trading.data_freshness import RECONNECT_WARMUP_SECONDS
+
+        self.freshness_blocked_until = time.monotonic() + RECONNECT_WARMUP_SECONDS
         logger.info(
             "Reconnecting to WebSocket",
             extra=ctx(

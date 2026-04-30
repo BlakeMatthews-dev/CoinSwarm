@@ -3,11 +3,10 @@ Notification dispatcher for critical trading events.
 Supports webhook, email (via conductor), and logging.
 """
 
-import os
 import json
 import logging
-import asyncio
-from datetime import datetime, timezone
+import os
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -25,7 +24,7 @@ async def notify_critical(event_type: str, message: str, details: dict[str, Any]
         "event_type": event_type,
         "message": message,
         "details": details or {},
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "source": "coinswarm",
     }
 
@@ -68,7 +67,7 @@ async def notify_warning(event_type: str, message: str, details: dict[str, Any] 
             "event_type": event_type,
             "message": message,
             "details": details or {},
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "severity": "warning",
             "source": "coinswarm",
         }

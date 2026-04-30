@@ -57,6 +57,12 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 # ============================================================================
 
 
+def _skip_if_no_db():
+    """Helper: pytest.skip() at fixture-setup time if Postgres is not reachable."""
+    if not _postgres_reachable():
+        pytest.skip("PostgreSQL not reachable; db_session fixture cannot start.")
+
+
 @pytest_asyncio.fixture(scope="function")
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
     """
@@ -86,6 +92,10 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     else can treat session.commit() as logically committing while staying
     isolated.
     """
+    # Auto-skip when Postgres is unreachable — keeps a no-DB local run from
+    # showing 80+ ERROR rows for tests that simply have no way to start.
+    _skip_if_no_db()
+
     # DR 2026-04-08: production uses psycopg (psycopg3) per Dockerfile, not
     # asyncpg. Using the asyncpg dialect here makes the fixture fail at import
     # time because asyncpg isn't installed in the runtime image.
@@ -423,6 +433,80 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "concurrency: race condition tests")
     config.addinivalue_line("markers", "performance: load/stress tests")
     config.addinivalue_line("markers", "regression: golden file snapshot tests")
+    config.addinivalue_line(
+        "markers",
+        "requires_sandbox: marks tests requiring Crypto.com sandbox credentials",
+    )
+
+
+def _postgres_reachable() -> bool:
+    """Quick TCP probe to the configured PG host:port. Cached per-process."""
+    import socket
+
+    cached = getattr(_postgres_reachable, "_cached", None)
+    if cached is not None:
+        return cached
+    host = os.environ.get("POSTGRES_HOST", "127.0.0.1")
+    try:
+        port = int(os.environ.get("POSTGRES_PORT", "5432"))
+    except ValueError:
+        port = 5432
+    try:
+        with socket.create_connection((host, port), timeout=1.0):
+            result = True
+    except OSError:
+        result = False
+    _postgres_reachable._cached = result
+    return result
+
+
+def _sandbox_creds_available() -> bool:
+    """True when CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET are populated."""
+    return bool(os.environ.get("CRYPTOCOM_API_KEY")) and bool(
+        os.environ.get("CRYPTOCOM_API_SECRET")
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """
+    Auto-skip DB-dependent and sandbox-dependent tests when prerequisites
+    aren't satisfied.
+
+    A test counts as DB-dependent if it carries ``@pytest.mark.requires_db``
+    OR lives in a ``*_real.py`` file (project convention for integration-
+    flavored tests under ``Tests/Unit/`` that need a live database).
+
+    A test counts as sandbox-dependent if it carries
+    ``@pytest.mark.requires_sandbox``; these need Crypto.com sandbox API
+    credentials in the environment.
+
+    Both skips are *transparent*: when the prerequisites are present the
+    suite runs as before; when they aren't, suite reports useful pass/fail
+    counts instead of drowning in connection-refused errors.
+    """
+    db_skip = (
+        pytest.mark.skip(reason="PostgreSQL not reachable; skipping DB-dependent tests.")
+        if not _postgres_reachable()
+        else None
+    )
+    sandbox_skip = (
+        pytest.mark.skip(
+            reason="Crypto.com sandbox credentials not set; skipping sandbox tests."
+        )
+        if not _sandbox_creds_available()
+        else None
+    )
+    if db_skip is None and sandbox_skip is None:
+        return
+    for item in items:
+        if db_skip is not None:
+            is_real_file = "_real.py" in str(getattr(item, "fspath", ""))
+            has_marker = item.get_closest_marker("requires_db") is not None
+            if is_real_file or has_marker:
+                item.add_marker(db_skip)
+        if sandbox_skip is not None:
+            if item.get_closest_marker("requires_sandbox") is not None:
+                item.add_marker(sandbox_skip)
 
 
 # ============================================================================

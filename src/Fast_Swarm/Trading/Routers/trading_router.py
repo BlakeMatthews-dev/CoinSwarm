@@ -10,16 +10,18 @@ Endpoints:
 Uses AgentPaperTradingService for paper trading operations.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import desc, select
 
 from ...Database import get_session
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
+from ..halt_state import set_halted
 from ..Models.trading_models import TradingConfig, TradingMode
 from ..Services.agent_live_trading_service import (
     AgentLiveTradingService,
@@ -628,6 +630,79 @@ async def close_all_agent_positions(
 
 
 # =============================================================================
+# Cost Model Endpoints (RISK-7)
+# =============================================================================
+
+
+class CostDriftResponse(BaseModel):
+    """Assumed vs realized fee comparison over a rolling window of live trades."""
+
+    period_days: int
+    trade_count: int
+    realized_fees_usd: float
+    assumed_fees_usd: float
+    drift_pct: float
+    alert: bool
+
+
+@router.get(
+    "/costs/drift",
+    response_model=CostDriftResponse,
+    summary="Compare assumed vs realized exchange fees (RISK-7)",
+)
+async def get_cost_drift(
+    days: int = Query(30, ge=1, le=365, description="Lookback window in days"),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    Audit how closely the CostModel fee assumption tracks realized exchange fees.
+
+    Sums fees_usd reported by the exchange for closed live trades over the last
+    N days and compares that against the assumed taker fee applied at entry +
+    exit. Alerts when absolute drift exceeds 10% (fee schedule change or model
+    drift).
+
+    Args:
+        days: Lookback window in days (default: 30)
+
+    Returns:
+        Realized vs assumed fees, drift percentage, and alert flag.
+    """
+    from ..costs import CRYPTO_COM
+
+    cutoff = datetime.utcnow() - timedelta(days=days)
+
+    stmt = select(
+        func.count(LiveTradeUnified.id),
+        func.coalesce(func.sum(LiveTradeUnified.fees_usd), 0),
+        func.coalesce(func.sum(LiveTradeUnified.size_usd), 0),
+    ).where(
+        LiveTradeUnified.source == "live",
+        LiveTradeUnified.status == "closed",
+        LiveTradeUnified.exit_time >= cutoff,
+    )
+
+    result = await session.execute(stmt)
+    row = result.one()
+    trade_count = int(row[0] or 0)
+    realized_fees_usd = float(row[1] or 0)
+    total_notional_usd = float(row[2] or 0)
+
+    # entry + exit taker fee on the full notional
+    assumed_fees_usd = total_notional_usd * CRYPTO_COM.taker_fee_pct * 2
+    drift_pct = (realized_fees_usd - assumed_fees_usd) / assumed_fees_usd * 100 if assumed_fees_usd > 0 else 0.0
+
+    return CostDriftResponse(
+        period_days=days,
+        trade_count=trade_count,
+        realized_fees_usd=round(realized_fees_usd, 6),
+        assumed_fees_usd=round(assumed_fees_usd, 6),
+        drift_pct=round(drift_pct, 2),
+        alert=abs(drift_pct) > 10.0,
+    )
+
+
+# =============================================================================
 # Monitoring Endpoints
 # =============================================================================
 
@@ -759,7 +834,12 @@ class SetModeRequest(BaseModel):
     mode: str = Field(description="Trading mode: paper_only, approval, or full_auto")
     initial_balance: float = Field(default=10000.0, ge=100.0, le=1000000.0, description="Initial balance")
     symbols: list[str] = Field(default=["BTC-USDT"], description="Trading symbols")
-    limit_buffer_pct: float = Field(default=0.1, ge=0.01, le=1.0, description="Limit order buffer percentage")
+    limit_buffer_pct: float = Field(
+        default=0.001,
+        ge=0.0001,
+        le=0.05,
+        description="Limit order buffer as a fraction (0.001 = 0.1%, capped at 0.05 = 5%)",
+    )
     approval_timeout_minutes: int = Field(default=60, ge=5, le=1440, description="Approval timeout in minutes")
 
 
@@ -1113,11 +1193,13 @@ async def get_approval_stats(
 @router.post("/panic")
 async def global_kill_switch():
     """EMERGENCY: Halt all trading, cancel all orders, close all positions."""
-    from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import get_live_trading_service
+
+    set_halted("panic_endpoint")
 
     results = []
     try:
-        live_service = AgentLiveTradingService()
+        live_service = get_live_trading_service()
 
         active = list(live_service.active_agents.keys())
 
@@ -1142,14 +1224,14 @@ async def global_kill_switch():
 @router.post("/panic/cancel-orders")
 async def cancel_all_orders():
     """EMERGENCY: Cancel all open orders across all agents."""
-    from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import get_live_trading_service
 
-    live_service = AgentLiveTradingService()
+    live_service = get_live_trading_service()
     results = []
 
     for agent_id in list(live_service.active_agents.keys()):
         try:
-            await live_service._execution_service.cancel_all_orders()
+            await live_service._client.cancel_all_orders()
             results.append({"agent_id": agent_id, "status": "cancelled"})
         except Exception as e:
             results.append({"agent_id": agent_id, "status": "failed", "error": str(e)})

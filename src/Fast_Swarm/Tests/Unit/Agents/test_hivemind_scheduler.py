@@ -345,7 +345,7 @@ class TestSchedulerBootstrapOnce:
     async def test_bootstrap_called_once_across_three_ticks(self) -> None:
         """Three ticks -> bootstrap exactly once; maintain/regroup not called yet."""
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=[None, None, asyncio.CancelledError()]),
             patch(f"{_MOD}.bootstrap_coach_population", new_callable=AsyncMock, return_value=[]) as mock_boot,
@@ -381,7 +381,7 @@ class TestSchedulerMaintenanceCadence:
         # bootstrap tick + 3 else ticks (ticks 1,2,3) = 4 sleeps, cancel before tick 4
         sleep_side = [None, None, None, asyncio.CancelledError()]
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=sleep_side),
             patch(f"{_MOD}.bootstrap_coach_population", new_callable=AsyncMock, return_value=[]),
@@ -406,7 +406,7 @@ class TestSchedulerMaintenanceCadence:
         """
         sleep_side = [None, None, None, None, asyncio.CancelledError()]
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=sleep_side),
             patch(f"{_MOD}.bootstrap_coach_population", new_callable=AsyncMock, return_value=[]),
@@ -430,7 +430,7 @@ class TestSchedulerMaintenanceCadence:
         """Maintenance fires every 4 ticks: at tick=4 and tick=8."""
         sleep_side = [None] * 8 + [asyncio.CancelledError()]  # 9 sleeps
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=sleep_side),
             patch(f"{_MOD}.bootstrap_coach_population", new_callable=AsyncMock, return_value=[]),
@@ -460,7 +460,7 @@ class TestSchedulerRegroupCadence:
         # bootstrap + 19 else ticks = 20 sleeps, cancel on the 20th
         sleep_side = [None] * 19 + [asyncio.CancelledError()]
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=sleep_side),
             patch(f"{_MOD}.bootstrap_coach_population", new_callable=AsyncMock, return_value=[]),
@@ -511,7 +511,7 @@ class TestSchedulerErrorHandling:
 
         sleep_side = [None, asyncio.CancelledError()]
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=sleep_side),
             patch(f"{_MOD}.bootstrap_coach_population", side_effect=flaky_boot),
@@ -534,7 +534,7 @@ class TestSchedulerErrorHandling:
     async def test_cancelled_error_propagates_from_sleep(self) -> None:
         """asyncio.CancelledError from sleep is NOT swallowed by except Exception."""
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=asyncio.CancelledError()),
             patch(f"{_MOD}.bootstrap_coach_population", new_callable=AsyncMock, return_value=[]),
@@ -557,7 +557,7 @@ class TestSchedulerErrorHandling:
         """
         session_mock = make_mock_session()
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=session_mock),
             patch("asyncio.sleep", new_callable=AsyncMock, side_effect=asyncio.CancelledError()),
             patch(f"{_MOD}.bootstrap_coach_population", new_callable=AsyncMock, side_effect=RuntimeError("oops")),
@@ -582,7 +582,7 @@ class TestSchedulerErrorHandling:
         is re-raised, not swallowed.
         """
         with (
-            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true"}),
+            patch.dict(os.environ, {"HIVEMIND_ENABLED": "true", "PAPER_TRADING_ACTIVE": "true"}),
             patch(f"{_MOD}.async_session_maker", return_value=make_mock_session()),
             patch("asyncio.sleep", new_callable=AsyncMock, return_value=None),
             patch(

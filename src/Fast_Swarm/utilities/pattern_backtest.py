@@ -264,27 +264,26 @@ def calculate_metrics_for_trades(
             max_drawdown_pct = max(max_drawdown_pct, dd)
 
     # Sharpe ratio (kept for backward compatibility / observability — NOT used in fitness)
+    # Per-trade (no annualization) to match metrics_engine convention.
     if len(pnls) > 1:
         std_pnl = np.std(pnls)
-        sharpe_ratio = _safe_div(avg_pnl_pct, std_pnl, 0.0) * np.sqrt(252)
+        sharpe_ratio = _safe_div(avg_pnl_pct, std_pnl, 0.0)
         sharpe_ratio = max(-6.0, min(6.0, sharpe_ratio))
     else:
         sharpe_ratio = 0.0
 
-    # Sortino ratio — DR 2026-04-08: no longer falls through to Sharpe.
-    # When there are no losing trades OR downside_std == 0 we cap at +10
-    # (the existing max), matching the legacy fitness_calculator behavior.
-    # The previous fallback (`sortino_ratio = sharpe_ratio * 1.5`) was a
-    # CLAUDE.md violation — Sortino+Alpha only, no Sharpe leakage.
-    downside = [p for p in pnls if p < 0]
-    if downside:
-        downside_std = np.std(downside)
-        if downside_std > 0:
-            sortino_ratio = _safe_div(avg_pnl_pct, downside_std, 0.0) * np.sqrt(252)
-        else:
-            sortino_ratio = 10.0  # was: sharpe_ratio
+    # Sortino ratio — standard downside deviation across ALL returns.
+    # DR 2026-04-30 AUDIT FIX: was np.std([negative returns only]) which
+    # systematically underestimates downside deviation for high win rates.
+    # Now uses the correct formula: sqrt(sum(min(r,0)^2) / n_total).
+    # Per-trade (no annualization) to match metrics_engine convention.
+    n_total = len(pnls)
+    downside_sq = sum((min(p, 0.0)) ** 2 for p in pnls) / n_total if n_total > 0 else 0.0
+    if downside_sq == 0:
+        sortino_ratio = 10.0 if avg_pnl_pct > 0 else 0.0
     else:
-        sortino_ratio = 10.0  # was: sharpe_ratio * 1.5
+        downside_std = downside_sq**0.5
+        sortino_ratio = _safe_div(avg_pnl_pct, downside_std, 0.0)
     sortino_ratio = max(-10.0, min(10.0, sortino_ratio))
 
     # Calmar ratio
@@ -309,19 +308,21 @@ def calculate_metrics_for_trades(
     avg_exit_efficiency = sum(valid_efficiencies) / len(valid_efficiencies) if valid_efficiencies else 0.5
 
     # Annualize PnL and benchmark for apples-to-apples alpha.
-    # DR 2026-04-08: was `alpha_pct = total_pnl_pct - benchmark_return_pct`
-    # which incorrectly compared a window's raw return against its raw
-    # benchmark, ignoring duration. A 7-day pattern with 5% return scored
-    # the same as a 365-day pattern with 5% return — clearly wrong. Now
-    # both numbers are scaled to 365 days first.
+    # DR 2026-04-30 AUDIT FIX: was linear scaling (total * 365/days) which
+    # severely misestimates alpha for short windows. Now uses compound
+    # annualization: (1 + r)^(365/days) - 1.
     if window_days and window_days > 0:
         annual_factor = 365.0 / window_days
-        annualized_pnl = total_pnl_pct * annual_factor
-        annualized_benchmark = benchmark_return_pct * annual_factor
+        strat_annual = (1.0 + total_pnl_pct / 100.0) ** annual_factor - 1.0
+        bench_annual = (1.0 + benchmark_return_pct / 100.0) ** annual_factor - 1.0
+        alpha_pct = (strat_annual - bench_annual) * 100.0
+        annualized_pnl = strat_annual * 100.0
+        annualized_benchmark = bench_annual * 100.0
     else:
+        alpha_pct = total_pnl_pct - benchmark_return_pct
         annualized_pnl = total_pnl_pct
         annualized_benchmark = benchmark_return_pct
-    alpha_pct = annualized_pnl - annualized_benchmark
+    alpha_pct = max(-100.0, min(100.0, alpha_pct))
 
     # ---------------- FITNESS SCORE (V2 ported + Step 9 log drawdown) -------
     # Signed contributions (can go negative)

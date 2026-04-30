@@ -8,12 +8,14 @@ Replaces the original ccxt_client tests since the ccxt backend module
 does not yet exist. Tests the actual exchange abstraction in use.
 """
 
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from Fast_Swarm.exchanges.cryptocom_rest import (
     CryptoComRESTClient,
+    InstrumentMeta,
     create_cryptocom_client,
 )
 
@@ -25,11 +27,25 @@ from Fast_Swarm.exchanges.cryptocom_rest import (
 @pytest.fixture
 def client():
     """Create a CryptoComRESTClient with test credentials."""
-    return CryptoComRESTClient(
+    c = CryptoComRESTClient(
         api_key="test-key",
         api_secret="test-secret",
         use_sandbox=True,
     )
+    # EXEC-9: order-placement methods refuse to run until the precision
+    # cache is populated. Pre-seed for the symbols this test file exercises
+    # so order tests don't trip the "metadata not loaded" guard.
+    c._instrument_meta = {
+        "BTCUSD-PERP": InstrumentMeta(
+            symbol="BTCUSD-PERP",
+            quantity_decimals=4,
+            price_decimals=1,
+            min_quantity=Decimal("0.0001"),
+            min_notional_usd=Decimal("10"),
+        ),
+    }
+    c._instrument_meta_ready.set()
+    return c
 
 
 # =============================================================================
@@ -182,7 +198,7 @@ class TestOrderMethods:
             "status": "FILLED",
         }
         with patch.object(client, "_signed_request", new_callable=AsyncMock, return_value=mock_result):
-            result = await client.place_market_order("BTCUSD-PERP", "buy", 0.1)
+            result = await client.place_market_order("BTCUSD-PERP", "buy", 0.1, "client-1")
         assert result["order_id"] == "ord-1"
         assert result["symbol"] == "BTCUSD-PERP"
         assert result["side"] == "buy"
@@ -196,7 +212,9 @@ class TestOrderMethods:
             "status": "NEW",
         }
         with patch.object(client, "_signed_request", new_callable=AsyncMock, return_value=mock_result) as mock_req:
-            result = await client.place_limit_order("BTCUSD-PERP", "sell", 0.1, 51000.0, "IOC")
+            result = await client.place_limit_order(
+                "BTCUSD-PERP", "sell", 0.1, 51000.0, "client-2", "IOC"
+            )
         # Verify the signed request was called with correct params
         call_args = mock_req.call_args
         params = call_args[0][1]
@@ -213,7 +231,7 @@ class TestOrderMethods:
             new_callable=AsyncMock,
             return_value={"error": "insufficient_margin", "message": "Insufficient margin"},
         ):
-            result = await client.place_market_order("BTCUSD-PERP", "buy", 0.1)
+            result = await client.place_market_order("BTCUSD-PERP", "buy", 0.1, "client-3")
         assert "error" in result
 
     @pytest.mark.asyncio

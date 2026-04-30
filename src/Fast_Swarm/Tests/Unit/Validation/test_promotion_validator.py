@@ -175,6 +175,11 @@ def make_agent(
         "generation": generation,
         "status": status,
         "backtest_windows": backtest_windows,
+        # Validator reads `backtest_count` (a number); the factory was older
+        # than that field. Derive from the windows list so callers that override
+        # backtest_windows (e.g. with 2 entries to test insufficient history)
+        # automatically get a matching count without a second kwarg.
+        "backtest_count": len(backtest_windows),
         "traits": traits,
         "assigned_patterns": list(patterns.keys()),
         "patterns": patterns,
@@ -544,6 +549,93 @@ class TestStatusEdgeCases:
 
 
 # ============================================================================
+# LIVE_STATUS EDGE CASES (PROMO-1+2)
+# ============================================================================
+
+
+class TestLiveStatusEdgeCases:
+    """CONTRACT: live_status enum blocks terminal/locked agents."""
+
+    def _make_eligible_context(self, agent_id: str = "test_agent") -> tuple:
+        """Return (ranking, regime_rankings) where agent_id is in top quintile of all."""
+        agent_entry = {"agent_id": agent_id}
+        others = [{"agent_id": f"other_{i}"} for i in range(9)]
+        ranking = [agent_entry] + others
+        regime_rankings = {
+            r: [agent_entry] + others for r in ("bull", "bear", "neutral")
+        }
+        return ranking, regime_rankings
+
+    @pytest.mark.critical
+    def test_live_status_paper_trading_rejected(self) -> None:
+        """Agent with live_status='paper_trading' cannot be promoted again."""
+        agent = make_agent(agent_id="promo_agent", generation=5)
+        agent["live_status"] = "paper_trading"
+        ranking, regime_rankings = self._make_eligible_context(agent["agent_id"])
+
+        is_valid, error = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert is_valid is False
+        assert "terminal/locked" in error
+
+    @pytest.mark.critical
+    def test_live_status_halted_rejected(self) -> None:
+        """Agent with live_status='halted' is locked — cannot re-promote directly."""
+        agent = make_agent(agent_id="promo_agent", generation=5)
+        agent["live_status"] = "halted"
+        ranking, regime_rankings = self._make_eligible_context(agent["agent_id"])
+
+        is_valid, error = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert is_valid is False
+        assert "terminal/locked" in error
+
+    @pytest.mark.critical
+    def test_live_status_retired_rejected(self) -> None:
+        """Agent with live_status='retired' is terminal — cannot be promoted."""
+        agent = make_agent(agent_id="promo_agent", generation=5)
+        agent["live_status"] = "retired"
+        ranking, regime_rankings = self._make_eligible_context(agent["agent_id"])
+
+        is_valid, error = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert is_valid is False
+        assert "terminal/locked" in error
+
+    def test_live_status_backtest_passes_gate(self) -> None:
+        """Agent with live_status='backtest' passes the live_status check."""
+        agent = make_agent(agent_id="promo_agent", generation=5)
+        agent["live_status"] = "backtest"
+        ranking, regime_rankings = self._make_eligible_context(agent["agent_id"])
+
+        # Should pass validation (backtest is the eligible default state)
+        is_valid, error = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert is_valid is True, f"Expected eligible but got: {error}"
+
+    def test_live_status_in_crucible_passes_gate(self) -> None:
+        """Agent with live_status='in_crucible' passes the live_status check."""
+        agent = make_agent(agent_id="promo_agent", generation=5)
+        agent["live_status"] = "in_crucible"
+        ranking, regime_rankings = self._make_eligible_context(agent["agent_id"])
+
+        is_valid, error = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert is_valid is True, f"Expected eligible but got: {error}"
+
+    def test_missing_live_status_passes_gate(self) -> None:
+        """Agent without live_status field (old data) is not blocked by the new check."""
+        agent = make_agent(agent_id="promo_agent", generation=5)
+        # No live_status key at all — should pass like a backtest agent
+        assert "live_status" not in agent
+        ranking, regime_rankings = self._make_eligible_context(agent["agent_id"])
+
+        is_valid, error = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert is_valid is True, f"Expected eligible but got: {error}"
+
+
+# ============================================================================
 # TIE-BREAKING EDGE CASES (validate_promotion_eligibility)
 # ============================================================================
 
@@ -589,7 +681,7 @@ class TestBacktestHistoryEdgeCases:
         is_valid, error = validate_promotion_eligibility(agent, ranking, regime_rankings)
 
         assert is_valid is False
-        assert "2 windows, need 3" in error
+        assert "Insufficient backtest windows: 2" in error
 
 
 # ============================================================================

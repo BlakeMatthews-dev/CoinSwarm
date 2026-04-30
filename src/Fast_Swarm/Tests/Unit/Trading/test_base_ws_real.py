@@ -459,3 +459,87 @@ class TestSendGuard:
         await client._send({"method": "subscribe"})
 
         client.ws.send.assert_not_called()
+
+
+# ============================================================================
+# 7. TRADE DEDUPLICATION (post-reconnect replay protection)
+# ============================================================================
+
+
+def _make_trade(symbol: str, trade_id: str, ts: int = 0, price: float = 1.0) -> NormalizedTrade:
+    return NormalizedTrade(
+        exchange="mock_exchange",
+        symbol=symbol,
+        trade_id=trade_id,
+        timestamp=ts,
+        price=price,
+        size=1.0,
+        side="buy",
+    )
+
+
+class TestTradeDeduplication:
+    """
+    Verify _should_deliver_trade() drops duplicates after reconnect.
+
+    DR 2026-04-26: WebSocket reconnects on most exchanges replay the last few
+    seconds of trades. Without dedup, paper-trading P&L gets inflated by
+    double-processed fills — which would directly compromise the M12 promotion
+    Sortino gate. Behaviour is bounded per-symbol with a ring window.
+    """
+
+    def test_first_occurrence_delivers(self, client):
+        """A trade_id never seen before should be delivered."""
+        trade = _make_trade("BTC/USDT", "t1")
+        assert client._should_deliver_trade(trade) is True
+
+    def test_duplicate_trade_id_dropped(self, client):
+        """A trade_id with the same symbol seen twice should be delivered once."""
+        trade = _make_trade("BTC/USDT", "t1")
+        assert client._should_deliver_trade(trade) is True
+        assert client._should_deliver_trade(trade) is False
+
+    def test_distinct_trade_ids_all_deliver(self, client):
+        """Distinct trade_ids on the same symbol all deliver."""
+        for i in range(5):
+            assert client._should_deliver_trade(_make_trade("BTC/USDT", f"t{i}")) is True
+
+    def test_same_trade_id_different_symbols_both_deliver(self, client):
+        """Different symbols have isolated dedup state."""
+        assert client._should_deliver_trade(_make_trade("BTC/USDT", "t1")) is True
+        assert client._should_deliver_trade(_make_trade("ETH/USDT", "t1")) is True
+
+    def test_ring_buffer_evicts_oldest(self, client):
+        """Once DEDUP_WINDOW is exceeded, the oldest seen ID is evicted and resubmitting it works again."""
+        client.DEDUP_WINDOW = 3  # tighten window for test
+        for i in range(3):
+            assert client._should_deliver_trade(_make_trade("BTC/USDT", f"t{i}")) is True
+        # t0, t1, t2 are now seen
+        assert client._should_deliver_trade(_make_trade("BTC/USDT", "t0")) is False
+        # Exceed window — pushes t0 out
+        assert client._should_deliver_trade(_make_trade("BTC/USDT", "t3")) is True
+        # t0 was evicted; resubmitting it should now pass
+        assert client._should_deliver_trade(_make_trade("BTC/USDT", "t0")) is True
+
+    def test_seen_state_is_bounded(self, client):
+        """Per-symbol state never grows beyond DEDUP_WINDOW even after many distinct trades."""
+        client.DEDUP_WINDOW = 10
+        for i in range(100):
+            client._should_deliver_trade(_make_trade("BTC/USDT", f"t{i}"))
+        assert len(client._seen_trade_ids["BTC/USDT"]) <= 10
+        assert len(client._trade_id_order["BTC/USDT"]) <= 10
+
+    def test_dedup_persists_across_simulated_reconnect(self, client):
+        """
+        Dedup state survives a state transition through RECONNECTING — that's
+        the whole point. If we cleared the cache on reconnect, the replay
+        would still double-deliver.
+        """
+        trade = _make_trade("BTC/USDT", "replay-trade")
+        assert client._should_deliver_trade(trade) is True
+
+        client.state = ConnectionState.RECONNECTING
+        client.state = ConnectionState.CONNECTED  # reconnected
+
+        # Same trade_id arrives again from the exchange's replay buffer
+        assert client._should_deliver_trade(trade) is False

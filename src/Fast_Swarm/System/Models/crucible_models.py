@@ -16,14 +16,14 @@ class CrucibleEntry(SQLModel, table=True):
     snapshot_id: str = Field(unique=True, index=True)
     level_at_entry: int
 
-    # Frozen agent state
+    # Frozen agent state (assigned_patterns stores full pattern dicts, not just IDs)
     traits: dict[str, Any] = Field(sa_column=Column(JSONB))
-    assigned_patterns: list[str] = Field(sa_column=Column(JSONB))
+    assigned_patterns: list[Any] = Field(sa_column=Column(JSONB))
     pattern_weights: dict[str, float] = Field(sa_column=Column(JSONB))
 
     # Test Parameters
-    starting_balance: Decimal = Field(default=Decimal("50000.0"), sa_column=Column(Numeric(18, 2)))
-    current_balance: Decimal = Field(default=Decimal("50000.0"), sa_column=Column(Numeric(18, 2)))
+    starting_balance: Decimal = Field(default=Decimal("100000.0"), sa_column=Column(Numeric(18, 2)))
+    current_balance: Decimal = Field(default=Decimal("100000.0"), sa_column=Column(Numeric(18, 2)))
 
     # Results
     overall_fitness: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(18, 8)))

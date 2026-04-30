@@ -33,9 +33,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from ...Agents.Models.agent_models import Agent
-from ...exchanges.cryptocom_rest import CryptoComRESTClient, create_cryptocom_client
+from ...exchanges.cryptocom_rest import (
+    CryptoComRESTClient,
+    OrderRejectedError,
+    create_cryptocom_client,
+)
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
-from ...Validation.live_trading_validator import validate_pre_order, validate_slippage
+from ...Validation.live_trading_validator import (
+    MAX_NOTIONAL_USD_PER_TRADE,
+    MIN_ORDER_SIZE_USD,
+    validate_pre_order,
+    validate_slippage,
+)
+from ..halt_state import is_halted
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +64,12 @@ class AgentLiveTradingService:
     ORDER_TIMEOUT = 300  # 5 minutes before cancelling unfilled limit orders
     MAX_DRAWDOWN_PCT = 0.25  # 25% drawdown triggers halt
     MAX_CONSECUTIVE_FAILURES = 5
+    # EXEC-8: protective stop placed on the exchange immediately after entry fill,
+    # so process death does not equal naked exposure. 5% gives meaningful room
+    # for normal volatility while capping worst-case loss per position.
+    STOP_LOSS_PCT = 0.05
+    STOP_PLACEMENT_RETRIES = 3
+    STOP_PLACEMENT_BACKOFF_SEC = 1.0
 
     def __init__(
         self,
@@ -68,6 +84,12 @@ class AgentLiveTradingService:
         self.active_agents: dict[str, dict] = {}  # agent_id -> session info
         self._client: CryptoComRESTClient | None = None
         self._initialized = False
+        self._meta_refresh_task: asyncio.Task | None = None
+        # EXEC-2 follow-up: dedupe per-fill events by (order_id, cumulative_qty).
+        # Under polling this guards against concurrent check_order_fills invocations
+        # double-processing a single fill state. Future-proofs for webhook-based
+        # fill streams where the exchange may resend events on retry.
+        self._processed_fills: set[tuple[str, float]] = set()
         self._lock = asyncio.Lock()
         self._peak_equities: dict[str, float] = {}
         self._consecutive_failures: dict[str, int] = {}
@@ -92,15 +114,54 @@ class AgentLiveTradingService:
             )
             return False
 
+        # RISK-1: fail fast if the notional cap is misconfigured so the
+        # operator learns about it at startup rather than at order time.
+        if MAX_NOTIONAL_USD_PER_TRADE <= 0 or MAX_NOTIONAL_USD_PER_TRADE < MIN_ORDER_SIZE_USD:
+            logger.error(
+                "MAX_NOTIONAL_USD_PER_TRADE=%.2f is invalid (must be >= MIN_ORDER_SIZE_USD=%.2f). "
+                "Set a valid value via the environment variable and restart.",
+                MAX_NOTIONAL_USD_PER_TRADE,
+                MIN_ORDER_SIZE_USD,
+            )
+            return False
+        logger.info("RISK-1 notional cap active: $%.2f per trade", MAX_NOTIONAL_USD_PER_TRADE)
+
         try:
             self._client = create_cryptocom_client(
                 api_key=self.api_key,
                 api_secret=self.api_secret,
                 use_sandbox=self.use_sandbox,
             )
+
+            # EXEC-9: load per-symbol precision/min cache before allowing trades.
+            # Native CryptoComRESTClient supports this; the ccxt backend does
+            # not yet — log a warning so the gap is visible in production logs.
+            if hasattr(self._client, "load_instrument_meta"):
+                cached = await self._client.load_instrument_meta()
+                if cached == 0:
+                    logger.error(
+                        "Instrument metadata cache is empty after load_instrument_meta(); "
+                        "refusing to initialize live trading."
+                    )
+                    return False
+                logger.info("Loaded exchange precision metadata for %d instruments", cached)
+            else:
+                logger.warning(
+                    "Exchange client (%s) has no load_instrument_meta(); "
+                    "EXEC-9 precision quantization is NOT enforced on this backend.",
+                    type(self._client).__name__,
+                )
+
             self._initialized = True
             env = "SANDBOX" if self.use_sandbox else "PRODUCTION"
             logger.info("Live trading service initialized (%s)", env)
+
+            # EXEC-9 follow-up: refresh instrument-meta cache every 24h so
+            # exchange-side precision/min changes propagate without a full
+            # restart. The loop is cancelled in close().
+            if hasattr(self._client, "load_instrument_meta") and self._meta_refresh_task is None:
+                self._meta_refresh_task = asyncio.create_task(self._instrument_meta_refresh_loop())
+
             return True
         except Exception as e:
             logger.error("Failed to initialize exchange client: %s", e)
@@ -108,10 +169,44 @@ class AgentLiveTradingService:
 
     async def close(self):
         """Close the exchange client and clean up."""
+        if self._meta_refresh_task is not None:
+            self._meta_refresh_task.cancel()
+            try:
+                await self._meta_refresh_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._meta_refresh_task = None
         if self._client:
             await self._client.close()
             self._client = None
-            self._initialized = False
+
+    async def _instrument_meta_refresh_loop(self):
+        """
+        Refresh exchange instrument-meta cache every 24h.
+
+        Modeled on window_pool_refresh_loop in Main.py. Exceptions are
+        swallowed and retried in 1h so a transient public-API hiccup does
+        not kill the loop. The cache itself preserves prior data on empty
+        fetch (load_instrument_meta is defensive about that), so a failed
+        refresh degrades to "stale but usable", not "wiped".
+        """
+        REFRESH_INTERVAL_SEC = 24 * 3600
+        ERROR_BACKOFF_SEC = 3600
+        while True:
+            try:
+                await asyncio.sleep(REFRESH_INTERVAL_SEC)
+                cached = await self._client.load_instrument_meta()
+                logger.info("Periodic instrument-meta refresh: %d symbols cached", cached)
+            except asyncio.CancelledError:
+                logger.info("Instrument-meta refresh loop cancelled")
+                raise
+            except Exception as e:
+                logger.warning("Instrument-meta refresh failed: %s — retrying in 1h", e)
+                self._initialized = False
+                try:
+                    await asyncio.sleep(ERROR_BACKOFF_SEC)
+                except asyncio.CancelledError:
+                    raise
 
     def is_ready(self) -> bool:
         """Check if service has valid exchange connection."""
@@ -269,6 +364,23 @@ class AgentLiveTradingService:
                 except Exception as e:
                     logger.warning("Failed to restore session for %s: %s", s.agent_id[:8], e)
 
+            # EXEC-1 + EXEC-8 reconciliation: detect orphaned pending orders
+            # and positions-without-stops. Loudly logs anomalies for the
+            # operator to act on. Auto-remediation (stop re-placement,
+            # status patching) is deferred — that requires DB integration
+            # tests which can't run without a live database.
+            try:
+                report = await self._reconcile_in_flight_trades(session)
+                if report["pending_no_exchange_match"] or report["open_positions_without_stop"]:
+                    logger.warning(
+                        "Restart reconciliation: %d pending orders unmatched on exchange, "
+                        "%d open positions without a resting stop. Manual review required.",
+                        len(report["pending_no_exchange_match"]),
+                        len(report["open_positions_without_stop"]),
+                    )
+            except Exception as e:
+                logger.warning("Reconciliation pass failed (non-fatal): %s", e)
+
             if restored:
                 logger.info("Restored %d live trading sessions from DB", restored)
             return restored
@@ -277,6 +389,70 @@ class AgentLiveTradingService:
             return 0
         finally:
             await session.close()
+
+    async def _reconcile_in_flight_trades(self, session) -> dict:
+        """
+        Detect orphaned pending orders and positions missing protective stops.
+
+        Returns a structured report:
+            {
+                "pending_no_exchange_match": [trade_id, ...],   # EXEC-1 anomaly
+                "pending_matched": [trade_id, ...],
+                "open_positions_without_stop": [trade_id, ...], # EXEC-8 anomaly
+                "open_positions_with_stop": [trade_id, ...],
+            }
+
+        Pure detection: writes nothing, places no orders. Operators (or a
+        future auto-remediation pass) consume the report. The exchange
+        client must already be initialized; if not, all sets are empty.
+        """
+        report = {
+            "pending_no_exchange_match": [],
+            "pending_matched": [],
+            "open_positions_without_stop": [],
+            "open_positions_with_stop": [],
+        }
+        if self._client is None or not self._initialized:
+            return report
+
+        # Pull pending and open trades from the DB.
+        pending_q = await session.execute(select(LiveTradeUnified).where(LiveTradeUnified.status == "pending"))
+        pending_trades = pending_q.scalars().all()
+
+        open_q = await session.execute(
+            select(LiveTradeUnified).where(LiveTradeUnified.status.in_(["open", "open_partial"]))
+        )
+        open_trades = open_q.scalars().all()
+
+        # Snapshot exchange-side open orders, indexed by client_oid for
+        # constant-time lookup. Empty on transient failure — we treat
+        # absence as "unable to verify" rather than "definitely orphaned".
+        exchange_oids: set[str] = set()
+        try:
+            exchange_orders = await self._client.get_open_orders()
+            for o in exchange_orders or []:
+                oid = o.get("client_oid")
+                if oid:
+                    exchange_oids.add(oid)
+        except Exception as e:
+            logger.warning("Reconciliation: get_open_orders failed: %s", e)
+            return report
+
+        for trade in pending_trades:
+            tid = trade.trade_id
+            if trade.client_oid and trade.client_oid in exchange_oids:
+                report["pending_matched"].append(tid)
+            else:
+                report["pending_no_exchange_match"].append(tid)
+
+        for trade in open_trades:
+            tid = trade.trade_id
+            if trade.stop_order_id:
+                report["open_positions_with_stop"].append(tid)
+            else:
+                report["open_positions_without_stop"].append(tid)
+
+        return report
 
     async def sync_all_positions(self):
         """Reconcile all active agents with exchange positions."""
@@ -371,6 +547,45 @@ class AgentLiveTradingService:
         Returns:
             Execution result if action was taken, None otherwise
         """
+        # RISK-2: synchronous panic flag — checked before any async work.
+        if is_halted():
+            return None
+
+        # DATA-1: quote freshness gates (age, reconnect warmup, cross-exchange spread)
+        from Fast_Swarm.Dependencies import get_stream_manager
+
+        from ..data_freshness import (
+            ORDER_REJECTED_CODE_STALE_QUOTE,
+            validate_cross_exchange_spread,
+            validate_quote_freshness,
+        )
+
+        _stream = get_stream_manager()
+        _fresh_ok, _fresh_msg = validate_quote_freshness(
+            symbol,
+            _stream.get_last_quote_at(symbol),
+            _stream.get_freshness_blocked_until(),
+        )
+        if not _fresh_ok:
+            logger.warning("DATA-1 order blocked: %s", _fresh_msg)
+            raise OrderRejectedError(
+                code=ORDER_REJECTED_CODE_STALE_QUOTE,
+                message=_fresh_msg,
+                raw={"symbol": symbol, "agent_id": agent_id},
+            )
+
+        _spread_ok, _spread_msg = validate_cross_exchange_spread(
+            symbol,
+            _stream.get_cross_exchange_prices(symbol),
+        )
+        if not _spread_ok:
+            logger.warning("DATA-1 order blocked: %s", _spread_msg)
+            raise OrderRejectedError(
+                code=ORDER_REJECTED_CODE_STALE_QUOTE,
+                message=_spread_msg,
+                raw={"symbol": symbol, "agent_id": agent_id},
+            )
+
         if agent_id not in self.active_agents:
             return None
 
@@ -562,8 +777,13 @@ class AgentLiveTradingService:
             limit_price = price * (1 - self.LIMIT_BUFFER_PCT)
             exchange_side = "sell"
 
-        # Pre-order safety gate
+        # Pre-order safety gate. EXEC-9: pass the per-symbol min_notional
+        # from the exchange's instrument-meta cache through to the
+        # validator's min-order-size check, replacing the cross-exchange
+        # default. Falls back to the validator's default when the cache
+        # has no entry for this symbol (cross-exchange callers, paper).
         open_count = sum(len(info["positions"]) for info in self.active_agents.values())
+        per_symbol_min_usd = self._cached_min_notional_usd(symbol)
         ok, gate_errors, adjusted_size_usd = validate_pre_order(
             symbol=symbol,
             order_size_usd=position_size_usd,
@@ -573,6 +793,7 @@ class AgentLiveTradingService:
             total_balance_usd=balance,
             open_positions_count=open_count,
             session_pnl_usd=agent_info.get("total_pnl", 0.0),
+            **({"min_order_size_usd": per_symbol_min_usd} if per_symbol_min_usd is not None else {}),
         )
         if not ok:
             logger.warning(
@@ -580,6 +801,14 @@ class AgentLiveTradingService:
                 agent.agent_id[:8],
                 "; ".join(gate_errors),
             )
+            # RISK-1: notional-cap breach is raised as a typed exception so
+            # callers can distinguish it from other gate rejections.
+            if any("max notional" in e.lower() for e in gate_errors):
+                raise OrderRejectedError(
+                    code=99001,
+                    message=f"Order size exceeds max notional cap ${MAX_NOTIONAL_USD_PER_TRADE:.2f}",
+                    raw={"cap_usd": MAX_NOTIONAL_USD_PER_TRADE, "requested_usd": position_size_usd},
+                )
             return {"action": "rejected", "agent_id": agent.agent_id, "reasons": gate_errors}
 
         # Use adjusted size (may be capped by Kelly validator)
@@ -590,24 +819,54 @@ class AgentLiveTradingService:
         # Convert symbol to exchange format
         exchange_symbol = self._convert_symbol(symbol)
 
+        # EXEC-1: idempotency key. Generated ONCE per order intent BEFORE
+        # the exchange call so a network retry inside _signed_request_with_retry
+        # cannot produce a duplicate filled order. trade_id is also generated
+        # here (moved up from post-call) so future crash-recovery work
+        # (EXEC-11) can match a pending DB row to the in-flight client_oid.
+        trade_id = str(uuid.uuid4())
+        client_oid = f"{agent.agent_id[:8]}-{trade_id[:8]}-{uuid.uuid4().hex[:12]}"
+
         # Place limit order on exchange
         logger.info(
-            "Agent %s placing LIVE %s %s: signal=%.2f, limit=%.2f, size=%.6f",
+            "Agent %s placing LIVE %s %s: signal=%.2f, limit=%.2f, size=%.6f, oid=%s",
             agent.agent_id[:8],
             side,
             symbol,
             price,
             limit_price,
             size,
+            client_oid,
         )
 
-        order_result = await self._client.place_limit_order(
-            symbol=exchange_symbol,
-            side=exchange_side,
-            size=size,
-            price=limit_price,
-            time_in_force="GTC",
-        )
+        try:
+            order_result = await self._client.place_limit_order(
+                symbol=exchange_symbol,
+                side=exchange_side,
+                size=size,
+                price=limit_price,
+                client_oid=client_oid,
+                time_in_force="GTC",
+            )
+        except OrderRejectedError as exc:
+            logger.warning(
+                "Order rejected by exchange for agent %s: code=%d symbol=%s side=%s size=%.6f price=%.2f message=%s",
+                agent.agent_id[:8],
+                exc.code,
+                symbol,
+                side,
+                size,
+                limit_price,
+                exc.message,
+            )
+            return {
+                "action": "order_failed",
+                "error": exc.message,
+                "code": exc.code,
+                "symbol": symbol,
+                "side": side,
+                "permanent": True,
+            }
 
         if "error" in order_result:
             logger.error(
@@ -623,12 +882,14 @@ class AgentLiveTradingService:
             }
 
         order_id = order_result.get("order_id")
-        trade_id = str(uuid.uuid4())
+        # trade_id and client_oid were generated above before the exchange call
+        # (EXEC-1) so a network retry cannot produce a duplicate filled order.
 
         # Track the open order
         agent_info["open_orders"][order_id] = {
             "order_id": order_id,
             "trade_id": trade_id,
+            "client_oid": client_oid,  # EXEC-8: needed to derive the stop's client_oid
             "symbol": symbol,
             "side": side,
             "signal_price": price,
@@ -658,6 +919,11 @@ class AgentLiveTradingService:
             regime=regime,
             trading_mode="mvp_live",
             created_at=datetime.now(UTC),
+            # EXEC-1: idempotency key persisted for restart-time reconciliation.
+            client_oid=client_oid,
+            # EXEC-2: at intent time, requested_size == size; filled_size is NULL
+            # until the entry fill arrives.
+            requested_size=Decimal(str(size)),
         )
         session.add(trade)
         await session.commit()
@@ -710,13 +976,34 @@ class AgentLiveTradingService:
 
         exchange_symbol = self._convert_symbol(symbol)
 
-        order_result = await self._client.place_limit_order(
-            symbol=exchange_symbol,
-            side=exchange_side,
-            size=size,
-            price=limit_price,
-            time_in_force="GTC",
-        )
+        # EXEC-1: idempotency key for the exit. Same retry-safety guarantee
+        # as entry orders. Prefix with "exit-" so log inspection can trivially
+        # tell intent at a glance.
+        client_oid = f"exit-{agent_id[:8]}-{uuid.uuid4().hex[:16]}"
+
+        try:
+            order_result = await self._client.place_limit_order(
+                symbol=exchange_symbol,
+                side=exchange_side,
+                size=size,
+                price=limit_price,
+                client_oid=client_oid,
+                time_in_force="GTC",
+            )
+        except OrderRejectedError as exc:
+            # Permanent rejection on the limit-exit attempt: escalate to a
+            # market close so we don't leave the position open.
+            logger.warning(
+                "Limit exit rejected by exchange for agent %s: code=%d symbol=%s "
+                "size=%.6f price=%.2f message=%s — falling back to market close",
+                agent_id[:8],
+                exc.code,
+                symbol,
+                size,
+                limit_price,
+                exc.message,
+            )
+            return await self._emergency_close(session, agent_id, symbol, price, reason)
 
         if "error" in order_result:
             # If limit fails, try market order for safety
@@ -791,11 +1078,34 @@ class AgentLiveTradingService:
             reason,
         )
 
-        order_result = await self._client.place_market_order(
-            symbol=exchange_symbol,
-            side=exchange_side,
-            size=size,
-        )
+        # EXEC-1: idempotency key for the emergency close. Even though this
+        # path runs under stress, idempotency still matters: a transient
+        # network error followed by an automatic retry must not double-sell.
+        client_oid = f"emerg-{agent_id[:8]}-{uuid.uuid4().hex[:16]}"
+
+        try:
+            order_result = await self._client.place_market_order(
+                symbol=exchange_symbol,
+                side=exchange_side,
+                size=size,
+                client_oid=client_oid,
+            )
+        except OrderRejectedError as exc:
+            logger.error(
+                "CRITICAL: Emergency market order REJECTED for %s: code=%d "
+                "size=%.6f message=%s — position remains open",
+                symbol,
+                exc.code,
+                size,
+                exc.message,
+            )
+            return {
+                "action": "emergency_close_failed",
+                "error": exc.message,
+                "code": exc.code,
+                "symbol": symbol,
+                "permanent": True,
+            }
 
         if "error" in order_result:
             logger.error(
@@ -901,7 +1211,56 @@ class AgentLiveTradingService:
 
                 if order_status == "filled":
                     fill_price = status.get("avg_price", order_info["limit_price"])
-                    event = await self._handle_order_fill(session, agent_id, order_info, fill_price)
+                    # EXEC-2 follow-up: dedupe identical fill states. Key on
+                    # (order_id, cumulative_quantity) so a re-poll of the same
+                    # filled state is a no-op, while a later partial → final
+                    # transition (different qty) still progresses.
+                    dedupe_qty_raw = status.get("cumulative_quantity", status.get("filled_size", -1))
+                    try:
+                        dedupe_qty = float(dedupe_qty_raw)
+                    except (TypeError, ValueError):
+                        dedupe_qty = -1.0
+                    fill_key = (order_id, dedupe_qty)
+                    if fill_key in self._processed_fills:
+                        logger.debug("Duplicate fill event for %s (qty=%s); skipping", order_id, dedupe_qty)
+                        orders_to_remove.append(order_id)
+                        continue
+                    self._processed_fills.add(fill_key)
+                    # EXEC-2: read the cumulative filled quantity from the
+                    # exchange and pass it through. Crypto.com's polling
+                    # response uses ``cumulative_quantity``; tests historically
+                    # mocked ``filled_size``. We accept either; if neither is
+                    # present we conservatively assume the requested size was
+                    # filled (preserves prior behavior on legacy paths).
+                    filled_size = status.get("cumulative_quantity")
+                    if filled_size is None:
+                        filled_size = status.get("filled_size", order_info["size"])
+                    try:
+                        filled_size = float(filled_size)
+                    except (TypeError, ValueError):
+                        filled_size = order_info["size"]
+                    if filled_size < order_info["size"]:
+                        logger.info(
+                            "PARTIAL FILL detected: %s requested=%.6f filled=%.6f (%.1f%%)",
+                            symbol,
+                            order_info["size"],
+                            filled_size,
+                            (filled_size / order_info["size"] * 100) if order_info["size"] > 0 else 0.0,
+                        )
+                    # RISK-7: capture realized commission from exchange fill.
+                    _raw_commission = status.get("commission", status.get("fee_amount", 0.0))
+                    try:
+                        _commission_usd = float(_raw_commission)
+                    except (TypeError, ValueError):
+                        _commission_usd = 0.0
+                    event = await self._handle_order_fill(
+                        session,
+                        agent_id,
+                        order_info,
+                        fill_price,
+                        filled_size,
+                        commission_usd=_commission_usd,
+                    )
                     if event:
                         events.append(event)
                     orders_to_remove.append(order_id)
@@ -961,13 +1320,26 @@ class AgentLiveTradingService:
         agent_id: str,
         order_info: dict,
         fill_price: float,
+        filled_size: float | None = None,
+        commission_usd: float = 0.0,
     ) -> dict | None:
         """
         Handle a confirmed order fill from the exchange.
 
+        Args:
+            filled_size: Actual quantity filled by the exchange (may be less
+                than ``order_info["size"]`` for partial fills). Per EXEC-2,
+                the position is tracked from filled_size, not requested. If
+                None (legacy callers), falls back to requested size.
+
         If it's an entry order: create position tracking + update DB.
         If it's an exit order: calculate P&L + close position.
         """
+        # EXEC-2: filled_size is the source of truth from this point forward.
+        # Position size, P&L, and exit-order sizing all derive from this.
+        # If a caller didn't supply it (legacy), conservatively use requested.
+        if filled_size is None:
+            filled_size = float(order_info["size"])
         agent_info = self.active_agents.get(agent_id)
         if not agent_info:
             return None
@@ -981,6 +1353,29 @@ class AgentLiveTradingService:
             position = agent_info["positions"].get(symbol)
             if not position:
                 return None
+
+            # EXEC-8: cancel the resting protective stop before processing
+            # the software-side exit fill, otherwise both orders could fire
+            # and double-close the position. Best-effort: log on failure but
+            # don't block the exit (the position is closing either way).
+            stop_order_id = position.get("stop_order_id")
+            if stop_order_id:
+                try:
+                    exchange_sym = self._convert_symbol(symbol)
+                    cancelled = await self._client.cancel_order(stop_order_id, exchange_sym)
+                    if cancelled:
+                        logger.info(
+                            "Cancelled protective stop %s on software exit for %s",
+                            stop_order_id,
+                            symbol,
+                        )
+                    else:
+                        logger.warning(
+                            "Stop cancel returned False for %s on exit (may have already triggered)",
+                            stop_order_id,
+                        )
+                except Exception as e:
+                    logger.warning("Stop cancel raised on exit for %s: %s", stop_order_id, e)
 
             entry_price = position["entry_price"]
             side = position["side"]
@@ -1047,36 +1442,74 @@ class AgentLiveTradingService:
             if not slip_ok:
                 logger.warning("High slippage on fill for %s: %s", symbol, slip_msg)
 
-            # Create position tracking
+            # EXEC-2: position is sized from what actually filled, not what
+            # was requested. Exit orders, P&L, and stop sizing all read from
+            # position["size"] / position["size_usd"], so this assignment is
+            # the single source of truth that protects every downstream path.
+            filled_size_usd = filled_size * fill_price
+            is_partial = filled_size < float(order_info["size"])
+            position_status = "open_partial" if is_partial else "open"
+
             agent_info["positions"][symbol] = {
                 "trade_id": trade_id,
                 "side": order_info["side"],
                 "entry_price": fill_price,
-                "size": order_info["size"],
-                "size_usd": order_info["size_usd"],
+                "size": filled_size,
+                "size_usd": filled_size_usd,
+                "requested_size": float(order_info["size"]),
                 "entry_time": datetime.now(UTC),
             }
             agent_info["trades_count"] += 1
 
-            # Update DB record with fill price
+            # Update DB record with fill price + actual filled size.
+            # The dedicated requested_size / filled_size columns from the
+            # EXEC-2 spec are deferred to a follow-up migration; for now
+            # the existing ``size`` field is updated to reflect the truth
+            # (what we actually hold) so audit queries see the real number.
             result = await session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))
             trade = result.first()
             if trade:
                 trade.entry_price = Decimal(str(fill_price))
+                trade.size = Decimal(str(filled_size))
+                trade.size_usd = Decimal(str(filled_size_usd))
+                # EXEC-2: explicit filled_size column now exists; populate it
+                # alongside the legacy `size` field. requested_size was set at
+                # intent time and stays untouched here so the partial-fill
+                # delta is queryable as `requested_size - filled_size`.
+                trade.filled_size = Decimal(str(filled_size))
                 trade.slippage_pct = slippage_pct
-                trade.status = "open"
+                trade.status = position_status
                 trade.updated_at = datetime.now(UTC)
+                # RISK-7: record exchange-reported fee for cost-drift analysis.
+                if commission_usd > 0:
+                    existing = float(trade.fees_usd or 0)
+                    trade.fees_usd = Decimal(str(existing + commission_usd))
                 session.add(trade)
                 await session.commit()
 
             logger.info(
-                "LIVE ENTRY FILLED: Agent %s %s %s @ %.2f (signal=%.2f, slippage=%.3f%%)",
+                "LIVE ENTRY FILLED: Agent %s %s %s @ %.2f filled=%.6f/%.6f (signal=%.2f, slippage=%.3f%%)",
                 agent_id[:8],
                 order_info["side"],
                 symbol,
                 fill_price,
+                filled_size,
+                float(order_info["size"]),
                 order_info["signal_price"],
                 slippage_pct,
+            )
+
+            # EXEC-8: place a protective stop on the exchange. If this fails
+            # after retries, force-close the position via market order so the
+            # caller never has a naked unprotected long/short. The stop's
+            # order_id is tracked on the position; the software-side polling
+            # loop continues running as a redundant tighten-stop monitor.
+            stop_event = await self._place_protective_stop(
+                session=session,
+                agent_id=agent_id,
+                order_info=order_info,
+                fill_price=fill_price,
+                filled_size=filled_size,
             )
 
             return {
@@ -1086,9 +1519,190 @@ class AgentLiveTradingService:
                 "symbol": symbol,
                 "side": order_info["side"],
                 "fill_price": fill_price,
+                "size": filled_size,
+                "size_usd": filled_size_usd,
+                "requested_size": float(order_info["size"]),
+                "is_partial": is_partial,
                 "signal_price": order_info["signal_price"],
                 "slippage_pct": slippage_pct,
+                "stop_order_id": stop_event.get("stop_order_id"),
+                "stop_trigger_price": stop_event.get("trigger_price"),
+                "stop_status": stop_event.get("status"),  # "placed" | "force_closed"
             }
+
+    def _cached_min_notional_usd(self, symbol: str) -> float | None:
+        """
+        Look up the per-symbol min_notional_usd from the client's precision cache.
+
+        Returns None if the client doesn't have the cache (ccxt backend) or
+        the symbol isn't loaded yet — callers fall back to the validator's
+        cross-exchange default in that case. Symbol may be in internal form
+        (e.g. 'BTC-USDT'); _convert_symbol normalizes to exchange form.
+        """
+        if self._client is None:
+            return None
+        cache = getattr(self._client, "_instrument_meta", None)
+        if not cache:
+            return None
+        exchange_sym = self._convert_symbol(symbol)
+        meta = cache.get(exchange_sym)
+        if meta is None:
+            return None
+        try:
+            return float(meta.min_notional_usd)
+        except (TypeError, ValueError, AttributeError):
+            return None
+
+    async def _place_protective_stop(
+        self,
+        session: AsyncSession,
+        agent_id: str,
+        order_info: dict,
+        fill_price: float,
+        filled_size: float,
+    ) -> dict:
+        """
+        Place an exchange-side stop-loss for a freshly-filled position.
+
+        Retries up to STOP_PLACEMENT_RETRIES times with exponential backoff.
+        If every attempt fails, escalates to an emergency market close so
+        the agent does not hold an unprotected position. The stop's order_id
+        is recorded on agent_info["positions"][symbol]["stop_order_id"] so
+        software-side exits can cancel it (preventing double-exit).
+
+        Returns:
+            ``{"status": "placed", "stop_order_id": ..., "trigger_price": ...}``
+            on success, or ``{"status": "force_closed", ...}`` when fallback
+            market close was triggered. Never raises — failure is operational
+            information for the caller, not an exception.
+        """
+        symbol = order_info["symbol"]
+        side = order_info["side"]
+        position_side = "long" if side == "long" or side == "buy" else "short"
+
+        # Per-agent stop_loss_pct override falls back to the service-level
+        # default. Sourced from agent_info[traits] or the live agent record
+        # if the trait was set there. Bounded to (0, 0.5] — anything wider
+        # than 50% would defeat the protective purpose; anything <= 0 is a
+        # config error and we refuse rather than placing a meaningless stop.
+        agent_info = self.active_agents.get(agent_id, {})
+        traits = agent_info.get("traits") or {}
+        stop_pct = traits.get("stop_loss_pct", self.STOP_LOSS_PCT)
+        try:
+            stop_pct = float(stop_pct)
+        except (TypeError, ValueError):
+            stop_pct = self.STOP_LOSS_PCT
+        if not (0.0 < stop_pct <= 0.5):
+            logger.warning(
+                "Invalid stop_loss_pct=%s for agent %s; using default %.3f",
+                stop_pct,
+                agent_id[:8],
+                self.STOP_LOSS_PCT,
+            )
+            stop_pct = self.STOP_LOSS_PCT
+
+        # Trigger price: floor for longs, ceiling for shorts. The exchange-side
+        # order side is the opposite of position direction (sell to close long).
+        if position_side == "long":
+            trigger_price = fill_price * (1 - stop_pct)
+            stop_side = "sell"
+        else:
+            trigger_price = fill_price * (1 + stop_pct)
+            stop_side = "buy"
+
+        entry_client_oid = order_info.get("client_oid", "")
+        stop_client_oid = f"{entry_client_oid}-stop"
+        exchange_symbol = self._convert_symbol(symbol)
+
+        last_error: str | None = None
+        for attempt in range(self.STOP_PLACEMENT_RETRIES):
+            try:
+                stop_result = await self._client.place_stop_loss_order(
+                    symbol=exchange_symbol,
+                    side=stop_side,
+                    size=filled_size,
+                    trigger_price=trigger_price,
+                    client_oid=stop_client_oid,
+                )
+                if "error" in stop_result:
+                    last_error = str(stop_result.get("message", "unknown"))
+                    logger.warning(
+                        "Stop placement attempt %d/%d failed for %s: %s",
+                        attempt + 1,
+                        self.STOP_PLACEMENT_RETRIES,
+                        symbol,
+                        last_error,
+                    )
+                    await asyncio.sleep(self.STOP_PLACEMENT_BACKOFF_SEC * (2**attempt))
+                    continue
+
+                # Success — record the stop order on the position.
+                stop_order_id = stop_result.get("order_id")
+                position = self.active_agents[agent_id]["positions"].get(symbol)
+                if position is not None:
+                    position["stop_order_id"] = stop_order_id
+                    position["stop_trigger_price"] = trigger_price
+
+                # EXEC-8: persist the stop_order_id on the trade row so a
+                # process restart can reconcile resting stops to positions.
+                trade_id = order_info.get("trade_id")
+                if trade_id:
+                    try:
+                        result = await session.exec(
+                            select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id)
+                        )
+                        trade = result.first()
+                        if trade:
+                            trade.stop_order_id = stop_order_id
+                            session.add(trade)
+                            await session.commit()
+                    except Exception as e:
+                        logger.warning("Failed to persist stop_order_id for %s: %s", trade_id, e)
+
+                logger.info(
+                    "Protective stop placed for agent %s %s %s: trigger=%.2f size=%.6f stop_id=%s",
+                    agent_id[:8],
+                    position_side,
+                    symbol,
+                    trigger_price,
+                    filled_size,
+                    stop_order_id,
+                )
+                return {
+                    "status": "placed",
+                    "stop_order_id": stop_order_id,
+                    "trigger_price": trigger_price,
+                }
+
+            except OrderRejectedError as exc:
+                last_error = f"code={exc.code}: {exc.message}"
+                logger.warning(
+                    "Stop placement attempt %d/%d rejected for %s: %s",
+                    attempt + 1,
+                    self.STOP_PLACEMENT_RETRIES,
+                    symbol,
+                    last_error,
+                )
+                await asyncio.sleep(self.STOP_PLACEMENT_BACKOFF_SEC * (2**attempt))
+
+        # All retries exhausted. The position is currently unprotected — close
+        # it immediately with a market order to cap loss at current slippage
+        # rather than leaving it exposed.
+        logger.critical(
+            "STOP PLACEMENT FAILED after %d retries for agent %s %s — "
+            "force-closing position to prevent naked exposure. last_error=%s",
+            self.STOP_PLACEMENT_RETRIES,
+            agent_id[:8],
+            symbol,
+            last_error,
+        )
+        await self._emergency_close(session, agent_id, symbol, fill_price, reason="stop_placement_failed")
+        return {
+            "status": "force_closed",
+            "stop_order_id": None,
+            "trigger_price": trigger_price,
+            "last_error": last_error,
+        }
 
     # =========================================================================
     # POSITION MANAGEMENT (USER OVERRIDES)

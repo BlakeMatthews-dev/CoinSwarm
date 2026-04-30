@@ -1,0 +1,200 @@
+[Enrichment] TimescaleDB decompression limit disabled for session
+[Enrichment] statement_timeout cleared for this session
+======================================================================
+[Enrichment] STARTING INDICATOR ENRICHMENT (LOW PRIORITY MODE)
+[Enrichment] Total pending: 1,519,607 rows across 24 symbol/timeframe pairs
+[Enrichment] Priority: 1d -> 4h -> 1h -> 15m -> 5m -> 1m
+[Enrichment] Throttle: 0.5s between batches, 2.0s between pairs
+======================================================================
+
+[1/24] ENJ/1d (~0 rows)
+    Progress: 0.0% rows | 0.0% pairs
+    SKIP: No pending rows
+
+[2/24] ENJ/4h (~0 rows)
+    Progress: 0.0% rows | 4.2% pairs
+    SKIP: No pending rows
+
+[3/24] ENJ/1h (~0 rows)
+    Progress: 0.0% rows | 8.3% pairs
+    SKIP: No pending rows
+
+[4/24] ENJ/15m (~0 rows)
+    Progress: 0.0% rows | 12.5% pairs
+    SKIP: No pending rows
+
+[5/24] ENJ/5m (~0 rows)
+    Progress: 0.0% rows | 16.7% pairs
+    SKIP: No pending rows
+
+[6/24] ENJ/1m (~0 rows)
+    Progress: 0.0% rows | 20.8% pairs
+    Batch 1: +10,000 | ENJ: 10,000 | Total: 10,000 (0.66%) | 451/s
+    Batch 2: +10,000 | ENJ: 20,000 | Total: 20,000 (1.32%) | 825/s
+    Batch 3: +10,000 | ENJ: 30,000 | Total: 30,000 (1.97%) | 1,132/s
+    Batch 4: +10,000 | ENJ: 40,000 | Total: 40,000 (2.63%) | 957/s
+    Batch 5: +10,000 | ENJ: 50,000 | Total: 50,000 (3.29%) | 1,098/s
+    Batch 6: +10,000 | ENJ: 60,000 | Total: 60,000 (3.95%) | 1,226/s
+    Batch 7: +10,000 | ENJ: 70,000 | Total: 70,000 (4.61%) | 1,338/s
+    Batch 8: +10,000 | ENJ: 80,000 | Total: 80,000 (5.26%) | 1,445/s
+    Batch 9: +10,000 | ENJ: 90,000 | Total: 90,000 (5.92%) | 1,549/s
+    Batch 10: +10,000 | ENJ: 100,000 | Total: 100,000 (6.58%) | 1,546/s
+    Batch 11: +10,000 | ENJ: 110,000 | Total: 110,000 (7.24%) | 1,589/s
+    Batch 12: +10,000 | ENJ: 120,000 | Total: 120,000 (7.90%) | 1,625/s
+    Batch 13: +10,000 | ENJ: 130,000 | Total: 130,000 (8.55%) | 1,242/s
+    Batch 14: +10,000 | ENJ: 140,000 | Total: 140,000 (9.21%) | 1,131/s
+    Batch 15: +10,000 | ENJ: 150,000 | Total: 150,000 (9.87%) | 1,195/s
+    Batch 16: +10,000 | ENJ: 160,000 | Total: 160,000 (10.53%) | 1,253/s
+    Batch 17: +10,000 | ENJ: 170,000 | Total: 170,000 (11.19%) | 1,304/s
+    Batch 18: +10,000 | ENJ: 180,000 | Total: 180,000 (11.85%) | 1,354/s
+    Batch 19: +3,799 | ENJ: 183,799 | Total: 183,799 (12.10%) | 1,150/s
+    DONE: 183,799 rows in 140.0s
+
+[7/24] BTC/1d (~0 rows)
+    Progress: 12.1% rows | 25.0% pairs
+    ETA: 19.7 minutes remaining at 1,129 rows/sec (throttled)
+    SKIP: No pending rows
+
+[8/24] BTC/4h (~0 rows)
+    Progress: 12.1% rows | 29.2% pairs
+    ETA: 20.0 minutes remaining at 1,115 rows/sec (throttled)
+    SKIP: No pending rows
+
+[9/24] BTC/1h (~0 rows)
+    Progress: 12.1% rows | 33.3% pairs
+    ETA: 20.2 minutes remaining at 1,102 rows/sec (throttled)
+    Batch 1: +2 | BTC: 2 | Total: 183,801 (12.10%) | 1,098/s
+    DONE: 2 rows in 1.1s
+
+[10/24] BTC/15m (~0 rows)
+    Progress: 12.1% rows | 37.5% pairs
+    ETA: 20.6 minutes remaining at 1,082 rows/sec (throttled)
+    Batch 1: +8 | BTC: 8 | Total: 183,809 (12.10%) | 1,077/s
+    DONE: 8 rows in 1.4s
+
+[11/24] BTC/5m (~0 rows)
+    Progress: 12.1% rows | 41.7% pairs
+    ETA: 21.0 minutes remaining at 1,061 rows/sec (throttled)
+    Batch 1: +10,000 | BTC: 10,000 | Total: 193,809 (12.75%) | 1,079/s
+    Batch 2: +10,000 | BTC: 20,000 | Total: 203,809 (13.41%) | 1,087/s
+    Batch 3: +10,000 | BTC: 30,000 | Total: 213,809 (14.07%) | 1,103/s
+    Batch 4: +10,000 | BTC: 40,000 | Total: 223,809 (14.73%) | 904/s
+    Batch 5: +10,000 | BTC: 50,000 | Total: 233,809 (15.39%) | 938/s
+    Batch 6: +5,408 | BTC: 55,408 | Total: 239,217 (15.74%) | 953/s
+    DONE: 55,408 rows in 78.2s
+
+[12/24] BTC/1m (~0 rows)
+    Progress: 15.7% rows | 45.8% pairs
+    ETA: 22.6 minutes remaining at 944 rows/sec (throttled)
+    Batch 1: +10,000 | BTC: 10,000 | Total: 249,217 (16.40%) | 979/s
+    Batch 2: +10,000 | BTC: 20,000 | Total: 259,217 (17.06%) | 984/s
+    Batch 3: +10,000 | BTC: 30,000 | Total: 269,217 (17.72%) | 958/s
+    Batch 4: +10,000 | BTC: 40,000 | Total: 279,217 (18.37%) | 981/s
+    Batch 5: +10,000 | BTC: 50,000 | Total: 289,217 (19.03%) | 1,009/s
+    Batch 6: +10,000 | BTC: 60,000 | Total: 299,217 (19.69%) | 1,033/s
+    Batch 7: +10,000 | BTC: 70,000 | Total: 309,217 (20.35%) | 1,058/s
+    Batch 8: +10,000 | BTC: 80,000 | Total: 319,217 (21.01%) | 1,081/s
+    Batch 9: +10,000 | BTC: 90,000 | Total: 329,217 (21.66%) | 1,103/s
+    Batch 10: +10,000 | BTC: 100,000 | Total: 339,217 (22.32%) | 1,120/s
+    Batch 11: +10,000 | BTC: 110,000 | Total: 349,217 (22.98%) | 1,133/s
+    Batch 12: +10,000 | BTC: 120,000 | Total: 359,217 (23.64%) | 1,150/s
+    Batch 13: +10,000 | BTC: 130,000 | Total: 369,217 (24.30%) | 1,166/s
+    Batch 14: +10,000 | BTC: 140,000 | Total: 379,217 (24.95%) | 1,056/s
+    Batch 15: +10,000 | BTC: 150,000 | Total: 389,217 (25.61%) | 1,074/s
+    Batch 16: +10,000 | BTC: 160,000 | Total: 399,217 (26.27%) | 1,097/s
+    Batch 17: +10,000 | BTC: 170,000 | Total: 409,217 (26.93%) | 1,119/s
+    Batch 18: +10,000 | BTC: 180,000 | Total: 419,217 (27.59%) | 1,142/s
+    Batch 19: +10,000 | BTC: 190,000 | Total: 429,217 (28.25%) | 1,156/s
+    Batch 20: +10,000 | BTC: 200,000 | Total: 439,217 (28.90%) | 1,177/s
+    Batch 21: +10,000 | BTC: 210,000 | Total: 449,217 (29.56%) | 1,134/s
+    Batch 22: +10,000 | BTC: 220,000 | Total: 459,217 (30.22%) | 1,150/s
+    Batch 23: +10,000 | BTC: 230,000 | Total: 469,217 (30.88%) | 1,162/s
+    Batch 24: +10,000 | BTC: 240,000 | Total: 479,217 (31.54%) | 1,176/s
+    Batch 25: +7,976 | BTC: 247,976 | Total: 487,193 (32.06%) | 1,185/s
+    DONE: 247,976 rows in 158.5s
+
+[13/24] SEI/1d (~0 rows)
+    Progress: 32.1% rows | 50.0% pairs
+    ETA: 14.6 minutes remaining at 1,177 rows/sec (throttled)
+    SKIP: No pending rows
+
+[14/24] SEI/4h (~0 rows)
+    Progress: 32.1% rows | 54.2% pairs
+    ETA: 14.7 minutes remaining at 1,171 rows/sec (throttled)
+    SKIP: No pending rows
+
+[15/24] SEI/1h (~0 rows)
+    Progress: 32.1% rows | 58.3% pairs
+    ETA: 14.8 minutes remaining at 1,165 rows/sec (throttled)
+    SKIP: No pending rows
+
+[16/24] SEI/15m (~0 rows)
+    Progress: 32.1% rows | 62.5% pairs
+    ETA: 14.8 minutes remaining at 1,160 rows/sec (throttled)
+    SKIP: No pending rows
+
+[17/24] SEI/5m (~0 rows)
+    Progress: 32.1% rows | 66.7% pairs
+    ETA: 14.9 minutes remaining at 1,154 rows/sec (throttled)
+    SKIP: No pending rows
+
+[18/24] SEI/1m (~0 rows)
+    Progress: 32.1% rows | 70.8% pairs
+    ETA: 15.0 minutes remaining at 1,147 rows/sec (throttled)
+    Batch 1: +10,000 | SEI: 10,000 | Total: 497,193 (32.72%) | 1,165/s
+    Batch 2: +10,000 | SEI: 20,000 | Total: 507,193 (33.38%) | 1,169/s
+    Batch 3: +10,000 | SEI: 30,000 | Total: 517,193 (34.03%) | 1,179/s
+    Batch 4: +10,000 | SEI: 40,000 | Total: 527,193 (34.69%) | 1,192/s
+    Batch 5: +10,000 | SEI: 50,000 | Total: 537,193 (35.35%) | 1,205/s
+    Batch 6: +10,000 | SEI: 60,000 | Total: 547,193 (36.01%) | 1,182/s
+    Batch 7: +10,000 | SEI: 70,000 | Total: 557,193 (36.67%) | 1,188/s
+    Batch 8: +8,841 | SEI: 78,841 | Total: 566,034 (37.25%) | 1,201/s
+    DONE: 78,841 rows in 47.6s
+
+[19/24] CAKE/1d (~0 rows)
+    Progress: 37.2% rows | 75.0% pairs
+    ETA: 13.3 minutes remaining at 1,193 rows/sec (throttled)
+    SKIP: No pending rows
+
+[20/24] CAKE/4h (~0 rows)
+    Progress: 37.2% rows | 79.2% pairs
+    ETA: 13.4 minutes remaining at 1,188 rows/sec (throttled)
+    SKIP: No pending rows
+
+[21/24] CAKE/1h (~0 rows)
+    Progress: 37.2% rows | 83.3% pairs
+    ETA: 13.4 minutes remaining at 1,183 rows/sec (throttled)
+    SKIP: No pending rows
+
+[22/24] CAKE/15m (~0 rows)
+    Progress: 37.2% rows | 87.5% pairs
+    ETA: 13.5 minutes remaining at 1,178 rows/sec (throttled)
+    SKIP: No pending rows
+
+[23/24] CAKE/5m (~0 rows)
+    Progress: 37.2% rows | 91.7% pairs
+    ETA: 13.5 minutes remaining at 1,174 rows/sec (throttled)
+    Batch 1: +10,000 | CAKE: 10,000 | Total: 576,034 (37.91%) | 1,193/s
+    Batch 2: +7,212 | CAKE: 17,212 | Total: 583,246 (38.38%) | 1,206/s
+    DONE: 17,212 rows in 1.6s
+
+[24/24] CAKE/1m (~0 rows)
+    Progress: 38.4% rows | 95.8% pairs
+    ETA: 13.0 minutes remaining at 1,200 rows/sec (throttled)
+    Batch 1: +10,000 | CAKE: 10,000 | Total: 593,246 (39.04%) | 1,219/s
+    Batch 2: +10,000 | CAKE: 20,000 | Total: 603,246 (39.70%) | 1,236/s
+    Batch 3: +10,000 | CAKE: 30,000 | Total: 613,246 (40.36%) | 1,254/s
+    Batch 4: +10,000 | CAKE: 40,000 | Total: 623,246 (41.01%) | 1,271/s
+    Batch 5: +10,000 | CAKE: 50,000 | Total: 633,246 (41.67%) | 1,289/s
+    Batch 6: +10,000 | CAKE: 60,000 | Total: 643,246 (42.33%) | 1,307/s
+    Batch 7: +10,000 | CAKE: 70,000 | Total: 653,246 (42.99%) | 1,324/s
+    Batch 8: +10,000 | CAKE: 80,000 | Total: 663,246 (43.65%) | 1,341/s
+    Batch 9: +2,769 | CAKE: 82,769 | Total: 666,015 (43.83%) | 1,344/s
+    DONE: 82,769 rows in 10.2s
+
+======================================================================
+[Enrichment] COMPLETE!
+[Enrichment] Total: 666,015 rows enriched
+[Enrichment] Time: 8.3 minutes (496s)
+[Enrichment] Rate: 1,342 rows/sec average
+======================================================================

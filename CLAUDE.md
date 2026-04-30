@@ -214,6 +214,16 @@ POSTGRES_PORT=5432
 
 If you think such a concept is needed, **ASK FIRST** before implementing.
 
+## Test Failure Ownership
+
+**ANY test failure discovered is owned by whoever finds it.** "Pre-existing" is never an excuse.
+
+This system handles real money. A failing test is a production risk regardless of when it was introduced.
+
+- Never dismiss a failure as "pre-existing" or "not my scope"
+- Fix it or explicitly defer it to a tracked task -- do not leave it unaddressed
+- The 12-step rhythm (step 7: run the suite) is meant to catch ALL failures, not just regressions from the current change
+
 ## Evidence-Driven Development (EDD)
 
 Tests in `Tests/Soundness/` validate economic correctness beyond functional tests:

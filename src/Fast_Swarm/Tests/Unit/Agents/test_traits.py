@@ -146,16 +146,16 @@ class TestDerivedTraits:
     """CONTRACT: Derived traits calculated from anchors with ±5% noise."""
 
     def test_drawdown_sensitivity_derived(self):
-        """CONTRACT: drawdown_sensitivity is derived from risk_tolerance."""
-        base = {"risk_tolerance": 0.3, "hold_duration_bias": 0.5}
+        """CONTRACT: drawdown_sensitivity is derived from volatility_seeking (not risk_tolerance)."""
+        base = {"risk_tolerance": 0.3, "volatility_seeking": 0.3, "hold_duration_bias": 0.5}
         for trait in BASE_TRAITS:
             if trait not in base:
                 base[trait] = 0.5
 
         result = calculate_derived_traits(base)
-        # drawdown_sensitivity ≈ 1 - risk_tolerance = 0.7 ± 5%
+        # drawdown_sensitivity = 1 - volatility_seeking ± 5% = 0.7 ± 0.05
         assert "drawdown_sensitivity" in result
-        assert 0.60 <= result["drawdown_sensitivity"] <= 0.80
+        assert 0.65 <= result["drawdown_sensitivity"] <= 0.75
 
     def test_stop_loss_tightness_derived(self):
         """CONTRACT: stop_loss_tightness is derived from risk_tolerance."""

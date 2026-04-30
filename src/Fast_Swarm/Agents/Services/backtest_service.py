@@ -349,6 +349,7 @@ class AgentBacktestService:
         canonical_periods: list[dict] | None = None,
         min_start_ts: int | None = None,
         timeframes_override: list[str] | None = None,
+        increment_count: bool = True,
     ) -> dict[str, dict]:
         """
         Run backtests for multiple agents.
@@ -530,7 +531,7 @@ class AgentBacktestService:
                             "start_ts": window["start_ts"],
                             "end_ts": window["end_ts"],
                         }
-                        window_trades = engine.run(agent=agent_record, dataset=dataset)
+                        window_trades = await asyncio.to_thread(engine.run, agent=agent_record, dataset=dataset)
 
                         benchmark_pct = 0.0
                         try:
@@ -775,7 +776,8 @@ class AgentBacktestService:
                 agent.total_pnl = metrics.get("total_pnl", 0.0)
                 agent.fitness_by_regime = fitness_by_regime  # Store per-regime breakdown
                 agent.fitness_matrix = fitness_matrix  # Store 2D matrix for heatmap
-                agent.backtest_count = (agent.backtest_count or 0) + 1
+                if increment_count:
+                    agent.backtest_count = (agent.backtest_count or 0) + 1
                 agent.last_backtest_at = datetime.utcnow()
 
                 session.add(agent)
@@ -885,16 +887,20 @@ class AgentBacktestService:
                 kelly = fitness_result.kelly_fraction
             else:
                 fitness = 0.0
-        except Exception as e:
+        except Exception:
             # Fallback to simple calculation if fitness_service fails
-            print(f"[Backtest] fitness_service error: {e}, using fallback")
-            fitness = (
-                (sharpe * 10 if sharpe else 0) + (win_rate * 50) + (annualized_roi / 100 * 20) - (max_dd / 100 * 10)
-            )
-            fitness = max(0.0, min(100.0, fitness))
+            # EV gate: negative expectancy = zero fitness (same as V3/V4)
+            ev = total_pnl / total_trades if total_trades > 0 else 0
+            if ev <= 0:
+                fitness = 0.0
+            else:
+                fitness = (
+                    (sharpe * 10 if sharpe else 0) + (win_rate * 50) + (annualized_roi / 100 * 20) - (max_dd / 100 * 10)
+                )
+                fitness = max(0.0, min(100.0, fitness))
             print(
-                f"[Backtest] [WARN] Fallback fitness used: sharpe={sharpe}, win_rate={win_rate}, "
-                f"roi={annualized_roi}, dd={max_dd} -> fitness={fitness}"
+                f"[Backtest] [WARN] Fallback fitness used (ev_gate={'PASS' if ev > 0 else 'FAIL'}): "
+                f"sharpe={sharpe}, win_rate={win_rate}, roi={annualized_roi}, dd={max_dd} -> fitness={fitness}"
             )
 
         return {
@@ -1087,7 +1093,7 @@ class AgentBacktestService:
                 )
                 continue
 
-            window_trades = engine.run(agent=agent_record, dataset=dataset)
+            window_trades = await asyncio.to_thread(engine.run, agent=agent_record, dataset=dataset)
 
             # Validate trade persistence before adding to results
             is_valid, error = validate_trade_persistence_after_backtest(

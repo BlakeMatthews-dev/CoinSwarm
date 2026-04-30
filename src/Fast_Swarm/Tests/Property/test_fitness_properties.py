@@ -74,10 +74,13 @@ class TestMetricsInvariants:
     @given(trades=trade_list(min_size=2, max_size=50))
     @settings(max_examples=200, deadline=None)
     def test_sharpe_bounded(self, trades):
-        """PROPERTY: For any returns, Sharpe in reasonable range."""
+        """PROPERTY: For any returns, Sortino in bounded range.
+
+        Negative Sortino is intentionally preserved for losing portfolios
+        so evolution can distinguish bad from terrible. Bounds are [-4, 4].
+        """
         sortino = calculate_sortino(trades)
-        # Sortino is clamped to [0, 4] by the service
-        assert 0 <= sortino <= 4
+        assert -4 <= sortino <= 4
 
     @given(trades=trade_list(min_size=1, max_size=50))
     @settings(max_examples=200, deadline=None)

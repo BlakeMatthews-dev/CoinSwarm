@@ -23,9 +23,9 @@ This prevents:
 
 import asyncio
 import contextlib
+import os
 from dataclasses import dataclass
 from datetime import datetime
-import os
 from enum import Enum
 
 from sqlalchemy import text
@@ -516,8 +516,6 @@ class BacktestOrchestrator:
                 print(f"[Orchestrator] Batch commit error: {e}")
                 await session.rollback()
 
-        await session.commit()
-
         # Summary with diagnostic warning if many patterns produced 0 trades
         timeouts = sum(1 for r in collected_results if r[1].get("status") == "timeout")
         zero_pct = (zero_trade_count / len(patterns) * 100) if patterns else 0
@@ -793,10 +791,10 @@ class BacktestOrchestrator:
         # complementary to cull: cull catches the bottom of CURRENT
         # rankings, decay catches patterns that USED to be good and have
         # eroded.
-        # Throttle: every 10 orchestrator cycles. With ~20 min/cycle that
-        # works out to roughly once every 3 hours.
+        # Throttle: every 3 orchestrator cycles (~1 hour) to catch
+        # strategy decay before it causes significant live losses.
         cycle_num = self.state.cycles_completed + 1
-        if cycle_num % 10 == 0:
+        if cycle_num % 3 == 0:
             try:
                 decay_result = await asyncio.wait_for(
                     cull_service.detect_decay(session),

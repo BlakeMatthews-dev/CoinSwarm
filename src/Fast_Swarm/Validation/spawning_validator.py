@@ -19,15 +19,21 @@ class SpawningValidationError(Exception):
 # =============================================================================
 
 
-def validate_generation_tracking(generation: int, parent_generation: int) -> tuple[bool, str]:
+def validate_generation_tracking(
+    generation: int,
+    parent_a_generation: int,
+    parent_b_generation: int | None = None,
+) -> tuple[bool, str]:
     """
     Validate generation increment is correct.
 
     Spec: Child generation should be max(parent_a_gen, parent_b_gen) + 1.
+    For clones (single parent), parent_b_generation is None.
 
     Args:
         generation: Child's generation
-        parent_generation: Parent's generation
+        parent_a_generation: Parent A's generation
+        parent_b_generation: Parent B's generation (None for clones)
 
     Returns:
         Tuple of (is_valid, error_message)
@@ -35,11 +41,18 @@ def validate_generation_tracking(generation: int, parent_generation: int) -> tup
     if not isinstance(generation, int) or generation < 1:
         return False, f"Generation must be >= 1, got: {generation}"
 
-    if not isinstance(parent_generation, int) or parent_generation < 1:
-        return False, f"Parent generation must be >= 1, got: {parent_generation}"
+    if not isinstance(parent_a_generation, int) or parent_a_generation < 1:
+        return False, f"Parent A generation must be >= 1, got: {parent_a_generation}"
 
-    if generation != parent_generation + 1:
-        return False, f"Generation increment error: {generation} != {parent_generation} + 1"
+    if parent_b_generation is not None:
+        if not isinstance(parent_b_generation, int) or parent_b_generation < 1:
+            return False, f"Parent B generation must be >= 1, got: {parent_b_generation}"
+        expected = max(parent_a_generation, parent_b_generation) + 1
+    else:
+        expected = parent_a_generation + 1
+
+    if generation != expected:
+        return False, f"Generation increment error: {generation} != expected {expected}"
 
     return True, ""
 

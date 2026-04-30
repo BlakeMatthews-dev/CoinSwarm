@@ -5,6 +5,7 @@ Provides backtesting functionality for patterns and agents.
 """
 
 import math
+import re
 import uuid
 from typing import Any
 
@@ -19,11 +20,15 @@ from ..Models.backtest_models import (
 # Trading Costs by Liquidity Tier
 # =============================================================================
 
+# RISK-7: fee_bps is now derived from CostModel (7.5 bps taker) rather than
+# the previous hardcoded 10/15 bps. Slippage and spread tiers are unchanged.
+# Delta: tier1-3 round-trip fee drops from 0.20% to 0.15%; tier4 from 0.30%
+# to 0.15%. Backtest fitness scores will improve slightly for all agents.
 TRADING_COSTS = {
-    "tier1": {"slippage_bps": 1, "spread_bps": 2, "fee_bps": 10},  # BTC, ETH
-    "tier2": {"slippage_bps": 3, "spread_bps": 5, "fee_bps": 10},  # SOL, BNB, XRP
-    "tier3": {"slippage_bps": 5, "spread_bps": 10, "fee_bps": 10},  # DOT, LINK
-    "tier4": {"slippage_bps": 10, "spread_bps": 20, "fee_bps": 15},  # Small caps
+    "tier1": {"slippage_bps": 1, "spread_bps": 2},  # BTC, ETH
+    "tier2": {"slippage_bps": 3, "spread_bps": 5},  # SOL, BNB, XRP
+    "tier3": {"slippage_bps": 5, "spread_bps": 10},  # DOT, LINK
+    "tier4": {"slippage_bps": 10, "spread_bps": 20},  # Small caps
 }
 
 TIER1_ASSETS = {"BTC", "ETH"}
@@ -33,7 +38,9 @@ TIER3_ASSETS = {"DOT", "LINK", "MATIC", "UNI", "ATOM", "LTC", "ARB", "OP"}
 
 def get_asset_tier(asset: str) -> str:
     """Get liquidity tier for an asset."""
-    symbol = asset.replace("-USD", "").replace("USDT", "").upper()
+    # Strip quote-currency suffixes anchored to end of string to avoid
+    # "BTC-USDT".replace("-USD","") → "BTCT" (wrong: -USD is a substr of -USDT).
+    symbol = re.sub(r"[-/]?(USDT?|BUSD|USDC|PERP)$", "", asset.upper())
     if symbol in TIER1_ASSETS:
         return "tier1"
     if symbol in TIER2_ASSETS:
@@ -44,22 +51,32 @@ def get_asset_tier(asset: str) -> str:
 
 
 def get_trading_costs_pct(asset: str) -> float:
-    """Get total round-trip trading costs as percentage."""
-    tier = get_asset_tier(asset)
-    costs = TRADING_COSTS[tier]
-    # Round-trip: (slippage + spread + fee) * 2 sides, convert bps to pct
-    return (costs["slippage_bps"] + costs["spread_bps"] + costs["fee_bps"]) * 2 / 100
+    """Get total round-trip trading costs as a percentage (0-100 scale)."""
+    breakdown = get_trading_costs_breakdown(asset)
+    return breakdown["total_pct"]
 
 
 def get_trading_costs_breakdown(asset: str) -> dict[str, float]:
-    """Get detailed trading costs breakdown."""
+    """Get detailed trading costs breakdown.
+
+    Fee component is sourced from CostModel (RISK-7) so all trading paths
+    use the same fee assumption. Slippage and spread remain tier-based.
+    Returns values as percentages (multiply by 100 to get bps * 100 / 100).
+    """
+    from Fast_Swarm.Trading.costs import CRYPTO_COM
+
     tier = get_asset_tier(asset)
     costs = TRADING_COSTS[tier]
+    # Callers subtract these from gross_pnl = (exit-entry)/entry * 100 (percentage units).
+    # bps / 100 = percentage; fee decimal * 100 = percentage.
+    fee_pct_round_trip = CRYPTO_COM.fee_pct(order_type="taker") * 100 * 2  # entry + exit
+    slippage_pct = costs["slippage_bps"] * 2 / 100
+    spread_pct = costs["spread_bps"] * 2 / 100
     return {
-        "slippage_pct": costs["slippage_bps"] * 2 / 100,  # Round-trip
-        "spread_pct": costs["spread_bps"] * 2 / 100,
-        "fee_pct": costs["fee_bps"] * 2 / 100,
-        "total_pct": get_trading_costs_pct(asset),
+        "slippage_pct": slippage_pct,
+        "spread_pct": spread_pct,
+        "fee_pct": fee_pct_round_trip,
+        "total_pct": slippage_pct + spread_pct + fee_pct_round_trip,
     }
 
 
@@ -283,19 +300,24 @@ def _calculate_regime_fitness(metrics: dict[str, Any]) -> float:
 
 
 def _calculate_max_drawdown(pnls: list[float]) -> float:
-    """Calculate maximum drawdown from PnL series."""
+    """Calculate maximum drawdown from PnL series using equity curve compounding.
+
+    Uses multiplicative compounding (1+r) instead of additive PnL to get
+    true peak-to-trough drawdown. Additive PnL diverges from real equity
+    for large percentage moves common in crypto.
+    """
     if not pnls:
         return 0.0
 
-    cumulative = 0.0
-    peak = 0.0
+    equity = 1.0
+    peak = 1.0
     max_dd = 0.0
 
-    for pnl in pnls:
-        cumulative += pnl
-        if cumulative > peak:
-            peak = cumulative
-        dd = peak - cumulative
+    for pnl_pct in pnls:
+        equity *= 1.0 + pnl_pct / 100.0
+        if equity > peak:
+            peak = equity
+        dd = (peak - equity) / peak * 100.0
         if dd > max_dd:
             max_dd = dd
 

@@ -195,11 +195,24 @@ class PatternDiscoveryScheduler:
             patterns = self._parse_patterns(llm_response)
             print(f"[PatternDiscovery] Parsed {len(patterns)} patterns")
 
-            # Step 5.5: Validate patterns (prevent corrupt data from entering database)
+            # Step 5.5: Enrich patterns with required fields before validation
+            for p in patterns:
+                if "pattern_id" not in p:
+                    p["pattern_id"] = f"llm-{uuid.uuid4().hex[:12]}"
+                if "direction" not in p:
+                    p["direction"] = self._infer_direction(p)
+                if "weight" not in p:
+                    p["weight"] = 1.0
+                if "match_threshold" not in p:
+                    p["match_threshold"] = 0.6
+
+            # Step 5.6: Validate patterns (prevent corrupt data from entering database)
             try:
                 is_valid, error_msg, validated_patterns = validate_llm_response({"patterns": patterns})
                 if not is_valid:
-                    print(f"[PatternDiscovery] VALIDATION FAILED: {error_msg}")
+                    print(f"[PatternDiscovery] VALIDATION PARTIAL FAIL: {error_msg}")
+                    if validated_patterns:
+                        print(f"[PatternDiscovery] {len(validated_patterns)} patterns survived validation")
                     patterns = validated_patterns
                 else:
                     print(f"[PatternDiscovery] VALIDATION PASSED: {len(validated_patterns)} patterns valid")
@@ -216,7 +229,7 @@ class PatternDiscoveryScheduler:
             print(f"[PatternDiscovery] === Cycle complete in {duration:.1f}s ===")
 
             return DiscoveryCycleResult(
-                success=True,
+                success=inserted > 0,
                 chaos_trades_loaded=len(winners) + len(losers),
                 winners_count=len(winners),
                 losers_count=len(losers),
@@ -839,6 +852,44 @@ Output ONLY valid JSON:
         if "entry_conditions" not in pattern or not pattern["entry_conditions"]:
             return False
         return not ("exit_conditions" not in pattern or not pattern["exit_conditions"])
+
+    @staticmethod
+    def _infer_direction(pattern: dict) -> str:
+        """Infer trade direction from entry conditions or default to 'long'.
+
+        Checks for directional indicators in entry conditions:
+        - If any condition references a crossover/cross_above indicator, infer from context
+        - If conditions suggest oversold (RSI < 30, stoch < 20), direction = 'long'
+        - If conditions suggest overbought (RSI > 70, stoch > 80), direction = 'short'
+        - Otherwise default to 'long'
+        """
+        conditions = pattern.get("entry_conditions", [])
+        if isinstance(conditions, dict):
+            conditions = list(conditions.values())
+        if not isinstance(conditions, list):
+            return "long"
+
+        for cond in conditions:
+            if not isinstance(cond, dict):
+                continue
+            indicator = str(cond.get("indicator", "")).lower()
+            threshold = cond.get("value", cond.get("max", cond.get("min", None)))
+
+            if threshold is None:
+                continue
+
+            if "rsi" in indicator:
+                if float(threshold) <= 35:
+                    return "long"
+                elif float(threshold) >= 65:
+                    return "short"
+            elif "stoch" in indicator:
+                if float(threshold) <= 25:
+                    return "long"
+                elif float(threshold) >= 75:
+                    return "short"
+
+        return "long"
 
     async def _insert_patterns(
         self,

@@ -405,6 +405,14 @@ class LazyCandleCache:
         # Return a copy to prevent concurrent modification
         return df.copy()
 
+    def items(self):
+        """Iterate over (key, DataFrame) pairs for all cached entries."""
+        return self._cache.items()
+
+    def keys(self):
+        """Return all cached keys."""
+        return self._cache.keys()
+
     async def get_async(self, cache_key: str, default=None) -> "pd.DataFrame":
         """
         Async version of get() - runs sync DB load in thread pool.

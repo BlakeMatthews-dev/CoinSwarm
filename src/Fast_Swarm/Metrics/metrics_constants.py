@@ -38,6 +38,27 @@ WEIGHTS_V4 = {
 }
 
 # =============================================================================
+# V5 Fitness Weights (merged V3 blue + V4 green)
+# =============================================================================
+
+WEIGHTS_V5 = {
+    "edge_quality": 40,  # Sortino, Alpha, Expectancy, Payoff, Exit eff
+    "risk_discipline": 30,  # Drawdown, consecutive losses, exposure
+    "win_drawdown": 20,  # Win rate + max drawdown
+    "signal_quality": 10,  # Confidence factor
+}
+
+V5_EDGE_SUBWEIGHTS = {
+    "sortino": 12,
+    "alpha": 10,
+    "expectancy": 8,
+    "payoff_ratio": 5,
+    "exit_efficiency": 5,
+}
+
+V5_SORTINO_SATURATION = 4.0
+
+# =============================================================================
 # Specialist Depth Bounds
 # =============================================================================
 

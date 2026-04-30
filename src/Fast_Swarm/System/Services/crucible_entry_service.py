@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from ...Agents.Hivemind.Models.coach_models import AgentTemplate
-from ...Agents.Models.agent_models import Agent
+from ...Agents.Models.agent_models import Agent, AgentLiveStatus
 from ...Agents.Services.regime_ranking_service import get_regime_ranking
 from ...Validation.promotion_validator import (
     validate_agent_template,
@@ -182,19 +182,32 @@ class CrucibleEntryService:
                 print(f"[Crucible] Agent {agent_id[:8]} needs level {last_entry_level + 5}, current {level}")
                 return None
 
+        # Extract full pattern dicts from assigned_patterns["base"] for frozen snapshot.
+        # CrucibleEntry.assigned_patterns stores the complete pattern objects so the
+        # test can run without any DB lookup (patterns may be modified/deleted later).
+        raw_patterns = agent.assigned_patterns or {}
+        if isinstance(raw_patterns, dict):
+            base_patterns: list = raw_patterns.get("base", [])
+        else:
+            base_patterns = list(raw_patterns)
+
         # Create Crucible Entry (Frozen Snapshot)
         entry = CrucibleEntry(
             agent_id=agent.agent_id,
             snapshot_id=str(uuid.uuid4()),
             level_at_entry=level,
             traits=agent.traits,
-            assigned_patterns=agent.assigned_patterns,
+            assigned_patterns=base_patterns,
             pattern_weights=agent.pattern_weights or {},
-            starting_balance=50000.0,
-            current_balance=50000.0,
+            starting_balance=100000.0,
+            current_balance=100000.0,
             status="pending",
             created_at=datetime.now(UTC),
         )
+
+        # PROMO-1: record that this agent is now in the Crucible queue.
+        agent.live_status = AgentLiveStatus.IN_CRUCIBLE
+        session.add(agent)
 
         session.add(entry)
         await session.flush()  # Get entry ID before creating template
@@ -231,16 +244,16 @@ class CrucibleEntryService:
         await session.commit()
         await session.refresh(entry)
 
-        # Post-graduation lifecycle (docs/CRUCIBLE.md:149-173):
-        # 1. Soft-retire the original BacktestAgent — the frozen snapshot takes over
-        # 2. Spawn GRADUATION_CHILD_COUNT children with 5% trait mutation
-        #    so the evolutionary line continues while the snapshot is tested
-        children_spawned = await self._retire_and_spawn_children(session, agent, entry.id)
+        # Retirement + child spawn is DEFERRED to CrucibleTestService so that
+        # run_crucible_test can start paper trading while the agent is still
+        # active.  If the test fails the agent is retired there; if it succeeds
+        # the agent transitions to PAPER_TRADING and only children (not
+        # retirement) are needed.  See docs/CRUCIBLE.md:149-173.
 
         print(
             f"[Crucible] Agent {agent_id[:8]} entered Crucible (gen {generation}) "
             f"-> Template {template.template_id[:8]}, "
-            f"retired original, spawned {children_spawned} children"
+            f"awaiting test (agent still active)"
         )
         return entry
 
@@ -257,9 +270,12 @@ class CrucibleEntryService:
         Children inherit traits + patterns with GRADUATION_MUTATION_RATE noise.
         Returns the number of children actually created.
         """
-        # Soft-retire the original
+        # Soft-retire the original — PROMO-1 also marks live_status as retired
+        # so both status axes agree and the agent cannot re-enter the promotion
+        # queue without explicit reset.
         agent.status = "retired"
         agent.is_active = False
+        agent.live_status = AgentLiveStatus.RETIRED
         session.add(agent)
 
         now = datetime.now(UTC)

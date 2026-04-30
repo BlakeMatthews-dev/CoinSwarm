@@ -48,7 +48,7 @@ def approval_config():
         agent_id="agent-001",
         mode=TradingMode.APPROVAL,
         approval_timeout_minutes=60,
-        limit_buffer_pct=0.1,
+        limit_buffer_pct=0.001,
     )
 
 

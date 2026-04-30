@@ -34,8 +34,9 @@ from Fast_Swarm.Validation.paper_trading_validator import (
     validate_kelly_fraction,
 )
 
-from ...Agents.Models.agent_models import Agent
+from ...Agents.Models.agent_models import Agent, AgentLiveStatus
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
+from ..halt_state import is_halted
 
 logger = logging.getLogger(__name__)
 
@@ -242,15 +243,22 @@ class AgentPaperTradingService:
         agent_id: str,
         symbols: list[str] | None = None,
         initial_balance: float = 10000.0,
+        bypass_crucible_check: bool = False,
     ) -> dict:
         """
         Start paper trading for an agent.
+
+        CRUCIBLE GATE: By default, only agents that have passed the Crucible
+        (status='completed' in crucible_entries with fitness >= threshold)
+        are allowed to paper trade. Set bypass_crucible_check=True for
+        testing or manual override.
 
         Args:
             session: Database session
             agent_id: Agent to start trading
             symbols: Symbols to trade (default: BTC-USDT)
             initial_balance: Starting paper balance
+            bypass_crucible_check: Skip crucible graduation check (testing only)
 
         Returns:
             Status dict with agent info
@@ -264,6 +272,55 @@ class AgentPaperTradingService:
 
         if agent.status != "active":
             return {"error": "Agent not active", "status": agent.status}
+
+        # Crucible graduation gate
+        if not bypass_crucible_check:
+            from ...System.Models.crucible_models import CrucibleEntry
+
+            crucible_result = await session.exec(
+                select(CrucibleEntry)
+                .where(CrucibleEntry.agent_id == agent_id)
+                .where(CrucibleEntry.status == "completed")
+                .order_by(CrucibleEntry.completed_at.desc())
+            )
+            crucible_entry = crucible_result.first()
+
+            if not crucible_entry:
+                return {"error": "Agent has not passed Crucible", "agent_id": agent_id}
+
+            GRADUATION_THRESHOLD = 40.0
+            if not crucible_entry.overall_fitness or crucible_entry.overall_fitness < GRADUATION_THRESHOLD:
+                return {
+                    "error": f"Agent Crucible fitness ({crucible_entry.overall_fitness}) below threshold ({GRADUATION_THRESHOLD})",
+                    "agent_id": agent_id,
+                }
+
+            # PROMO-2: full re-validation against current population rankings.
+            # Runs after the cheap Crucible lookup so we only hit the ranking
+            # queries when the Crucible gate has already passed.
+            from ...Agents.Services.regime_ranking_service import get_regime_ranking
+            from ...Validation.promotion_validator import validate_promotion_eligibility
+
+            overall_result = await session.execute(
+                select(Agent).where(Agent.is_active).order_by(Agent.fitness_score.desc())
+            )
+            overall_ranking = overall_result.scalars().all()
+            regime_rankings = await get_regime_ranking().rank_agents_by_regime(session)
+
+            is_valid, reason = validate_promotion_eligibility(
+                agent=agent.model_dump(),
+                ranking=[a.model_dump() for a in overall_ranking],
+                regime_rankings={r: [a.model_dump() for a in rs] for r, rs in regime_rankings.items()},
+            )
+            if not is_valid:
+                return {"error": f"Promotion validation failed: {reason}", "agent_id": agent_id}
+
+        # PROMO-1: atomically record promotion in the agent row before updating
+        # in-memory state, so a crash between the two leaves a consistent audit
+        # trail (live_status=paper_trading means the agent was promoted).
+        agent.live_status = AgentLiveStatus.PAPER_TRADING
+        session.add(agent)
+        await session.flush()
 
         symbols = symbols or ["BTC-USDT"]
 
@@ -306,6 +363,18 @@ class AgentPaperTradingService:
         # Remove from DB
         await self._remove_session(session, agent_id)
 
+        # PROMO-1: revert live_status so the agent re-enters the promotion queue
+        # (best-effort — do not fail stop on DB error).
+        try:
+            result = await session.exec(select(Agent).where(Agent.agent_id == agent_id))
+            agent = result.first()
+            if agent:
+                agent.live_status = AgentLiveStatus.BACKTEST
+                session.add(agent)
+                await session.commit()
+        except Exception as exc:
+            logger.warning("Could not revert live_status for %s: %s", agent_id[:8], exc)
+
         position_info = self.active_positions.pop(agent_id)
         duration = datetime.now(UTC) - position_info["started_at"]
 
@@ -341,6 +410,10 @@ class AgentPaperTradingService:
         Returns:
             Trade info if a trade was executed, None otherwise
         """
+        # RISK-2: synchronous panic flag — checked before any async work.
+        if is_halted():
+            return None
+
         if agent_id not in self.active_positions:
             return None
 
@@ -394,9 +467,16 @@ class AgentPaperTradingService:
                 candle_data.get("adx_14_jerk_zscore", 0),
             )
             # If we have an open position during defensive trigger, force close
+            # EXCEPT: BTC positions -- hold through any market condition
             if current_position is not None:
-                logger.warning("BEAR PROTECTION: Force closing position for %s", symbol)
-                return await self._close_position(session, agent, symbol, current_price, candle_data, "defensive")
+                _sym_upper = symbol.upper()
+                _is_btc = (
+                    _sym_upper in {"BTC", "BTC-USD", "BTCUSDT", "BTCUSD"}
+                    or _sym_upper.replace("-USD", "").replace("USDT", "").replace("USD", "") == "BTC"
+                )
+                if not _is_btc:
+                    logger.warning("BEAR PROTECTION: Force closing position for %s", symbol)
+                    return await self._close_position(session, agent, symbol, current_price, candle_data, "defensive")
             # Block new positions during defensive mode
             return None
 
@@ -446,43 +526,97 @@ class AgentPaperTradingService:
         signal = await self._evaluate_patterns(agent, candle_data, has_position=current_position is not None)
 
         if signal == "hold" and current_position is not None:
-            # Fallback exit for patterns missing exit_conditions:
-            # TP at +5%, SL at -3%, time-based after 24h
-            entry_price = current_position.get("entry_price", 0)
-            if entry_price and entry_price > 0:
-                side = current_position.get("side", "long")
-                if side == "long":
-                    unrealized_pnl = (current_price - entry_price) / entry_price
-                else:
-                    unrealized_pnl = (entry_price - current_price) / entry_price
+            # Accumulation assets: BTC never force-closed, ETH/SOL only on
+            # large drawdown (50%) or if signal says sell. No fallback TP/SL/time.
+            symbol_upper = symbol.upper()
+            is_btc = (
+                symbol_upper in {"BTC", "BTC-USD", "BTCUSDT", "BTCUSD"}
+                or symbol_upper.replace("-USD", "").replace("USDT", "").replace("USD", "") == "BTC"
+            )
+            is_eth_sol = not is_btc and (
+                symbol_upper in {"ETH", "SOL", "ETH-USD", "SOL-USD", "ETHUSDT", "SOLUSDT", "ETHUSD", "SOLUSD"}
+                or symbol_upper.replace("-USD", "").replace("USDT", "").replace("USD", "") in {"ETH", "SOL"}
+            )
 
-                if unrealized_pnl >= 0.05:
-                    logger.info(
-                        "Fallback TP hit for %s (%.1f%% gain), closing",
-                        symbol,
-                        unrealized_pnl * 100,
-                    )
-                    return await self._close_position(session, agent, symbol, current_price, candle_data, "fallback_tp")
-                elif unrealized_pnl <= -0.03:
-                    logger.info(
-                        "Fallback SL hit for %s (%.1f%% loss), closing",
-                        symbol,
-                        unrealized_pnl * 100,
-                    )
-                    return await self._close_position(session, agent, symbol, current_price, candle_data, "fallback_sl")
+            if is_btc:
+                pass  # BTC: hold forever, patient capital, no fallback exits
+            elif is_eth_sol:
+                # ETH/SOL: only force-close on large drawdown (>50%)
+                entry_price = current_position.get("entry_price", 0)
+                if entry_price and entry_price > 0:
+                    side = current_position.get("side", "long")
+                    if side == "long":
+                        unrealized_pnl = (current_price - entry_price) / entry_price
+                    else:
+                        unrealized_pnl = (entry_price - current_price) / entry_price
+                    if unrealized_pnl <= -0.50:
+                        logger.warning(
+                            "ETH/SOL accumulation max drawdown hit for %s (%.1f%%), closing to BTC",
+                            symbol,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "accumulation_max_dd"
+                        )
+                # No fallback TP, SL, or time exit for ETH/SOL
+            else:
+                # Non-accumulation assets: normal fallback exits + trailing stop
+                entry_price = current_position.get("entry_price", 0)
+                if entry_price and entry_price > 0:
+                    side = current_position.get("side", "long")
+                    if side == "long":
+                        unrealized_pnl = (current_price - entry_price) / entry_price
+                    else:
+                        unrealized_pnl = (entry_price - current_price) / entry_price
 
-            entry_time = current_position.get("entry_time")
-            if entry_time:
-                age_hours = (datetime.now(UTC) - entry_time).total_seconds() / 3600
-                if age_hours > 24:
-                    logger.info(
-                        "Fallback time exit for %s (%.1fh old), closing",
-                        symbol,
-                        age_hours,
-                    )
-                    return await self._close_position(
-                        session, agent, symbol, current_price, candle_data, "fallback_time"
-                    )
+                    # Trailing stop: 2% trail from peak unrealized profit
+                    peak_pnl = current_position.get("peak_pnl", 0)
+                    if unrealized_pnl > peak_pnl:
+                        current_position["peak_pnl"] = unrealized_pnl
+                        peak_pnl = unrealized_pnl
+
+                    if peak_pnl > 0.02 and unrealized_pnl < (peak_pnl - 0.02):
+                        logger.info(
+                            "Trailing stop hit for %s (peak=%.1f%%, current=%.1f%%)",
+                            symbol,
+                            peak_pnl * 100,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "trailing_stop"
+                        )
+
+                    if unrealized_pnl >= 0.05:
+                        logger.info(
+                            "Fallback TP hit for %s (%.1f%% gain), closing",
+                            symbol,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "fallback_tp"
+                        )
+                    elif unrealized_pnl <= -0.03:
+                        logger.info(
+                            "Fallback SL hit for %s (%.1f%% loss), closing",
+                            symbol,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "fallback_sl"
+                        )
+
+                entry_time = current_position.get("entry_time")
+                if entry_time:
+                    age_hours = (datetime.now(UTC) - entry_time).total_seconds() / 3600
+                    if age_hours > 24:
+                        logger.info(
+                            "Fallback time exit for %s (%.1fh old), closing",
+                            symbol,
+                            age_hours,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "fallback_time"
+                        )
 
         if signal == "hold":
             return None
@@ -675,6 +809,8 @@ class AgentPaperTradingService:
 
         return "hold"
 
+    MAX_CONCURRENT_POSITIONS = 5  # Portfolio-level position limit
+
     async def _open_position(
         self,
         session: AsyncSession,
@@ -687,6 +823,18 @@ class AgentPaperTradingService:
     ) -> dict:
         """Open a new paper position."""
         position_info = self.active_positions[agent.agent_id]
+
+        # Portfolio-level position limit
+        open_count = len(position_info.get("positions", {}))
+        if open_count >= self.MAX_CONCURRENT_POSITIONS:
+            logger.info(
+                "Position limit reached for agent %s (%d/%d), skipping %s",
+                agent.agent_id[:8],
+                open_count,
+                self.MAX_CONCURRENT_POSITIONS,
+                symbol,
+            )
+            return {"status": "skipped", "reason": "position_limit"}
 
         # Adaptive position sizing: Kelly fraction scaled by volatility
         # High volatility → smaller position, low volatility → larger position
@@ -803,10 +951,10 @@ class AgentPaperTradingService:
         position["size"]
         side = position["side"]
 
-        # Simulate realistic costs
-        FEE_PCT = 0.075 / 100  # 0.075% per side (Crypto.com taker fee)
-        SLIPPAGE_PCT = 0.02 / 100  # 0.02% estimated slippage per side
-        TOTAL_COST_PCT = (FEE_PCT + SLIPPAGE_PCT) * 2  # Both entry and exit
+        # RISK-7: use shared CostModel so paper and live use identical fee assumptions.
+        from ..costs import CRYPTO_COM
+
+        TOTAL_COST_PCT = CRYPTO_COM.assumed_round_trip_pct(symbol)
 
         if side == "long":
             pnl_pct = (price - entry_price) / entry_price - TOTAL_COST_PCT

@@ -394,8 +394,9 @@ def calculate_sortino(trades: list[TradeData]) -> float:
 
     sortino = _qs_sortino(returns)
 
-    # Bound to the range this service expects (components score against 0-4)
-    return max(0, min(4, sortino))
+    # Bound to the range this service expects (components score against -4 to 4)
+    # Negative Sortino is preserved so evolution can distinguish bad from terrible
+    return max(-4, min(4, sortino))
 
 
 def calculate_max_drawdown(trades: list[TradeData]) -> float:

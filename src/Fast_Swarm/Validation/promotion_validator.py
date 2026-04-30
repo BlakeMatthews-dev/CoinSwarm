@@ -63,9 +63,16 @@ def validate_promotion_eligibility(
     Returns:
         Tuple of (is_valid, error_message)
     """
-    # Validate not already in paper trading (check first to avoid masking)
+    # Validate not already in paper trading (check first to avoid masking).
+    # Old path: status field (kept for backwards-compat with test fixtures).
     if agent.get("status") == "paper_trading":
         return False, "Agent already in paper trading"
+
+    # New path: live_status enum (PROMO-1/2) — catches paper_trading, halted,
+    # and retired so terminal agents can never re-promote without explicit reset.
+    live_status = agent.get("live_status")
+    if live_status in ("paper_trading", "halted", "retired"):
+        return False, f"Agent live_status={live_status!r} is terminal/locked"
 
     # Validate generation requirement (check divisibility first)
     generation = agent.get("generation", 0)
@@ -75,12 +82,13 @@ def validate_promotion_eligibility(
     if generation < MINIMUM_GENERATION_FOR_PROMOTION:
         return False, f"Generation {generation} < {MINIMUM_GENERATION_FOR_PROMOTION}, need min generation"
 
-    # Validate backtest history
-    backtest_count = agent.get("backtest_count", 0) if isinstance(agent, dict) else getattr(agent, "backtest_count", 0)
+    # Validate backtest history — callers pass a list under "backtest_windows"
+    backtest_windows = agent.get("backtest_windows") or []
+    backtest_count = len(backtest_windows) if isinstance(backtest_windows, (list, tuple)) else int(backtest_windows or 0)
     if backtest_count < MINIMUM_BACKTEST_WINDOWS:
         return (
             False,
-            f"Insufficient backtest history: {backtest_count} backtest_count, need {MINIMUM_BACKTEST_WINDOWS}",
+            f"Insufficient backtest windows: {backtest_count}, need {MINIMUM_BACKTEST_WINDOWS}",
         )
 
     # Validate top quintile in overall ranking

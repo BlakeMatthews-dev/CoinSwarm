@@ -320,3 +320,94 @@ class TestRouteExistence:
 
         assert "/trading/orders/active" in routes
         assert "/trading/trades/recent" in routes
+
+    def test_cost_drift_route_exists(self, app):
+        """Verify RISK-7 cost drift route is registered."""
+        routes = [route.path for route in app.routes]
+        assert "/trading/costs/drift" in routes
+
+
+# ============================================================================
+# COST DRIFT ENDPOINT (RISK-7)
+# ============================================================================
+
+
+class TestCostDriftEndpoint:
+    """Tests for GET /trading/costs/drift."""
+
+    def _make_session(self, trade_count, realized_fees, total_notional):
+        """Build an AsyncMock session whose execute() returns a single aggregate row."""
+        row = (trade_count, realized_fees, total_notional)
+        result_mock = MagicMock()
+        result_mock.one.return_value = row
+        session = AsyncMock()
+        session.execute = AsyncMock(return_value=result_mock)
+        return session
+
+    def _client_with_session(self, app, session_mock):
+        """Return a TestClient with get_session overridden to yield session_mock."""
+        from Fast_Swarm.Database import get_session
+
+        async def _override():
+            yield session_mock
+
+        app.dependency_overrides[get_session] = _override
+        return TestClient(app, raise_server_exceptions=False)
+
+    def test_no_live_trades_returns_zero_drift(self, app):
+        client = self._client_with_session(app, self._make_session(0, 0, 0))
+        response = client.get("/trading/costs/drift")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["trade_count"] == 0
+        assert data["drift_pct"] == 0.0
+        assert data["alert"] is False
+
+    def test_exact_match_no_alert(self, app):
+        """When realized == assumed, drift is 0 and no alert."""
+        notional = 100_000.0
+        assumed = notional * 0.00075 * 2  # 150.0
+        client = self._client_with_session(app, self._make_session(10, assumed, notional))
+        response = client.get("/trading/costs/drift")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["drift_pct"] == pytest.approx(0.0, abs=0.01)
+        assert data["alert"] is False
+
+    def test_large_drift_triggers_alert(self, app):
+        """Realized fees 20% above assumed → alert=True."""
+        notional = 100_000.0
+        assumed = notional * 0.00075 * 2  # 150.0
+        realized = assumed * 1.20  # 20% above
+        client = self._client_with_session(app, self._make_session(10, realized, notional))
+        response = client.get("/trading/costs/drift")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["drift_pct"] == pytest.approx(20.0, abs=0.1)
+        assert data["alert"] is True
+
+    def test_small_drift_no_alert(self, app):
+        """Realized fees 5% above assumed → alert=False."""
+        notional = 100_000.0
+        assumed = notional * 0.00075 * 2
+        realized = assumed * 1.05
+        client = self._client_with_session(app, self._make_session(5, realized, notional))
+        response = client.get("/trading/costs/drift")
+
+        data = response.json()
+        assert data["alert"] is False
+        assert abs(data["drift_pct"]) < 10.0
+
+    def test_custom_days_param_accepted(self, app):
+        client = self._client_with_session(app, self._make_session(0, 0, 0))
+        response = client.get("/trading/costs/drift?days=7")
+
+        assert response.status_code == 200
+        assert response.json()["period_days"] == 7
+
+    def test_invalid_days_rejected(self, client):
+        response = client.get("/trading/costs/drift?days=0")
+        assert response.status_code == 422

@@ -386,7 +386,11 @@ class HivemindOrchestrator:
                     snapshot.indicators.get("close_acceleration_zscore", 0),
                     snapshot.indicators.get("adx_14_jerk_zscore", 0),
                 )
-                # TODO: Could also force-close existing positions here
+                # Intentional: bear protection only blocks NEW entries. Existing
+                # positions exit through their own stop/take-profit logic. Force-close
+                # is a separate feature (would need a position-service hook + whipsaw
+                # guard against defensive_trigger flicker) and is out of scope for
+                # the orchestrator.
                 return
 
             # Execute voting round
@@ -416,7 +420,7 @@ class HivemindOrchestrator:
                 return
 
             # Skip HOLD decisions
-            if decision.direction == "hold":
+            if decision.direction == 0:
                 return
 
             # Convert to trade command
@@ -465,10 +469,10 @@ class HivemindOrchestrator:
         """Convert a trio decision to a trade command."""
         import uuid
 
-        if decision.direction == "hold":
+        if decision.direction == 0:
             return None
 
-        side = OrderSide.BUY if decision.direction == "long" else OrderSide.SELL
+        side = OrderSide.BUY if decision.direction > 0 else OrderSide.SELL
 
         return TradeCommand(
             command_id=str(uuid.uuid4()),

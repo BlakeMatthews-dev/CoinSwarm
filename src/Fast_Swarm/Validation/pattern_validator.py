@@ -245,11 +245,17 @@ def validate_llm_response(llm_json: dict[str, Any]) -> tuple[bool, str, list[dic
 
     # Validate each pattern
     validated_patterns = []
+    errors = []
     for i, pattern in enumerate(patterns):
         is_valid, error = validate_pattern_dict(pattern)
         if not is_valid:
-            return False, f"Pattern {i}: {error}", []
+            errors.append(f"Pattern {i}: {error}")
+            continue
 
         validated_patterns.append(pattern)
 
+    if errors and not validated_patterns:
+        return False, "; ".join(errors), []
+    if errors:
+        return False, f"{len(errors)} pattern(s) failed: {'; '.join(errors[:3])}", validated_patterns
     return True, "", validated_patterns

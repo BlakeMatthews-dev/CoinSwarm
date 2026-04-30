@@ -7,6 +7,7 @@ whether to abort, log, or alert. No exceptions are raised.
 """
 
 import math
+import os
 
 
 class LiveTradingValidationError(Exception):
@@ -25,6 +26,9 @@ MAX_DAILY_LOSS_PCT = 0.05  # Halt for the day if down 5%
 MAX_PRICE_DEVIATION_PCT = 2.0  # Reject if limit price deviates > 2% from current
 MAX_SLIPPAGE_PCT = 1.0  # Flag if fill is > 1% from requested price
 MIN_ORDER_SIZE_USD = 10.0  # Minimum order in USD (exchange floor)
+# RISK-1: absolute per-trade ceiling regardless of Kelly fraction or account size.
+# Override via env var MAX_NOTIONAL_USD_PER_TRADE. Not runtime-mutable.
+MAX_NOTIONAL_USD_PER_TRADE: float = float(os.environ.get("MAX_NOTIONAL_USD_PER_TRADE", "500"))
 
 ALLOWED_SYMBOLS = {
     "BTC-USDT",
@@ -62,6 +66,8 @@ ALLOWED_SYMBOLS = {
 def validate_account_balance(
     available_balance_usd: float,
     order_size_usd: float,
+    *,
+    min_order_size_usd: float = MIN_ORDER_SIZE_USD,
 ) -> tuple[bool, str]:
     """
     Ensure the account has enough free balance to cover the order.
@@ -69,6 +75,10 @@ def validate_account_balance(
     Args:
         available_balance_usd: Free USD on the exchange.
         order_size_usd: Intended order value in USD.
+        min_order_size_usd: Minimum acceptable order size in USD. Defaults
+            to MIN_ORDER_SIZE_USD ($10) as a cross-exchange floor; live
+            callers should pass the per-symbol value from the exchange's
+            instrument metadata cache (see EXEC-9).
 
     Returns:
         (is_valid, error_message)
@@ -85,8 +95,8 @@ def validate_account_balance(
     if available_balance_usd < 0:
         return False, f"Available balance is negative: {available_balance_usd:.2f}"
 
-    if order_size_usd < MIN_ORDER_SIZE_USD:
-        return False, f"Order size ${order_size_usd:.2f} below minimum ${MIN_ORDER_SIZE_USD:.2f}"
+    if order_size_usd < min_order_size_usd:
+        return False, f"Order size ${order_size_usd:.2f} below minimum ${min_order_size_usd:.2f}"
 
     if order_size_usd > available_balance_usd:
         return False, (f"Insufficient balance: need ${order_size_usd:.2f}, have ${available_balance_usd:.2f}")
@@ -272,6 +282,46 @@ def validate_concurrent_positions(
     return True, ""
 
 
+def validate_max_notional(
+    notional_usd: float,
+    cap_usd: float,
+) -> tuple[bool, str]:
+    """
+    RISK-1: Reject any order whose notional value exceeds the absolute cap.
+
+    Called AFTER validate_position_size so it sees the Kelly-clamped value.
+    A zero or negative cap is treated as a misconfiguration and always fails.
+
+    Args:
+        notional_usd: Post-Kelly order size in USD.
+        cap_usd: Absolute ceiling in USD (typically MAX_NOTIONAL_USD_PER_TRADE).
+
+    Returns:
+        (is_valid, error_message)
+    """
+    if not isinstance(notional_usd, (int, float)):
+        return False, "Notional must be numeric"
+
+    if not isinstance(cap_usd, (int, float)):
+        return False, "Cap must be numeric"
+
+    if math.isnan(notional_usd) or math.isinf(notional_usd):
+        return False, f"Notional is not finite: {notional_usd}"
+
+    if cap_usd <= 0:
+        return False, f"Max-notional cap must be positive, got {cap_usd}"
+
+    if notional_usd < 0:
+        return False, f"Notional must be non-negative, got {notional_usd:.2f}"
+
+    if notional_usd > cap_usd:
+        return False, (
+            f"Order notional ${notional_usd:.2f} exceeds max notional cap ${cap_usd:.2f}"
+        )
+
+    return True, ""
+
+
 # =============================================================================
 # Post-fill validator
 # =============================================================================
@@ -341,6 +391,8 @@ def validate_pre_order(
     max_daily_loss_pct: float = MAX_DAILY_LOSS_PCT,
     max_price_deviation_pct: float = MAX_PRICE_DEVIATION_PCT,
     allowed_symbols: set[str] | None = None,
+    min_order_size_usd: float = MIN_ORDER_SIZE_USD,
+    max_notional_usd: float = MAX_NOTIONAL_USD_PER_TRADE,
 ) -> tuple[bool, list[str], float]:
     """
     Run all pre-order safety checks in one call.
@@ -362,6 +414,7 @@ def validate_pre_order(
         max_daily_loss_pct: Daily halt threshold.
         max_price_deviation_pct: Stale-price rejection threshold.
         allowed_symbols: Override for the approved symbol set.
+        max_notional_usd: Absolute per-trade ceiling in USD (RISK-1).
 
     Returns:
         (all_passed: bool, errors: list[str], adjusted_size_usd: float)
@@ -376,6 +429,13 @@ def validate_pre_order(
         errors.append(pos_msg)
         adjusted_size = 0.0
 
+    # RISK-1: absolute notional cap fires on the post-Kelly adjusted_size
+    if pos_ok:
+        notional_ok, notional_msg = validate_max_notional(adjusted_size, max_notional_usd)
+        if not notional_ok:
+            errors.append(notional_msg)
+            adjusted_size = 0.0
+
     checks = [
         validate_symbol_allowed(symbol, allowed_symbols),
         validate_daily_loss_limit(session_pnl_usd, total_balance_usd, max_daily_loss_pct),
@@ -383,8 +443,14 @@ def validate_pre_order(
         validate_order_price_sanity(limit_price, current_price, max_price_deviation_pct),
     ]
 
-    if pos_ok:
-        checks.append(validate_account_balance(available_balance_usd, adjusted_size))
+    if pos_ok and adjusted_size > 0:
+        checks.append(
+            validate_account_balance(
+                available_balance_usd,
+                adjusted_size,
+                min_order_size_usd=min_order_size_usd,
+            )
+        )
 
     for ok, msg in checks:
         if not ok:

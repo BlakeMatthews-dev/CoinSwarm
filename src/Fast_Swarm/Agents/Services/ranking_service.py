@@ -11,13 +11,21 @@ from ..Models.agent_models import Agent
 
 
 def _effective_fitness(agent: Agent) -> float:
-    """Compute effective fitness penalizing overfitting via OOS ratio."""
+    """Compute effective fitness penalizing overfitting via OOS ratio.
+
+    OOS fitness of -1.0 means the agent failed OOS validation entirely
+    and is excluded from breeding/ranking (returns 0.0).
+    """
     base = float(agent.fitness_score or 0)
     traits = agent.traits or {}
     oos = traits.get("oos_fitness_score")
 
     if oos is None:
         return base
+
+    # Hard exclusion: OOS failure marker
+    if isinstance(oos, (int, float)) and float(oos) < 0:
+        return 0.0
 
     if base > 0:
         oos_ratio = min(float(oos) / base, 1.0)
