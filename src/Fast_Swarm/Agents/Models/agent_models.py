@@ -1,10 +1,29 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import Numeric, event
+from sqlalchemy.dialects.postgresql import ENUM as PgEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
+
+
+class AgentLiveStatus(StrEnum):
+    """
+    Promotion stage for an agent — where it sits on the path to real money.
+
+    Transitions:
+      backtest -> in_crucible -> paper_trading
+      paper_trading -> halted -> backtest  (recoverable stop)
+      any -> retired                        (terminal)
+    """
+
+    BACKTEST = "backtest"
+    IN_CRUCIBLE = "in_crucible"
+    PAPER_TRADING = "paper_trading"
+    HALTED = "halted"
+    RETIRED = "retired"
 
 
 class Agent(SQLModel, table=True):
@@ -25,6 +44,22 @@ class Agent(SQLModel, table=True):
     is_active: bool = Field(default=True)
     # Source of truth: "active", "retired", "culled", "dead"
     status: str = Field(default="active")
+    # Promotion stage — single source of truth for paper-trading/live gate.
+    # create_type=False: migration 015 creates the Postgres ENUM; SQLModel
+    # must not try to recreate it on startup.
+    live_status: AgentLiveStatus = Field(
+        default=AgentLiveStatus.BACKTEST,
+        sa_column=Column(
+            PgEnum(
+                AgentLiveStatus,
+                name="agent_live_status",
+                create_type=False,
+                values_callable=lambda e: [x.value for x in e],
+            ),
+            nullable=False,
+            server_default="backtest",
+        ),
+    )
 
     # JSONB fields
     traits: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))

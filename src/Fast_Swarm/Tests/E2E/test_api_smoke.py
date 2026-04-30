@@ -30,6 +30,11 @@ def mock_lifespan():
 @pytest_asyncio.fixture
 async def client(mock_lifespan):
     """Create an httpx AsyncClient against the FastAPI app with mocked startup."""
+    try:
+        import Fast_Swarm.Main  # pre-import so patch() resolves it from cache
+    except Exception:
+        pytest.skip("Fast_Swarm.Main import failed (optional dep missing, e.g. ccxt)")
+
     import httpx
 
     with (

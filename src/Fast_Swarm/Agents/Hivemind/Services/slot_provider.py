@@ -84,34 +84,53 @@ class TraderSlotProvider(BaseSlotProvider):
 
     def get_signal(self, asset: str, timestamp: Any, context: dict[str, Any]) -> SlotSignal:
         """
-        Produce a directional vote from the trader's current_traits.
+        Produce a directional vote from the trader's unique traits.
 
-        Regime-conditioned:
-          bull  + patience > 0.3  → long  (confidence = regime_sensitivity)
-          bear  + patience > 0.3  → short (confidence = regime_sensitivity)
-          other                   → wait  (confidence = 0.0)
+        Each trader votes independently based on its own trait mix:
+          - patience: threshold for acting at all (low patience = impulsive)
+          - risk_tolerance: scales confidence
+          - momentum_bias: directional tilt (>0.5 = bull-biased, <0.5 = bear-biased)
+          - contrarian_score: tendency to go against the prevailing regime
+          - regime_sensitivity: how strongly the trader reacts to regime
 
-        NOTE: This simple logic will be replaced in M11 by the trio voting
-        service call (collect_agent_votes + aggregate_hivemind_votes).
+        This ensures traders with different traits produce different signals
+        even in the same market regime (anti-herd behavior).
         """
         traits = self._trader.current_traits or {}
         patience = float(traits.get("patience", 0.5))
+        risk_tolerance = float(traits.get("risk_tolerance", 0.5))
+        momentum_bias = float(traits.get("momentum_bias", 0.5))
+        contrarian_score = float(traits.get("contrarian_score", 0.0))
         regime_sensitivity = float(traits.get("regime_sensitivity", 0.5))
         regime = context.get("regime", "unknown")
 
-        if regime == "bull" and patience > 0.3:
-            direction, confidence = 1, regime_sensitivity
-        elif regime == "bear" and patience > 0.3:
-            direction, confidence = -1, regime_sensitivity
+        if regime in ("bull", "mild_bull"):
+            base_direction = 1
+        elif regime in ("bear", "mild_bear"):
+            base_direction = -1
         else:
-            direction, confidence = 0, 0.0
+            base_direction = 0
+
+        if contrarian_score > 0.6 and base_direction != 0:
+            direction = -base_direction
+        elif momentum_bias > 0.6:
+            direction = 1
+        elif momentum_bias < 0.4:
+            direction = -1
+        else:
+            direction = base_direction
+
+        if patience < 0.3:
+            direction = 0
+
+        confidence = 0.0 if direction == 0 else regime_sensitivity * risk_tolerance
 
         return SlotSignal(
             slot_type=SlotType.TRADER,
             behavior=SlotBehavior.VOTE,
             direction=direction,
             confidence=min(1.0, max(0.0, confidence)),
-            reason=f"trader:{self._trader.instance_id[:8]} regime:{regime}",
+            reason=f"trader:{self._trader.instance_id[:8]} regime:{regime} mom:{momentum_bias:.1f} contra:{contrarian_score:.1f}",
         )
 
 

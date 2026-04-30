@@ -334,3 +334,68 @@ class TestCacheStats:
         stats = svc.get_cache_stats()
         assert stats["pattern_cache_loaded"] is True
         assert stats["pattern_cache_size"] == 1
+        assert stats["pattern_cache_expired"] is False
+        assert stats["pattern_cache_age_seconds"] is not None
+        assert stats["ttl_seconds"] == 300
+
+
+# =========================================================================
+# TTL Behaviour
+# =========================================================================
+
+
+class TestTTL:
+    """Verify time-based cache expiry."""
+
+    @pytest.mark.asyncio
+    async def test_fresh_cache_not_expired(self):
+        """Immediately after loading the cache is not expired."""
+        svc = StateCacheService(ttl_seconds=60)
+        session = _mock_session_with_patterns([_fake_pattern()])
+        await svc.load_pattern_cache(session)
+
+        assert svc._pattern_cache_expired() is False
+
+    @pytest.mark.asyncio
+    async def test_expired_cache_reloads(self):
+        """Cache expired by zero-second TTL triggers reload on next access."""
+        svc = StateCacheService(ttl_seconds=0)
+        session1 = _mock_session_with_patterns([_fake_pattern("p1")])
+        await svc.load_pattern_cache(session1)
+
+        # With TTL=0 every subsequent call is expired
+        session2 = _mock_session_with_patterns([_fake_pattern("p1"), _fake_pattern("p2")])
+        result = await svc.load_pattern_cache(session2)
+
+        assert len(result) == 2
+
+    @pytest.mark.asyncio
+    async def test_force_reload_bypasses_ttl(self):
+        """force_reload=True always reloads regardless of TTL."""
+        svc = StateCacheService(ttl_seconds=9999)
+        session1 = _mock_session_with_patterns([_fake_pattern("p1")])
+        await svc.load_pattern_cache(session1)
+
+        session2 = _mock_session_with_patterns([_fake_pattern("p1"), _fake_pattern("p2")])
+        result = await svc.load_pattern_cache(session2, force_reload=True)
+
+        assert len(result) == 2
+
+    @pytest.mark.asyncio
+    async def test_invalidate_resets_timestamp(self):
+        """invalidate_pattern_cache clears the loaded_at timestamp."""
+        svc = StateCacheService()
+        session = _mock_session_with_patterns([_fake_pattern()])
+        await svc.load_pattern_cache(session)
+        assert svc._pattern_cache_loaded_at is not None
+
+        svc.invalidate_pattern_cache()
+        assert svc._pattern_cache_loaded_at is None
+
+    @pytest.mark.asyncio
+    async def test_custom_ttl_honoured(self):
+        """StateCacheService respects the ttl_seconds constructor arg."""
+        svc = StateCacheService(ttl_seconds=42)
+        assert svc._ttl_seconds == 42
+        stats = svc.get_cache_stats()
+        assert stats["ttl_seconds"] == 42

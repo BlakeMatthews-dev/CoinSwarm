@@ -147,8 +147,12 @@ class TestPatternDiscoveryValidationGate:
         assert not ok
         assert patterns == []
 
-    def test_multiple_patterns_first_invalid_blocks_all(self):
-        """Single invalid pattern in list rejects the whole response."""
+    def test_multiple_patterns_invalid_filtered_not_blocked(self):
+        """
+        Mixed-validity response: invalid patterns are filtered out, valid ones pass through.
+        The response is marked not-ok (errors present) but valid patterns are still returned.
+        This matches the 'does not short-circuit on first failure' contract in TestPartialValidation.
+        """
         payload = {
             "patterns": [
                 {
@@ -164,8 +168,9 @@ class TestPatternDiscoveryValidationGate:
             ]
         }
         ok, err, patterns = validate_llm_response(payload)
-        assert not ok
-        assert patterns == []
+        assert not ok  # error flag set because p_bad failed
+        assert len(patterns) == 1
+        assert patterns[0]["pattern_id"] == "p_good"
 
     def test_non_dict_response(self):
         ok, err, patterns = validate_llm_response("not a dict")  # type: ignore[arg-type]
@@ -422,6 +427,79 @@ class TestPromotionEligibilityGate:
         ok, msg = validate_promotion_eligibility(agent, [], {})
         assert not ok
         assert "Empty" in msg or "ranking" in msg.lower()
+
+
+# ---------------------------------------------------------------------------
+# 4b. Promotion: live_status gate (PROMO-1+2)
+# ---------------------------------------------------------------------------
+
+
+class TestLiveStatusPromotionGate:
+    """
+    Spec: live_status field on the agent dict gates re-promotion.
+
+    The validator is a pure function tested here in isolation.
+    The service-layer write of live_status is tested in TestPromotionGate
+    (Tests/Unit/Trading/test_paper_trading_service.py).
+    """
+
+    def test_live_status_paper_trading_blocked(self):
+        """Agent with live_status='paper_trading' cannot re-enter the gate."""
+        agent = _make_agent(generation=5)
+        agent["live_status"] = "paper_trading"
+        ranking = _make_ranking("agent_001", total=10, rank=0)
+        regime_rankings = _make_regime_rankings("agent_001", total=10, rank=0)
+
+        ok, msg = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert not ok
+        assert "terminal/locked" in msg
+
+    def test_live_status_halted_blocked(self):
+        """Agent with live_status='halted' is locked until explicitly reset."""
+        agent = _make_agent(generation=5)
+        agent["live_status"] = "halted"
+        ranking = _make_ranking("agent_001", total=10, rank=0)
+        regime_rankings = _make_regime_rankings("agent_001", total=10, rank=0)
+
+        ok, msg = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert not ok
+        assert "terminal/locked" in msg
+
+    def test_live_status_retired_blocked(self):
+        """Agent with live_status='retired' can never promote."""
+        agent = _make_agent(generation=5)
+        agent["live_status"] = "retired"
+        ranking = _make_ranking("agent_001", total=10, rank=0)
+        regime_rankings = _make_regime_rankings("agent_001", total=10, rank=0)
+
+        ok, msg = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert not ok
+        assert "terminal/locked" in msg
+
+    def test_live_status_backtest_is_eligible(self):
+        """Agent with live_status='backtest' passes the live_status gate."""
+        agent = _make_agent(generation=5)
+        agent["live_status"] = "backtest"
+        ranking = _make_ranking("agent_001", total=10, rank=0)
+        regime_rankings = _make_regime_rankings("agent_001", total=10, rank=0)
+
+        ok, msg = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert ok, msg
+
+    def test_no_live_status_field_is_eligible(self):
+        """Old agent dicts without live_status are not blocked (backwards compat)."""
+        agent = _make_agent(generation=5)
+        assert "live_status" not in agent
+        ranking = _make_ranking("agent_001", total=10, rank=0)
+        regime_rankings = _make_regime_rankings("agent_001", total=10, rank=0)
+
+        ok, msg = validate_promotion_eligibility(agent, ranking, regime_rankings)
+
+        assert ok, msg
 
 
 # ---------------------------------------------------------------------------
