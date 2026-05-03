@@ -1,9 +1,9 @@
 {
   "ev": 1.105354,
   "ev_multiplier": 0.821071,
-  "fitness_score": 38.195581,
+  "fitness_score": 29.276587,
   "max_drawdown": 3.481887,
-  "sortino": 4,
+  "sortino": 1.103297,
   "tier": "DIES",
   "win_rate": 58.0
 }

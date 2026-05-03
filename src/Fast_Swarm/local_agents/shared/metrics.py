@@ -190,7 +190,12 @@ def calculate_calibration_score(trades: list[Trade]) -> float:
     calibration = increases / max_increases
 
     # Shift to 0.5-1.0 scale (0.5 = random, 1.0 = perfect)
-    return 0.5 + (calibration * 0.5)
+    raw_score = 0.5 + (calibration * 0.5)
+
+    # Subtract expected random baseline (~0.75 raw → 0.0 adjusted)
+    # Random monotonic-increase counting with quartiles yields ~0.75;
+    # subtracting 0.25 centers random performance at 0.5
+    return max(0.0, min(1.0, raw_score - 0.25))
 
 
 # =============================================================================

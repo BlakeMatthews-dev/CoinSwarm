@@ -18,14 +18,39 @@ Usage:
         trades = engine.run(agent, w.to_dataset())
 """
 
+# type: ignore
+
 import math
 import random
+import typing
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, select, text
 
 from Fast_Swarm.Infrastructure.Models.market_data_models import BacktestWindow
+from Fast_Swarm.local_agents.core.canonical_periods import CANONICAL_PERIODS
+
+_datetime = datetime
+
+
+# Stub Window for type checking (will be redefined by full class below)
+class _WindowStub:
+    symbol: str
+    timeframe: str
+    start_ts: int
+    end_ts: int
+    regime: str = "random"
+
+
+# Connection is handled by Database.py async_session_maker
+
+
+# Forward declaration for type hints
+if typing.TYPE_CHECKING:
+
+    class Window:
+        pass
 
 
 def extend_pool(failures: list, seed: int | None = None) -> dict:
@@ -54,6 +79,7 @@ class Window:
     timeframe: str
     start_ts: int  # milliseconds
     end_ts: int  # milliseconds
+    regime: str = "random"  # NEW: crash, blowoff, bull, bear, recovery, sideways, random
 
     def to_dataset(self) -> dict:
         """Convert to dataset dict for engine.run() compatibility."""
@@ -68,6 +94,38 @@ class Window:
     def duration_days(self) -> float:
         """Window duration in days."""
         return (self.end_ts - self.start_ts) / (1000 * 60 * 60 * 24)
+
+
+def classify_window_regime(window: Window) -> str:
+    """
+    Classify a temporal window by regime type based on canonical periods.
+
+    Returns:
+        "crash" - If window overlaps with crash period (COVID, Luna, FTX)
+        "blowoff" - If window overlaps with ATH euphoria period
+        "bull" - If window is within parabolic bull run
+        "bear" - If window is within extended bear market
+        "recovery" - If window is post-crash bounce
+        "sideways" - If window is range-bound consolidation
+        "random" - If no canonical period overlap
+    """
+    for period_name, period_data in CANONICAL_PERIODS.items():
+        period_start = datetime.strptime(period_data["start"], "%Y-%m-%d").replace(tzinfo=UTC)
+        period_end = datetime.strptime(period_data["end"], "%Y-%m-%d").replace(tzinfo=UTC)
+        window_start = datetime.fromtimestamp(window.start_ts / 1000, tz=UTC)
+        window_end = datetime.fromtimestamp(window.end_ts / 1000, tz=UTC)
+
+        overlap_start = max(window_start, period_start)
+        overlap_end = min(window_end, period_end)
+
+        if overlap_end > overlap_start:
+            overlap_duration = (overlap_end - overlap_start).total_seconds()
+            window_duration = (window_end - window_start).total_seconds()
+
+            if overlap_duration / window_duration > 0.5:
+                return period_data["regime"]
+
+    return "random"
 
 
 # Timeframes to use (skip 6h - won't be backfilled)
@@ -177,7 +235,7 @@ async def refresh_data_ranges(conn_string: str | None = None) -> dict[tuple[str,
             for row in rows
             if row.start_ts is not None and row.end_ts is not None and row.timeframe != "6h"  # Skip 6h - sparse data
         }
-        _LAST_REFRESH = datetime.now()
+        _LAST_REFRESH = _datetime.now()
         return _DATA_RANGES
 
 
@@ -245,21 +303,36 @@ def generate_pool(seed: int = 42) -> list[Window]:
         anchor_duration = min_days
         if data_days >= anchor_duration:
             # Window starting at beginning
+            start_window = Window(
+                symbol=symbol,
+                timeframe=tf,
+                start_ts=int(data_start.timestamp() * 1000),
+                end_ts=int((data_start + timedelta(days=anchor_duration)).timestamp() * 1000),
+            )
             pair_windows.append(
                 Window(
-                    symbol=symbol,
-                    timeframe=tf,
-                    start_ts=int(data_start.timestamp() * 1000),
-                    end_ts=int((data_start + timedelta(days=anchor_duration)).timestamp() * 1000),
+                    symbol=start_window.symbol,
+                    timeframe=start_window.timeframe,
+                    start_ts=start_window.start_ts,
+                    end_ts=start_window.end_ts,
+                    regime=classify_window_regime(start_window),
                 )
             )
+
             # Window ending at end
+            end_window = Window(
+                symbol=symbol,
+                timeframe=tf,
+                start_ts=int((data_end - timedelta(days=anchor_duration)).timestamp() * 1000),
+                end_ts=int(data_end.timestamp() * 1000),
+            )
             pair_windows.append(
                 Window(
-                    symbol=symbol,
-                    timeframe=tf,
-                    start_ts=int((data_end - timedelta(days=anchor_duration)).timestamp() * 1000),
-                    end_ts=int(data_end.timestamp() * 1000),
+                    symbol=end_window.symbol,
+                    timeframe=end_window.timeframe,
+                    start_ts=end_window.start_ts,
+                    end_ts=end_window.end_ts,
+                    regime=classify_window_regime(end_window),
                 )
             )
 
@@ -274,12 +347,19 @@ def generate_pool(seed: int = 42) -> list[Window]:
             current_start = data_start
             while current_start + timedelta(days=duration_days) <= data_end:
                 end_dt = current_start + timedelta(days=duration_days)
+                temp_window = Window(
+                    symbol=symbol,
+                    timeframe=tf,
+                    start_ts=int(current_start.timestamp() * 1000),
+                    end_ts=int(end_dt.timestamp() * 1000),
+                )
                 pair_windows.append(
                     Window(
-                        symbol=symbol,
-                        timeframe=tf,
-                        start_ts=int(current_start.timestamp() * 1000),
-                        end_ts=int(end_dt.timestamp() * 1000),
+                        symbol=temp_window.symbol,
+                        timeframe=temp_window.timeframe,
+                        start_ts=temp_window.start_ts,
+                        end_ts=temp_window.end_ts,
+                        regime=classify_window_regime(temp_window),
                     )
                 )
                 current_start += timedelta(days=stride_days)
@@ -295,12 +375,19 @@ def generate_pool(seed: int = 42) -> list[Window]:
                 days_range = (max_start - data_start).days
                 if days_range > 0:
                     start_dt = data_start + timedelta(days=random.randint(0, days_range))
+                    temp_window = Window(
+                        symbol=symbol,
+                        timeframe=tf,
+                        start_ts=int(start_dt.timestamp() * 1000),
+                        end_ts=int(start_dt.timestamp() * 1000 + duration * 86400000),
+                    )
                     pair_windows.append(
                         Window(
-                            symbol=symbol,
-                            timeframe=tf,
-                            start_ts=int(start_dt.timestamp() * 1000),
-                            end_ts=int(start_dt.timestamp() * 1000 + duration * 86400000),
+                            symbol=temp_window.symbol,
+                            timeframe=temp_window.timeframe,
+                            start_ts=temp_window.start_ts,
+                            end_ts=temp_window.end_ts,
+                            regime=classify_window_regime(temp_window),
                         )
                     )
         else:
@@ -321,12 +408,19 @@ def generate_pool(seed: int = 42) -> list[Window]:
                 start_dt = data_start + timedelta(days=random.randint(0, days_range))
                 end_dt = start_dt + timedelta(days=duration_days)
 
+                temp_window = Window(
+                    symbol=symbol,
+                    timeframe=tf,
+                    start_ts=int(start_dt.timestamp() * 1000),
+                    end_ts=int(end_dt.timestamp() * 1000),
+                )
                 pair_windows.append(
                     Window(
-                        symbol=symbol,
-                        timeframe=tf,
-                        start_ts=int(start_dt.timestamp() * 1000),
-                        end_ts=int(end_dt.timestamp() * 1000),
+                        symbol=temp_window.symbol,
+                        timeframe=temp_window.timeframe,
+                        start_ts=temp_window.start_ts,
+                        end_ts=temp_window.end_ts,
+                        regime=classify_window_regime(temp_window),
                     )
                 )
 
@@ -403,7 +497,7 @@ def get_training_windows(count: int = 10, oos_days: int = 180, seed: int | None 
     if not _POOL:
         raise RuntimeError("Pool not generated. Call generate_pool() or initialize() first.")
 
-    cutoff_ts = int((datetime.utcnow() - timedelta(days=oos_days)).timestamp() * 1000)
+    cutoff_ts = int((_datetime.now(UTC) - timedelta(days=oos_days)).timestamp() * 1000)
     candidates = [w for w in _POOL if w.end_ts < cutoff_ts]
 
     if not candidates:
@@ -434,7 +528,7 @@ def get_oos_windows(
     if not _POOL:
         raise RuntimeError("Pool not generated. Call generate_pool() or initialize() first.")
 
-    cutoff_ts = int((datetime.utcnow() - timedelta(days=oos_days)).timestamp() * 1000)
+    cutoff_ts = int((_datetime.now(UTC) - timedelta(days=oos_days)).timestamp() * 1000)
     candidates = [w for w in _POOL if w.start_ts >= cutoff_ts]
 
     if timeframes:
@@ -923,9 +1017,6 @@ async def refresh_and_extend(conn_string: str | None = None) -> dict:
 
     from collections import defaultdict
 
-    # Store old data ranges to detect new data
-    _DATA_RANGES.copy()
-
     # Refresh data ranges from DB
     await refresh_data_ranges(conn_string)
 
@@ -933,7 +1024,7 @@ async def refresh_and_extend(conn_string: str | None = None) -> dict:
     failing_pairs = _get_failing_pairs()
 
     if not failing_pairs:
-        _LAST_REFRESH = datetime.now()
+        _LAST_REFRESH = _datetime.now()
         return {
             "status": "ok",
             "message": "All pairs meet targets",
@@ -973,7 +1064,7 @@ async def refresh_and_extend(conn_string: str | None = None) -> dict:
 
     # Add new windows to pool
     _POOL.extend(new_windows)
-    _LAST_REFRESH = datetime.now()
+    _LAST_REFRESH = _datetime.now()
 
     return {
         "status": "extended",
@@ -990,5 +1081,5 @@ def _sync_initialize_for_testing(data_ranges: dict[tuple[str, str], tuple[dateti
     """Synchronous initialization for testing (bypasses DB query)."""
     global _DATA_RANGES, _LAST_REFRESH
     _DATA_RANGES = data_ranges
-    _LAST_REFRESH = datetime.now()
+    _LAST_REFRESH = _datetime.now()
     generate_pool(seed=seed)

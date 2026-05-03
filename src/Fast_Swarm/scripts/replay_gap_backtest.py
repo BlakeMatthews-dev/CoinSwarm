@@ -81,7 +81,7 @@ async def main():
                 if fetched is None:
                     continue
 
-                metrics = await service.backtest_agent_on_windows(
+                _ = await service.backtest_agent_on_windows(
                     session,
                     fetched,
                     windows,

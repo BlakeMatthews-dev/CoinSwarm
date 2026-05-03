@@ -489,6 +489,8 @@ class TestEdgeCases:
 
     def test_none_trait_values_in_trading_params(self):
         """CONTRACT: None values in traits use defaults (0.5)."""
+        import pytest
+
         traits_with_none = {
             "risk_tolerance": None,
             "stop_loss_tightness": None,
@@ -498,24 +500,25 @@ class TestEdgeCases:
 
         params = get_trading_parameters(traits_with_none)
 
-        # Should use default 0.5 values
-        expected_pos = calculate_position_size(0.5)
-        expected_sl = calculate_stop_loss(0.5)
-        expected_tp = calculate_take_profit(0.5)
-
-        assert params["position_size_pct"] == expected_pos
-        assert params["stop_loss_pct"] == expected_sl
-        assert params["take_profit_pct"] == expected_tp
+        # position_size and take_profit use raw trait defaults (no noise)
+        assert params["position_size_pct"] == calculate_position_size(0.5)
+        assert params["take_profit_pct"] == calculate_take_profit(0.5)
+        # stop_loss_tightness is derived with ±0.05 noise; assert within noise band
+        assert params["stop_loss_pct"] == pytest.approx(calculate_stop_loss(0.5), abs=0.006)
 
     def test_missing_trait_keys_in_trading_params(self):
         """CONTRACT: Missing trait keys use defaults."""
+        import pytest
+
         empty_traits = {}
         params = get_trading_parameters(empty_traits)
 
-        # Should use default 0.5 values
+        # position_size and take_profit use raw trait defaults (no noise)
         assert params["position_size_pct"] == calculate_position_size(0.5)
-        assert params["stop_loss_pct"] == calculate_stop_loss(0.5)
         assert params["take_profit_pct"] == calculate_take_profit(0.5)
+        # stop_loss_tightness is derived from risk_tolerance with ±0.05 noise,
+        # so exact equality fails. Assert it lands within the ±noise band.
+        assert params["stop_loss_pct"] == pytest.approx(calculate_stop_loss(0.5), abs=0.006)
 
     def test_float_precision(self):
         """CONTRACT: Results have reasonable float precision."""

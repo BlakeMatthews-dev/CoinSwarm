@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ...Database import get_session
@@ -9,11 +9,70 @@ router = APIRouter(prefix="/agents", tags=["Agents"])
 
 
 @router.get("", response_model=list[Agent])
-async def read_agents(skip: int = 0, limit: int = 100, session: AsyncSession = Depends(get_session)):
+async def read_agents(
+    skip: int = 0,
+    limit: int = Query(100, ge=1, le=1000),
+    sort_by: str = Query("fitness_score", description="Column to sort by"),
+    sort_dir: str = Query("desc", description="Sort direction: asc or desc"),
+    live_status: str | None = Query(None, description="Filter by live_status"),
+    min_generation: int | None = Query(None, description="Minimum generation"),
+    min_level: int | None = Query(None, description="Minimum level"),
+    min_fitness: float | None = Query(None, description="Minimum fitness score"),
+    min_backtests: int | None = Query(None, description="Minimum backtest count"),
+    session: AsyncSession = Depends(get_session),
+):
     """
-    Get all active agents.
+    Get agents with sorting, filtering, and pagination.
+
+    Returns a list of agents. Use the query parameters to sort by any column,
+    filter by live_status/generation/level/fitness/backtests, and paginate.
     """
-    return await agent_service.get_all_agents(session, limit=limit, offset=skip)
+    from Fast_Swarm.Agents.Models.agent_models import AgentLiveStatus
+
+    ls_value = None
+    if live_status:
+        try:
+            ls_value = AgentLiveStatus(live_status)
+        except ValueError:
+            pass
+
+    result = await agent_service.get_all_agents(
+        session,
+        limit=limit,
+        offset=skip,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        live_status=ls_value,
+        min_generation=min_generation,
+        min_level=min_level,
+        min_fitness=min_fitness,
+        min_backtests=min_backtests,
+    )
+    return result["agents"]
+
+
+@router.get("/count")
+async def get_agent_count(
+    live_status: str | None = Query(None),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get total agent count for pagination."""
+    from Fast_Swarm.Agents.Models.agent_models import AgentLiveStatus
+
+    ls_value = None
+    if live_status:
+        try:
+            ls_value = AgentLiveStatus(live_status)
+        except ValueError:
+            pass
+
+    result = await agent_service.get_all_agents(
+        session,
+        limit=1,
+        offset=0,
+        live_status=ls_value,
+    )
+    return {"count": result["total_count"]}
 
 
 @router.get("/stats/average")
@@ -27,7 +86,9 @@ async def get_average_agent_stats(session: AsyncSession = Depends(get_session)):
 
 
 @router.get("/top-by-regime/{regime}")
-async def get_top_agents_by_regime(regime: str, limit: int = 20, session: AsyncSession = Depends(get_session)):
+async def get_top_agents_by_regime(
+    regime: str, limit: int = Query(20, ge=1, le=100), session: AsyncSession = Depends(get_session)
+):
     """
     Get top performing agents for a specific regime.
 

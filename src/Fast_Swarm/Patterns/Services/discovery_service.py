@@ -12,6 +12,7 @@ Utilities are now local to Fast_Swarm (no external path dependencies).
 
 # Import local utilities (ported from Coinswarm-1/local-utilities)
 import contextlib
+from datetime import UTC
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -370,7 +371,7 @@ def _apply_result_to_pattern(pattern, result: dict):
 
     pattern.total_runs = (pattern.total_runs or 0) + result.get("runs", 1)
     pattern.periods_tested = (pattern.periods_tested or 0) + result.get("runs", 1)
-    pattern.last_backtest_at = datetime.utcnow()
+    pattern.last_backtest_at = datetime.now(UTC)
 
 
 class PatternDiscoveryService:

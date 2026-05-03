@@ -1,11 +1,12 @@
 import asyncio
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...Database import get_session
+from ...Dependencies import robustness_service, stream_manager
 from ..Models.crucible_models import CrucibleEntry, Wisdom
 from ..Services.crucible_entry_service import CrucibleEntryService
 from ..Services.crucible_test_service import CrucibleTestService
@@ -67,7 +68,7 @@ async def run_all_pending_crucible_tests(session: AsyncSession = Depends(get_ses
 
 
 @router.get("/wisdom/latest", response_model=list[Wisdom])
-async def get_latest_wisdom(limit: int = 5, session: AsyncSession = Depends(get_session)):
+async def get_latest_wisdom(limit: int = Query(5, ge=1, le=50), session: AsyncSession = Depends(get_session)):
     """Get the latest distilled wisdom from the swarm."""
     return await wisdom_service.get_latest_wisdom(session, limit)
 
@@ -80,7 +81,7 @@ async def get_latest_wisdom(limit: int = 5, session: AsyncSession = Depends(get_
 @router.get("/memory/{agent_id}", tags=["Memory"])
 async def get_agent_memories(
     agent_id: str,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=500),
     memory_type: str | None = None,
     session: AsyncSession = Depends(get_session),
 ):
@@ -173,36 +174,59 @@ async def get_weak_memories(
     ]
 
 
+_CRUCIBLE_REGIME_KEYS = frozenset(
+    {"crash", "blowoff", "recovery", "bull", "bear", "sideways", "volatile", "random"}
+)
+
+
 @router.get("/crucible/leaderboard", tags=["Crucible"])
 async def get_crucible_leaderboard(
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=100),
+    regime: str | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     """
-    Get the Crucible leaderboard - top performing agents who completed Crucible.
+    Crucible leaderboard -- 9 dimensions.
 
-    Returns agents ranked by overall fitness from Crucible tests, including
-    their wisdom contributions and regime performance breakdown.
+    Default (no ?regime=): overall leaderboard ranked by final dollar balance
+    after the full Phase 1 + Phase 2 gauntlet ($100k start, no resets).
+
+    ?regime=<name>: sub-leaderboard ranked by ROI% during that regime's
+    canonical periods.  Valid: crash, blowoff, recovery, bull, bear,
+    sideways, volatile, random.
     """
+    from fastapi import HTTPException
     from sqlalchemy import text
 
+    if regime and regime not in _CRUCIBLE_REGIME_KEYS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"regime must be one of {sorted(_CRUCIBLE_REGIME_KEYS)}",
+        )
+
+    if regime:
+        order_sql = f"(ce.regime_scores->'{regime}')::numeric DESC NULLS LAST"
+    else:
+        order_sql = "ce.current_balance DESC NULLS LAST"
+
     result = await session.execute(
-        text("""
+        text(f"""
             SELECT
                 ce.agent_id,
                 ce.level_at_entry,
+                ce.current_balance,
                 ce.overall_fitness,
                 ce.regime_scores,
                 ce.completed_at,
-                a.name as agent_name,
+                a.name  AS agent_name,
                 a.generation,
-                w.title as wisdom_title,
-                w.id as wisdom_id
+                w.title AS wisdom_title,
+                w.id    AS wisdom_id
             FROM crucible_entries ce
             LEFT JOIN agents a ON ce.agent_id = a.agent_id
             LEFT JOIN wisdom w ON w.crucible_entry_id = ce.id
             WHERE ce.status = 'completed'
-            ORDER BY ce.overall_fitness DESC
+            ORDER BY {order_sql}
             LIMIT :limit
         """),
         {"limit": limit},
@@ -213,14 +237,20 @@ async def get_crucible_leaderboard(
         {
             "rank": idx + 1,
             "agent_id": row[0],
-            "agent_name": row[5],
+            "agent_name": row[6],
             "level": row[1],
-            "generation": row[6],
-            "fitness": float(row[2]) if row[2] else 0,
-            "regime_scores": row[3] or {},
-            "completed_at": row[4].isoformat() if row[4] else None,
-            "wisdom_title": row[7],
-            "wisdom_id": row[8],
+            "generation": row[7],
+            "score": (
+                float((row[4] or {}).get(regime, 0))
+                if regime
+                else float(row[2] or 0)
+            ),
+            "final_balance": float(row[2] or 0),
+            "overall_roi_pct": float(row[3] or 0),
+            "regime_scores": row[4] or {},
+            "completed_at": row[5].isoformat() if row[5] else None,
+            "wisdom_title": row[8],
+            "wisdom_id": row[9],
         }
         for idx, row in enumerate(rows)
     ]
@@ -231,8 +261,6 @@ async def get_system_health():
     """Get status of background collectors and streams."""
     # Get stream status - convert any non-serializable objects
     import math
-
-    from ...Dependencies import robustness_service, stream_manager
 
     try:
         streams_status = {}
@@ -252,11 +280,27 @@ async def get_system_health():
     except Exception as e:
         streams_status = {"error": str(e)}
 
+    import os
+    import socket
+
+    pg_host = os.environ.get("POSTGRES_HOST", "localhost")
+    pg_port = int(os.environ.get("POSTGRES_PORT", "5440"))
+    try:
+        with socket.create_connection((pg_host, pg_port), timeout=1.0):
+            db_reachable = True
+    except OSError:
+        db_reachable = False
+
     return {
         "streams": streams_status,
         "robustness": {
             "is_running": robustness_service._running,
             "nightly_hours": list(robustness_service._nightly_hours),  # Convert range to list
+        },
+        "database": {
+            "host": pg_host,
+            "port": pg_port,
+            "reachable": db_reachable,
         },
     }
 
@@ -264,15 +308,16 @@ async def get_system_health():
 @router.post("/robustness/trigger_chaos")
 async def trigger_chaos_test():
     """Manually trigger a random chaos validation test."""
-    from ...Dependencies import robustness_service
-
     if not robustness_service._test_registry:
         raise HTTPException(status_code=400, detail="No tests registered")
 
     import random
 
     test_func = random.choice(robustness_service._test_registry)
-    await test_func()
+    try:
+        await test_func()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {"message": f"Triggered {test_func.__name__}"}
 
 
@@ -483,8 +528,6 @@ async def event_stream():
 
     async def generate():
         import math
-
-        from ...Dependencies import stream_manager
 
         while True:
             try:

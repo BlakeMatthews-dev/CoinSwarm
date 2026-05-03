@@ -95,6 +95,7 @@ class TradeRecord:
     decision_zone: str = "execute"
     ai_consulted: bool = False
     ai_decision: str | None = None
+    pattern_name: str | None = None
     created_at: int = 0
 
 

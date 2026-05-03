@@ -181,12 +181,12 @@ def _vectorized_enrich(df: pd.DataFrame) -> pd.DataFrame:
     if "bb_upper" in df.columns and "bb_lower" in df.columns:
         bb_upper = df["bb_upper"].astype(float)
         bb_lower = df["bb_lower"].astype(float)
-        df["price_at_bb_upper"] = (close >= bb_upper * 0.98).astype(int)
-        df["price_at_bb_lower"] = (close <= bb_lower * 1.02).astype(int)
+        df["price_at_bb_upper"] = (close >= bb_upper).astype(int)
+        df["price_at_bb_lower"] = (close <= bb_lower).astype(int)
 
     if "bb_width" in df.columns:
         bb_width = df["bb_width"].astype(float)
-        df["bb_squeeze"] = (bb_width < bb_width.rolling(20, min_periods=1).mean() * 0.5).astype(int)
+        df["bb_squeeze"] = (bb_width < 0.05).astype(int)
 
     # Volume conditions
     if "volume" in df.columns and "volume_sma_20" in df.columns:
@@ -404,6 +404,14 @@ class LazyCandleCache:
 
         # Return a copy to prevent concurrent modification
         return df.copy()
+
+    def items(self):
+        """Iterate over (key, DataFrame) pairs for all cached entries."""
+        return self._cache.items()
+
+    def keys(self):
+        """Return all cached keys."""
+        return self._cache.keys()
 
     async def get_async(self, cache_key: str, default=None) -> "pd.DataFrame":
         """

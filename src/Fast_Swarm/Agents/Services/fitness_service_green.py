@@ -199,13 +199,14 @@ def calculate_fitness(
     specialist_metrics.alpha_pct = benchmark_pct
     specialist_metrics.exit_efficiency = exit_efficiency
 
-    # Out-of-regime metrics: conservative defaults (full 35 risk pts)
-    # When regime-split data is unavailable, assume agent is disciplined
+    # Out-of-regime metrics: use actual aggregate data, not zero defaults.
+    # When regime-split data is unavailable, use the overall trade metrics
+    # so the agent doesn't get free risk-discipline points.
     out_of_regime_metrics = _SpecialistMetrics(
-        exposure=0.0,
-        max_drawdown_pct=0.0,
-        risk_of_ruin=0.0,
-        max_consecutive_losses=0,
+        exposure=specialist_metrics.exposure,
+        max_drawdown_pct=specialist_metrics.max_drawdown_pct,
+        risk_of_ruin=specialist_metrics.risk_of_ruin,
+        max_consecutive_losses=specialist_metrics.max_consecutive_losses,
     )
 
     # Signal quality trades

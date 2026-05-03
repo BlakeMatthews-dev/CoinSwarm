@@ -62,7 +62,7 @@ class RobustnessService:
 
     async def validate_economic_assumptions(self):
         """EDD: Run pytest on economic assumptions file."""
-        from .test_runner_service import TestRunnerService
+        from .pytest_orchestrator import TestRunnerService
 
         runner = TestRunnerService()
         result = await runner.run_specific_test("test_economic_assumptions.py")

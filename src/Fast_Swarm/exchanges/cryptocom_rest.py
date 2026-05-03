@@ -9,15 +9,55 @@ UAT Sandbox: https://uat-api.3ona.co/exchange/v1/{method}
 Authentication: API Key + HMAC-SHA256 signature
 """
 
+import asyncio
 import hashlib
 import hmac
 import logging
 import time
+from dataclasses import dataclass
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+# Floor used only when the exchange returns zero/null min_notional for a symbol.
+# Per-symbol min_notional from the exchange is the source of truth otherwise.
+_DEFAULT_MIN_NOTIONAL_USD = Decimal("10.0")
+
+
+class TransientError(Exception):
+    """Raised when a transient (retryable) exchange error occurs."""
+
+    pass
+
+
+class OrderRejectedError(Exception):
+    """Raised when the exchange permanently rejects an order.
+
+    Permanent rejections (e.g. INVALID_QUANTITY, MIN_NOTIONAL_NOT_MET,
+    INSUFFICIENT_BALANCE) cannot be cured by retrying. Callers should
+    treat this as a terminal outcome for the order and surface the
+    exchange-supplied code/message to the operator.
+    """
+
+    def __init__(self, code: int, message: str, raw: dict):
+        self.code = code
+        self.message = message
+        self.raw = raw
+        super().__init__(f"OrderRejectedError(code={code}): {message}")
+
+
+@dataclass(frozen=True)
+class InstrumentMeta:
+    """Per-symbol exchange precision and minimums for safe order construction."""
+
+    symbol: str
+    quantity_decimals: int
+    price_decimals: int
+    min_quantity: Decimal
+    min_notional_usd: Decimal
 
 
 class CryptoComRESTClient:
@@ -65,6 +105,12 @@ class CryptoComRESTClient:
             timeout=timeout,
             headers={"Content-Type": "application/json"},
         )
+
+        # Per-symbol exchange-declared precision metadata. Populated by
+        # load_instrument_meta() at startup and refreshed periodically.
+        # Orders cannot be placed until _instrument_meta_ready is set.
+        self._instrument_meta: dict[str, InstrumentMeta] = {}
+        self._instrument_meta_ready: asyncio.Event = asyncio.Event()
 
     async def close(self):
         """Close the HTTP client."""
@@ -164,6 +210,71 @@ class CryptoComRESTClient:
             logger.error("Crypto.com request error: %s", e)
             return {"error": "request_error", "message": str(e)}
 
+    _TRANSIENT_ERRORS = frozenset(
+        {
+            "http_error",
+            "request_error",
+            "429",
+            "502",
+            "503",
+            "timeout",
+            "rate_limit",
+        }
+    )
+
+    async def _signed_request_with_retry(
+        self,
+        method: str,
+        params: dict | None = None,
+        max_retries: int = 3,
+    ) -> dict:
+        """Signed request with exponential backoff retry for transient errors."""
+        last_result = None
+
+        for attempt in range(max_retries):
+            result = await self._signed_request(method, params)
+
+            if not isinstance(result, dict) or "error" not in result:
+                return result
+
+            error_code = result.get("error", "")
+            if error_code not in self._TRANSIENT_ERRORS:
+                # Numeric error codes (e.g. "10001") are permanent rejections
+                # from the exchange. Raise a typed error so callers cannot
+                # accidentally treat them as a successful response. Non-numeric
+                # non-transient strings fall through to the dict-return path
+                # to preserve compatibility with unrecognised failure modes.
+                try:
+                    numeric_code = int(error_code)
+                except (TypeError, ValueError):
+                    return result
+                raise OrderRejectedError(
+                    code=numeric_code,
+                    message=str(result.get("message", "")),
+                    raw=result,
+                )
+
+            last_result = result
+            backoff = min(2**attempt, 8)
+            logger.warning(
+                "[Exchange] Attempt %d/%d failed (error=%s). Retrying in %ds",
+                attempt + 1,
+                max_retries,
+                error_code,
+                backoff,
+            )
+            await asyncio.sleep(backoff)
+
+        if last_result is not None:
+            logger.error(
+                "[Exchange] All %d attempts exhausted for %s",
+                max_retries,
+                method,
+            )
+            return last_result
+
+        return {"error": "retry_exhausted", "message": f"All {max_retries} attempts failed for {method}"}
+
     async def _public_request(self, method: str, params: dict | None = None) -> dict:
         """
         Make a public (unauthenticated) request.
@@ -213,7 +324,11 @@ class CryptoComRESTClient:
         Returns:
             Dict mapping asset symbol to available balance
         """
-        result = await self._signed_request("private/user-balance")
+        try:
+            result = await self._signed_request_with_retry("private/user-balance")
+        except OrderRejectedError as e:
+            logger.error("Failed to get balance: %s", e)
+            return {}
 
         if "error" in result:
             logger.error("Failed to get balance: %s", result.get("message"))
@@ -242,7 +357,7 @@ class CryptoComRESTClient:
         Returns:
             List of position dicts with symbol, side, size, entry_price
         """
-        result = await self._signed_request("private/get-positions")
+        result = await self._signed_request_with_retry("private/get-positions")
 
         if "error" in result:
             logger.error("Failed to get positions: %s", result.get("message"))
@@ -272,42 +387,72 @@ class CryptoComRESTClient:
         symbol: str,
         side: str,
         size: float,
+        client_oid: str,
+        *,
+        reference_price: float | None = None,
     ) -> dict:
         """
-        Place a market order.
+        Place a market order with pre-flight precision and minimums enforcement.
 
         Args:
             symbol: Instrument name (e.g., 'BTCUSD-PERP')
             side: 'buy' or 'sell'
             size: Order size in base currency
+            client_oid: Caller-generated idempotency key. The exchange dedupes
+                duplicate submissions of the same client_oid. Generate this
+                ONCE per order intent before calling, and pass the same value
+                on every retry path. Mismatch on the response raises
+                ``OrderRejectedError(code=99999)``.
+            reference_price: Optional. If provided, used for the pre-flight
+                ``size * price >= min_notional`` check. When None, only the
+                min_quantity check is enforced; the notional check is skipped
+                because market-order fill price is unknown until execution.
+
+        Raises:
+            OrderRejectedError: if instrument cache not loaded, symbol unknown,
+                quantized size below min_quantity, (with reference_price)
+                notional below min_notional_usd, or response client_oid
+                does not echo the sent client_oid.
 
         Returns:
             Order result dict with order_id, status, etc.
         """
+        quantized_size, quantized_price = self.quantize_order(
+            symbol,
+            size,
+            reference_price if reference_price is not None else 0,
+        )
+        # Skip notional check when no reference price was given.
+        self._validate_min_order(
+            symbol,
+            quantized_size,
+            quantized_price if reference_price is not None else None,
+        )
+
         params = {
             "instrument_name": symbol,
             "side": side.upper(),
             "type": "MARKET",
+            "quantity": str(quantized_size),
+            "client_oid": client_oid,
         }
 
-        # Crypto.com uses 'quantity' for sells, 'notional' for buys
-        # We'll use quantity for both since we specify base currency size
-        params["quantity"] = str(size)
-
-        result = await self._signed_request("private/create-order", params)
+        result = await self._signed_request_with_retry("private/create-order", params)
 
         if "error" in result:
             return result
 
+        self._assert_client_oid_echo(result, client_oid)
+
         return {
             "order_id": result.get("order_id"),
-            "client_oid": result.get("client_oid"),
+            "client_oid": client_oid,
             "symbol": symbol,
             "side": side,
-            "size": size,
+            "size": float(quantized_size),
             "price": float(result.get("avg_price", 0)) if result.get("avg_price") else 0,
             "status": result.get("status", "submitted"),
-            "commission": 0,  # Calculated separately if needed
+            "commission": 0,
         }
 
     async def place_limit_order(
@@ -316,22 +461,33 @@ class CryptoComRESTClient:
         side: str,
         size: float,
         price: float,
+        client_oid: str,
         time_in_force: str = "GTC",
     ) -> dict:
         """
-        Place a limit order.
+        Place a limit order with pre-flight precision and minimums enforcement.
 
         Args:
             symbol: Instrument name
             side: 'buy' or 'sell'
             size: Order size in base currency
             price: Limit price
+            client_oid: Caller-generated idempotency key. See
+                ``place_market_order`` for full semantics. Required.
             time_in_force: GTC, IOC, FOK
+
+        Raises:
+            OrderRejectedError: if instrument cache not loaded, symbol unknown,
+                quantized size below min_quantity, quantized notional below
+                min_notional_usd, or response client_oid does not echo the
+                sent client_oid.
 
         Returns:
             Order result dict
         """
-        # Map common TIF to crypto.com format
+        quantized_size, quantized_price = self.quantize_order(symbol, size, price)
+        self._validate_min_order(symbol, quantized_size, quantized_price)
+
         tif_map = {
             "GTC": "GOOD_TILL_CANCEL",
             "IOC": "IMMEDIATE_OR_CANCEL",
@@ -342,26 +498,130 @@ class CryptoComRESTClient:
             "instrument_name": symbol,
             "side": side.upper(),
             "type": "LIMIT",
-            "price": str(price),
-            "quantity": str(size),
+            "price": str(quantized_price),
+            "quantity": str(quantized_size),
             "time_in_force": tif_map.get(time_in_force.upper(), "GOOD_TILL_CANCEL"),
+            "client_oid": client_oid,
         }
 
-        result = await self._signed_request("private/create-order", params)
+        result = await self._signed_request_with_retry("private/create-order", params)
 
         if "error" in result:
             return result
 
+        self._assert_client_oid_echo(result, client_oid)
+
         return {
             "order_id": result.get("order_id"),
-            "client_oid": result.get("client_oid"),
+            "client_oid": client_oid,
             "symbol": symbol,
             "side": side,
-            "size": size,
-            "price": price,
+            "size": float(quantized_size),
+            "price": float(quantized_price),
             "status": result.get("status", "submitted"),
             "commission": 0,
         }
+
+    async def place_stop_loss_order(
+        self,
+        symbol: str,
+        side: str,
+        size: float,
+        trigger_price: float,
+        client_oid: str,
+        *,
+        ref_price_type: str = "MARK_PRICE",
+    ) -> dict:
+        """
+        Place an exchange-side stop-loss (market-on-trigger) order.
+
+        Used to attach protective stops to open positions so process death
+        does not equal naked exposure. STOP_LOSS (not STOP_LIMIT) because
+        when a stop triggers you want execution certainty, not price
+        certainty — accepting worse slippage beats no fill.
+
+        Args:
+            symbol: Instrument name (e.g., 'BTCUSD-PERP')
+            side: 'buy' or 'sell' — must be opposite of the position
+                being protected (sell to close a long, buy to close a short).
+            size: Order size in base currency. Should match the position's
+                ``filled_size`` (post-EXEC-2), not the requested size.
+            trigger_price: Price at which the market order is triggered.
+                For a long, this is the floor (entry * (1 - stop_loss_pct));
+                for a short, the ceiling (entry * (1 + stop_loss_pct)).
+            client_oid: Idempotency key. Per spec, derive from the entry's
+                client_oid: ``f"{entry_client_oid}-stop"`` so reconciliation
+                can re-bind the stop to its position on restart.
+            ref_price_type: Reference price source for the trigger.
+                MARK_PRICE is preferred for perps (more stable than LAST);
+                LAST_PRICE for spot.
+
+        Raises:
+            OrderRejectedError: same set as place_*_order, plus the case
+                where the trigger price falls below current bid (long) /
+                above current ask (short) — the exchange rejects and the
+                caller should close the position immediately.
+
+        Returns:
+            Order result dict with order_id, trigger_price, type='stop_loss'.
+        """
+        quantized_size, quantized_trigger = self.quantize_order(symbol, size, trigger_price)
+        # Min-quantity matters; min-notional check uses the trigger price as
+        # the reference (it's the price the order would execute *near* on
+        # trigger; the actual fill could be worse).
+        self._validate_min_order(symbol, quantized_size, quantized_trigger)
+
+        params = {
+            "instrument_name": symbol,
+            "side": side.upper(),
+            "type": "STOP_LOSS",
+            "quantity": str(quantized_size),
+            "ref_price": str(quantized_trigger),
+            "ref_price_type": ref_price_type,
+            "client_oid": client_oid,
+        }
+
+        result = await self._signed_request_with_retry("private/create-order", params)
+
+        if "error" in result:
+            return result
+
+        self._assert_client_oid_echo(result, client_oid)
+
+        return {
+            "order_id": result.get("order_id"),
+            "client_oid": client_oid,
+            "symbol": symbol,
+            "side": side,
+            "size": float(quantized_size),
+            "trigger_price": float(quantized_trigger),
+            "type": "stop_loss",
+            "ref_price_type": ref_price_type,
+            "status": result.get("status", "submitted"),
+        }
+
+    @staticmethod
+    def _assert_client_oid_echo(result: dict, sent: str) -> None:
+        """
+        Confirm the exchange echoed back the client_oid we sent.
+
+        A mismatch means we cannot trust the response — possible causes
+        are crossed responses (proxy/CDN bug), wrong endpoint, or an
+        exchange-side idempotency violation. Code 99999 is outside the
+        Crypto.com documented error range so operators see at a glance
+        that this came from us, not from the exchange.
+
+        The exchange may legitimately omit client_oid on minimal
+        responses; we treat ``None``/missing as "no claim was made"
+        and pass through, only failing on an explicit mismatch.
+        """
+        echoed = result.get("client_oid")
+        if echoed is not None and echoed != sent:
+            raise OrderRejectedError(
+                code=99999,
+                message=f"client_oid mismatch: sent {sent!r}, exchange echoed {echoed!r}",
+                raw=result,
+            )
 
     async def cancel_order(self, order_id: str, symbol: str) -> bool:
         """
@@ -375,7 +635,11 @@ class CryptoComRESTClient:
             True if cancelled successfully
         """
         params = {"order_id": order_id}
-        result = await self._signed_request("private/cancel-order", params)
+        try:
+            result = await self._signed_request_with_retry("private/cancel-order", params)
+        except OrderRejectedError as e:
+            logger.error("Failed to cancel order %s: %s", order_id, e)
+            return False
 
         if "error" in result:
             logger.error("Failed to cancel order %s: %s", order_id, result.get("message"))
@@ -395,7 +659,7 @@ class CryptoComRESTClient:
             Order status dict
         """
         params = {"order_id": order_id}
-        result = await self._signed_request("private/get-order-detail", params)
+        result = await self._signed_request_with_retry("private/get-order-detail", params)
 
         if "error" in result:
             return result
@@ -474,7 +738,7 @@ class CryptoComRESTClient:
         if symbol:
             params["instrument_name"] = symbol
 
-        result = await self._signed_request("private/get-open-orders", params)
+        result = await self._signed_request_with_retry("private/get-open-orders", params)
 
         if "error" in result:
             return []
@@ -510,7 +774,7 @@ class CryptoComRESTClient:
         if symbol:
             params["instrument_name"] = symbol
 
-        result = await self._signed_request("private/cancel-all-orders", params)
+        result = await self._signed_request_with_retry("private/cancel-all-orders", params, max_retries=5)
 
         if "error" in result:
             return 0
@@ -521,20 +785,22 @@ class CryptoComRESTClient:
         """
         Close entire position for a symbol using market order.
 
+        Delegates to get_positions() + place_market_order() so the position
+        parser stays single-sourced and the public surface area is patchable
+        in tests.
+
         Args:
             symbol: Instrument name
 
         Returns:
-            Order result dict
+            Order result dict (shape produced by place_market_order)
         """
-        # Get current position
         positions = await self.get_positions()
         position = next((p for p in positions if p["symbol"] == symbol), None)
 
         if not position:
             return {"error": "no_position", "message": f"No open position for {symbol}"}
 
-        # Place closing order
         close_side = "sell" if position["side"] == "long" else "buy"
         return await self.place_market_order(symbol, close_side, position["size"])
 
@@ -555,6 +821,146 @@ class CryptoComRESTClient:
             return []
 
         return result.get("data", [])
+
+    async def load_instrument_meta(self) -> int:
+        """
+        Fetch and cache per-symbol precision and minimums from the exchange.
+
+        Must be called once at startup before any order-placement method.
+        Sets ``_instrument_meta_ready`` so callers can ``await`` readiness
+        instead of polling. Safe to call again to refresh; the prior cache
+        is kept on transient fetch failure (empty response) so a flaky
+        public endpoint does not wedge live trading.
+
+        Returns:
+            Number of instruments cached.
+        """
+        raw = await self.get_instruments()
+        if not raw:
+            logger.warning(
+                "load_instrument_meta: get_instruments returned empty; keeping prior cache (size=%d)",
+                len(self._instrument_meta),
+            )
+            return len(self._instrument_meta)
+
+        new_cache: dict[str, InstrumentMeta] = {}
+        for inst in raw:
+            symbol = inst.get("symbol") or inst.get("instrument_name")
+            if not symbol:
+                continue
+            try:
+                qd = int(inst.get("quantity_decimals", 0))
+                pd = int(inst.get("price_decimals", 0))
+                min_q = Decimal(str(inst.get("min_quantity", "0")))
+                min_n_raw = inst.get("min_notional_usd")
+                if min_n_raw is None:
+                    min_n_raw = inst.get("min_notional", "0")
+                min_n = Decimal(str(min_n_raw))
+                # Floor to default only when exchange returns zero/negative —
+                # never silently drop the per-symbol value when present.
+                if min_n <= 0:
+                    min_n = _DEFAULT_MIN_NOTIONAL_USD
+            except (ValueError, TypeError, InvalidOperation) as e:
+                logger.warning("load_instrument_meta: skipping malformed instrument %s: %s", symbol, e)
+                continue
+
+            new_cache[symbol] = InstrumentMeta(
+                symbol=symbol,
+                quantity_decimals=qd,
+                price_decimals=pd,
+                min_quantity=min_q,
+                min_notional_usd=min_n,
+            )
+
+        self._instrument_meta = new_cache
+        self._instrument_meta_ready.set()
+        logger.info("load_instrument_meta: cached precision for %d symbols", len(new_cache))
+        return len(new_cache)
+
+    def quantize_order(
+        self,
+        symbol: str,
+        size: "Decimal | float | str",
+        price: "Decimal | float | str",
+    ) -> tuple[Decimal, Decimal]:
+        """
+        Quantize an order's size and price to the symbol's exchange-declared precision.
+
+        Uses ROUND_DOWN unconditionally: rounding up could push us over an
+        exchange precision limit (INVALID_QUANTITY) or, on a sell, exceed
+        held inventory (INSUFFICIENT_QUANTITY). Conservative rounding turns
+        a near-miss into a fill at one tick less rather than a hard reject.
+
+        Raises:
+            OrderRejectedError(code=10001) if the instrument cache has not
+            been loaded yet, or if the symbol is not in the cache (delisted,
+            typo, or new symbol not yet refreshed).
+        """
+        if not self._instrument_meta_ready.is_set():
+            raise OrderRejectedError(
+                code=10001,
+                message="instrument metadata not loaded — refusing to submit until cache is populated",
+                raw={"symbol": symbol},
+            )
+        meta = self._instrument_meta.get(symbol)
+        if meta is None:
+            raise OrderRejectedError(
+                code=10001,
+                message=f"symbol {symbol!r} not in instrument cache",
+                raw={"symbol": symbol, "cache_size": len(self._instrument_meta)},
+            )
+
+        size_d = size if isinstance(size, Decimal) else Decimal(str(size))
+        price_d = price if isinstance(price, Decimal) else Decimal(str(price))
+
+        qty_step = Decimal(10) ** -meta.quantity_decimals
+        price_step = Decimal(10) ** -meta.price_decimals
+        return (
+            size_d.quantize(qty_step, rounding=ROUND_DOWN),
+            price_d.quantize(price_step, rounding=ROUND_DOWN),
+        )
+
+    def _validate_min_order(
+        self,
+        symbol: str,
+        size: Decimal,
+        price: Decimal | None,
+    ) -> None:
+        """
+        Pre-flight: reject orders below the symbol's min_quantity or min_notional.
+
+        The notional check is skipped when ``price`` is None (market orders
+        without a reference price); only min_quantity is enforced in that
+        case. Callers that want notional enforcement on market orders should
+        pass a reference price (e.g. the agent's suggested_price).
+        """
+        meta = self._instrument_meta.get(symbol)
+        if meta is None:
+            raise OrderRejectedError(
+                code=10001,
+                message=f"symbol {symbol!r} not in instrument cache",
+                raw={"symbol": symbol},
+            )
+        if size < meta.min_quantity:
+            raise OrderRejectedError(
+                code=10001,
+                message=f"size {size} below min_quantity {meta.min_quantity} for {symbol}",
+                raw={"symbol": symbol, "size": str(size), "min_quantity": str(meta.min_quantity)},
+            )
+        if price is not None:
+            notional = size * price
+            if notional < meta.min_notional_usd:
+                raise OrderRejectedError(
+                    code=10001,
+                    message=(
+                        f"notional {notional} below min_notional {meta.min_notional_usd} for {symbol}"
+                    ),
+                    raw={
+                        "symbol": symbol,
+                        "notional": str(notional),
+                        "min_notional": str(meta.min_notional_usd),
+                    },
+                )
 
     def get_status(self) -> dict[str, Any]:
         """Get client status."""

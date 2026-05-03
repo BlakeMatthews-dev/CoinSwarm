@@ -11,13 +11,18 @@ Supports:
 - Rate limiting to avoid API bans
 """
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 
-import ccxt.async_support as ccxt
+try:
+    import ccxt.async_support as ccxt
+except ImportError:
+    ccxt = None  # type: ignore[assignment]
 from sqlalchemy import func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -691,6 +696,6 @@ async def startup_backfill(
         logger.info(f"Backfill complete: {total:,} total candles inserted")
 
     if background:
-        asyncio.create_task(_run())  # noqa: RUF006
+        asyncio.create_task(_run())
     else:
         await _run()

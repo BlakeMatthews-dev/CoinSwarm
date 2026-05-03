@@ -9,11 +9,12 @@ Provides:
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import desc, select
 
+from ..Models.coach_models import ELO_MAX, ELO_MIN
 from ..Models.governance_models import Committee, CommitteeDecision, CommitteeVote
 
 # =============================================================================
@@ -282,12 +283,25 @@ async def update_elo_from_outcome(
     if not decision:
         return {}
 
-    # Get votes for this decision's timestamp
-    votes = await get_votes_for_timestamp(
-        session,
-        decision.committee_id,
-        decision.decided_at,  # Use decided_at as proxy for candle_timestamp
+    # Get votes cast for this committee around the decision time.
+    # CommitteeDecision has no candle_timestamp field, so we look for votes
+    # whose voted_at falls within a short window before the decision was recorded.
+    votes_result = await session.exec(
+        select(CommitteeVote).where(
+            CommitteeVote.committee_id == decision.committee_id,
+            CommitteeVote.voted_at >= decision.decided_at - timedelta(seconds=10),
+            CommitteeVote.voted_at <= decision.decided_at,
+        )
     )
+    votes = list(votes_result.all())
+
+    # Pre-collect all voter ELOs for pairwise opponent calculation
+    voter_elos: dict[str, float] = {}
+    for _v in votes:
+        _a_result = await session.exec(select(Agent).where(Agent.agent_id == _v.agent_id))
+        _a = _a_result.first()
+        if _a:
+            voter_elos[_v.agent_id] = float(_a.elo_rating or BASE_ELO)
 
     elo_updates = {}
 
@@ -301,21 +315,21 @@ async def update_elo_from_outcome(
         old_elo = agent.elo_rating or BASE_ELO
 
         # Determine if vote was correct
-        # Vote aligns if: (positive vote AND positive outcome) OR (negative vote AND negative outcome)
         vote_correct = (
             (vote.vote_value > 0 and actual_outcome > 0)
             or (vote.vote_value < 0 and actual_outcome < 0)
             or (abs(vote.vote_value) < 0.1 and abs(actual_outcome) < 0.01)
         )  # HOLD was correct
 
-        # ELO calculation
-        expected = 1.0 / (1.0 + 10.0 ** ((BASE_ELO - old_elo) / 400.0))
+        # Pairwise ELO: opponent = average of other committee members (not fixed benchmark)
+        other_elos = [e for aid, e in voter_elos.items() if aid != vote.agent_id]
+        opponent_elo = sum(other_elos) / len(other_elos) if other_elos else BASE_ELO
+        expected = 1.0 / (1.0 + 10.0 ** ((opponent_elo - old_elo) / 400.0))
         actual = 1.0 if vote_correct else 0.0
 
         new_elo = old_elo + ELO_K_FACTOR * (actual - expected)
 
-        # Bound ELO to reasonable range [1000, 2500]
-        new_elo = max(1000.0, min(2500.0, new_elo))
+        new_elo = max(ELO_MIN, min(ELO_MAX, new_elo))
 
         agent.elo_rating = new_elo
         session.add(agent)
@@ -325,6 +339,7 @@ async def update_elo_from_outcome(
             "new_elo": new_elo,
             "vote_correct": vote_correct,
             "expected": expected,
+            "opponent_elo": opponent_elo,
         }
 
     # Update committee correct votes count

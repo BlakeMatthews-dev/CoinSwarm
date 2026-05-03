@@ -130,7 +130,6 @@ class LiveExecutionService:
             Execution result dict
         """
         if not self.is_ready():
-            # Simulated execution when not connected to exchange
             return await self._simulated_execution(
                 session=session,
                 trade_id=trade_id,
@@ -380,12 +379,12 @@ class LiveExecutionService:
     ) -> LiveTradeUnified:
         """Record a trade in the database."""
         # Calculate size_usd
-        price = fill_price or requested_price or 0
+        price = fill_price if fill_price is not None else (requested_price if requested_price is not None else 0)
         size_usd = size * price
 
         # Calculate slippage if we have both prices
         slippage_pct = None
-        if requested_price and fill_price and requested_price > 0:
+        if requested_price is not None and fill_price is not None and requested_price > 0:
             slippage_pct = ((fill_price - requested_price) / requested_price) * 100
 
         trade = LiveTradeUnified(

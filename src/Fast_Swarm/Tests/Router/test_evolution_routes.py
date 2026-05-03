@@ -262,22 +262,25 @@ class TestGetEvolutionMetrics:
 
     async def test_get_metrics_generation_count(self, async_client):
         """CONTRACT: Returns current cycle when running."""
+        from datetime import datetime
+
+        from Fast_Swarm.Evolution.Models.evolution_models import EvolutionCycle
+
         with patch("Fast_Swarm.Evolution.Routers.evolution_router.evolution_monitor") as mock_mon:
-            mock_cycle = MagicMock()
-            mock_cycle.cycle_number = 5
-            mock_cycle.status = "running"
-            mock_cycle.model_dump.return_value = {
-                "cycle_id": "cycle-005",
-                "cycle_number": 5,
-                "status": "running",
-            }
-            # Make the mock work with response_model validation
-            mock_mon.get_current_cycle = AsyncMock(return_value=mock_cycle)
+            real_cycle = EvolutionCycle(
+                cycle_id="cycle-005",
+                cycle_number=5,
+                phase="evolution",
+                started_at=datetime(2026, 1, 1),
+                status="running",
+                config={},
+            )
+            mock_mon.get_current_cycle = AsyncMock(return_value=real_cycle)
 
             resp = await async_client.get("/evolution/monitor/current")
-            # With a valid cycle object, should return 200
-            assert resp.status_code == 200 or resp.status_code == 422
-            # 422 is acceptable if the mock doesn't fully satisfy the Pydantic model
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["cycle_number"] == 5
 
     async def test_get_metrics_population_stats(self, async_client):
         """CONTRACT: Evolution events endpoint exists."""

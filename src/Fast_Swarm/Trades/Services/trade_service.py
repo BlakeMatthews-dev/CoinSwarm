@@ -203,6 +203,7 @@ def _validate_trade_record(record) -> tuple[bool, str]:
 async def persist_backtest_trades(
     session: AsyncSession,
     trade_records: list,
+    regime: str | None = None,
     source: str = "evolution_backtest",
     timeframe: str = "1h",
     batch_size: int = 100,
@@ -214,12 +215,13 @@ async def persist_backtest_trades(
     Args:
         session: Database session
         trade_records: List of TradeRecord dataclass objects (from local_agents)
+        regime: Market regime classification (crash, blowoff, bull, bear, recovery, sideways, random)
         source: Source identifier ('evolution_backtest', 'pattern_backtest', 'chaos')
         timeframe: Timeframe used in backtest
         batch_size: Number of trades to insert per batch
         fetch_indicators: If True, fetch indicator snapshots from enhanced_candles.
-                         Disabled by default to avoid DB contention during heavy writes.
-                         Use backfill_trade_indicators() later when DB is idle.
+                          Disabled by default to avoid DB contention during heavy writes.
+                          Use backfill_trade_indicators() later when DB is idle.
 
     Returns:
         Number of trades persisted
@@ -274,6 +276,7 @@ async def persist_backtest_trades(
                     source=source,
                     agent_id=record.agent_id,
                     pattern_id=record.pattern_id,
+                    pattern_name=record.pattern_name,
                     # Trade basics - map field names
                     symbol=record.asset,  # TradeRecord uses 'asset', unified uses 'symbol'
                     timeframe=timeframe,
@@ -292,6 +295,7 @@ async def persist_backtest_trades(
                     gross_pnl_pct=None,  # Not tracked separately in TradeRecord
                     net_pnl_pct=Decimal(str(record.pnl_pct)) if record.pnl_pct is not None else None,
                     is_winner=(record.pnl_pct > 0) if record.pnl_pct is not None else None,
+                    regime=regime,  # NEW: Store regime classification
                     # MFE/MAE
                     mfe_pct=record.mfe_pct,
                     mae_pct=record.mae_pct,

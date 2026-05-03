@@ -6,9 +6,11 @@ Tests cover:
 - calculate_priority_buckets: empty input, all-HIGH, mixed distribution, lowest-runs NORMAL
 - rank/percentile logic: top fitness boundary conditions (the <= fix)
 - get_prioritized_patterns (async, requires DB): ordering, limit, include_low flag
+- recalculate_all_priorities: SQL is parameterized, no f-string injection (Bandit B608 fix)
 """
 
 import uuid
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy import text
@@ -20,6 +22,7 @@ from Fast_Swarm.utilities.pattern_priority import (
     calculate_priority_buckets,
     calculate_single_priority,
     get_prioritized_patterns,
+    recalculate_all_priorities,
 )
 
 # ============================================================================
@@ -216,6 +219,123 @@ class TestRankPercentile:
         total = 10
         is_in_top_fitness = (rank / total) >= 0.5
         assert is_in_top_fitness is True
+
+
+# ============================================================================
+# TestGetPrioritizedPatterns - Async DB tests
+# ============================================================================
+
+
+# ============================================================================
+# TestRecalculateAllPrioritiesParameterized - SQL injection fix (B608)
+# ============================================================================
+
+
+class TestRecalculateAllPrioritiesParameterized:
+    """
+    Verify recalculate_all_priorities() builds parameterized UPDATEs.
+
+    DR 2026-04-26: Bandit flagged the previous CASE-WHEN built via f-string
+    interpolation (`utilities/pattern_priority.py:355,356,361`) as a B608
+    SQL-injection vector. Pattern IDs come from internal DB rows today, but the
+    pattern violates project rule `rules/python/code-quality.md` and would
+    be exploitable if pattern_id provenance ever changed.
+    """
+
+    @pytest.mark.asyncio
+    async def test_updates_use_bound_params_not_string_interpolation(self):
+        """All UPDATE statements must pass pattern_ids as bound params, never inlined into SQL text."""
+        session = AsyncMock()
+        select_result = MagicMock()
+        select_result.fetchall.return_value = [
+            ("p-normal-1", "manual", 200, 100, 0.5),
+            ("p-normal-2", "manual", 100, 50, 0.6),
+            ("p-academic", "academic", 5, 2, 0.4),  # → HIGH
+            ("p-low", "manual", 500, 400, 0.1),  # → LOW
+        ]
+        session.execute.return_value = select_result
+
+        await recalculate_all_priorities(session)
+
+        update_calls = [c for c in session.execute.call_args_list if "UPDATE patterns" in str(c.args[0])]
+        assert update_calls, "Expected at least one UPDATE call"
+
+        # No raw pattern_id should ever appear inside the SQL text
+        forbidden_substrings = ["p-normal-1", "p-normal-2", "p-academic", "p-low"]
+        for call in update_calls:
+            sql_text = str(call.args[0])
+            for forbidden in forbidden_substrings:
+                assert forbidden not in sql_text, f"pattern_id {forbidden!r} leaked into SQL text: {sql_text}"
+
+        # All pattern_ids must appear as bound params
+        all_bound_ids: set[str] = set()
+        for call in update_calls:
+            params = call.args[1] if len(call.args) > 1 else {}
+            if "ids" in params:
+                all_bound_ids.update(params["ids"])
+        assert all_bound_ids == set(forbidden_substrings)
+
+    @pytest.mark.asyncio
+    async def test_malicious_pattern_id_cannot_escape_binding(self):
+        """A pattern_id containing SQL metacharacters must be passed as a parameter, not interpolated."""
+        malicious_id = "' OR 1=1 --"
+        sql_drop_id = "'; DROP TABLE patterns; --"
+
+        session = AsyncMock()
+        select_result = MagicMock()
+        select_result.fetchall.return_value = [
+            (malicious_id, "manual", 200, 100, 0.5),
+            (sql_drop_id, "manual", 100, 50, 0.5),
+        ]
+        session.execute.return_value = select_result
+
+        await recalculate_all_priorities(session)
+
+        update_calls = [c for c in session.execute.call_args_list if "UPDATE patterns" in str(c.args[0])]
+        for call in update_calls:
+            sql_text = str(call.args[0])
+            # The dangerous payloads must NOT be present in the SQL text — only in bound params.
+            assert "OR 1=1" not in sql_text
+            assert "DROP TABLE" not in sql_text
+            params = call.args[1] if len(call.args) > 1 else {}
+            assert "ids" in params, "ids must be a bound parameter list"
+
+    @pytest.mark.asyncio
+    async def test_at_most_three_update_calls_one_per_priority_bucket(self):
+        """Bucketed UPDATEs should fire at most once per (HIGH/NORMAL/LOW) priority value."""
+        session = AsyncMock()
+        select_result = MagicMock()
+        # 50 patterns spread across all 3 priority levels
+        rows = []
+        for i in range(20):
+            rows.append((f"p-academic-{i}", "academic", i, i, 0.5))  # HIGH
+        for i in range(20):
+            rows.append((f"p-normal-{i}", "manual", 100, 50, 0.5))  # NORMAL or LOW
+        for i in range(10):
+            rows.append((f"p-low-{i}", "manual", 600, 400, 0.05))  # LOW
+        select_result.fetchall.return_value = rows
+        session.execute.return_value = select_result
+
+        await recalculate_all_priorities(session)
+
+        update_calls = [c for c in session.execute.call_args_list if "UPDATE patterns" in str(c.args[0])]
+        assert 1 <= len(update_calls) <= 3, (
+            f"Expected at most 3 UPDATEs (one per priority bucket), got {len(update_calls)}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_empty_patterns_no_updates(self):
+        """No patterns means no UPDATE calls."""
+        session = AsyncMock()
+        select_result = MagicMock()
+        select_result.fetchall.return_value = []
+        session.execute.return_value = select_result
+
+        result = await recalculate_all_priorities(session)
+        assert result == {"high": 0, "normal": 0, "low": 0}
+
+        update_calls = [c for c in session.execute.call_args_list if "UPDATE patterns" in str(c.args[0])]
+        assert update_calls == []
 
 
 # ============================================================================

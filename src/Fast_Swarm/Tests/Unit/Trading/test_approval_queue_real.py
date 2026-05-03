@@ -30,7 +30,7 @@ def make_approval_service(
     agent_id: str = "agent-test",
     mode: TradingMode = TradingMode.PAPER_ONLY,
     timeout_minutes: int = 60,
-    limit_buffer_pct: float = 0.1,
+    limit_buffer_pct: float = 0.001,
     execute_callback=None,
 ) -> ApprovalQueueService:
     """Create a configured ApprovalQueueService."""
@@ -361,7 +361,7 @@ class TestApproveTrade:
         service = make_approval_service(
             agent_id="agent-approval",
             mode=TradingMode.APPROVAL,
-            limit_buffer_pct=0.1,
+            limit_buffer_pct=0.001,
             execute_callback=callback,
         )
 
@@ -373,8 +373,8 @@ class TestApproveTrade:
         await service.approve_trade(db_session, trade_id)
 
         call_kwargs = callback.call_args.kwargs
-        # 50000 * (1 + 0.1/100) = 50050.0
-        expected_limit = 50000.0 * (1 + 0.1 / 100)
+        # 50000 * (1 + 0.001) = 50050.0  (buffer is a fraction, not percent-points)
+        expected_limit = 50000.0 * (1 + 0.001)
         assert abs(call_kwargs["limit_price"] - expected_limit) < 0.01
 
     @pytest.mark.asyncio
@@ -384,7 +384,7 @@ class TestApproveTrade:
         service = make_approval_service(
             agent_id="agent-approval",
             mode=TradingMode.APPROVAL,
-            limit_buffer_pct=0.1,
+            limit_buffer_pct=0.001,
             execute_callback=callback,
         )
 
@@ -396,7 +396,8 @@ class TestApproveTrade:
         await service.approve_trade(db_session, trade_id)
 
         call_kwargs = callback.call_args.kwargs
-        expected_limit = 50000.0 * (1 - 0.1 / 100)
+        # 50000 * (1 - 0.001) = 49950.0  (buffer is a fraction, not percent-points)
+        expected_limit = 50000.0 * (1 - 0.001)
         assert abs(call_kwargs["limit_price"] - expected_limit) < 0.01
 
 

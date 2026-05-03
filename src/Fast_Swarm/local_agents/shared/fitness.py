@@ -48,6 +48,8 @@ import math
 from dataclasses import dataclass
 from typing import Protocol
 
+from Fast_Swarm.Agents.Services.fitness_service import calculate_ev_multiplier
+
 # =============================================================================
 # Constants (V3 Parity)
 # =============================================================================
@@ -144,7 +146,8 @@ def expectancy_multiplier(ev_pct: float) -> float:
     """
     Calculate EV multiplier from expectancy percentage.
 
-    V3 Parity: Linear interpolation between breakpoints.
+    Delegates to calculate_ev_multiplier in fitness_service.py to avoid
+    duplicating the breakpoint interpolation logic.
 
     Args:
         ev_pct: Expectancy percentage (can be negative).
@@ -153,33 +156,7 @@ def expectancy_multiplier(ev_pct: float) -> float:
         Multiplier in range [0, 1.5].
         0 if EV <= 0 (gate closed).
     """
-    # Handle special values — non-finite inputs are never a trustworthy
-    # signal. +inf used to return 1.5 (the cap), but a strategy that
-    # computes infinite expectancy has a divide-by-zero bug upstream;
-    # rejecting the value prevents that bug from ballooning into a 1.5x
-    # fitness boost. test_positive_inf in test_ev_gate_consistency pins
-    # this.
-    if math.isnan(ev_pct) or math.isinf(ev_pct):
-        return 0.0
-
-    # Gate closed for non-positive EV
-    if ev_pct <= 0:
-        return 0.0
-
-    # Find the right segment and interpolate
-    for i in range(len(EV_BREAKPOINTS) - 1):
-        ev_low, mult_low = EV_BREAKPOINTS[i]
-        ev_high, mult_high = EV_BREAKPOINTS[i + 1]
-
-        if ev_pct <= ev_high:
-            # Linear interpolation
-            if ev_high == ev_low:
-                return mult_high
-            ratio = (ev_pct - ev_low) / (ev_high - ev_low)
-            return mult_low + ratio * (mult_high - mult_low)
-
-    # Above all breakpoints - cap at max
-    return 1.5
+    return calculate_ev_multiplier(ev_pct)
 
 
 # =============================================================================

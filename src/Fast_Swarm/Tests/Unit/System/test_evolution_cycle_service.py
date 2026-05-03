@@ -23,19 +23,20 @@ import pytest
 # ---------------------------------------------------------------------------
 # Helper: build a fake Agent object with .agent_id and .level
 # ---------------------------------------------------------------------------
-def _make_agent(agent_id: str, fitness: float = 50.0, level: int = 1):
+def _make_agent(agent_id: str, fitness: float = 50.0, level: int = 1, backtest_count: int = 0):
     agent = SimpleNamespace(
         agent_id=agent_id,
         fitness_score=fitness,
         level=level,
         status="active",
+        backtest_count=backtest_count,
     )
     return agent
 
 
 def _make_agents(n: int, base_fitness: float = 100.0):
-    """Create n fake agents with descending fitness."""
-    return [_make_agent(f"agent-{i}", fitness=base_fitness - i, level=1) for i in range(n)]
+    """Create n fake agents with descending fitness, all backtest-qualified for breeding."""
+    return [_make_agent(f"agent-{i}", fitness=base_fitness - i, level=1, backtest_count=30) for i in range(n)]
 
 
 def _make_ranking_dicts(n: int, base_fitness: float = 100.0):

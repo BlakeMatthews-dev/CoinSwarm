@@ -23,6 +23,7 @@ This prevents:
 
 import asyncio
 import contextlib
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -90,7 +91,7 @@ class BacktestOrchestrator:
     AGENTS_PER_BATCH = 100  # Agents to test per window
     AGENTS_COMMIT_EVERY = 5  # DR 2026-04-06: commit every N agents to bound transaction size
     WINDOWS_PER_BATCH = 1  # Windows to load per batch (1 = test one at a time)
-    WINDOWS_BEFORE_EVOLUTION = 50  # Test this many windows before evolution/discovery
+    WINDOWS_BEFORE_EVOLUTION = int(os.getenv("ORCHESTRATOR_WINDOWS_BEFORE_EVOLUTION", 50))
     PARALLEL_TESTS = 1  # DR 2026-04-06: serialized — sharing one AsyncSession across coroutines was the cause of the 2026-04-02 stall
     COOLDOWN_SECONDS = 60  # Pause between cycles
     MAX_CONSECUTIVE_ERRORS = 3  # Stop after this many errors
@@ -112,9 +113,9 @@ class BacktestOrchestrator:
     # agents x ~34 windows on healthy data) and bounded enough that a hung
     # sub-phase cannot prevent Phase 5 (discovery + cull) from running on
     # the next tick.
-    EVOLUTION_TIMEOUT_SECONDS = 600
-    AGENT_TIMEOUT_SECONDS = 60  # Max time per agent test before skip
-    PHASE_WATCHDOG_SECONDS = 600  # 10 minutes - kill phase if no progress
+    EVOLUTION_TIMEOUT_SECONDS = int(os.getenv("ORCHESTRATOR_EVOLUTION_TIMEOUT", 600))
+    AGENT_TIMEOUT_SECONDS = int(os.getenv("ORCHESTRATOR_AGENT_TIMEOUT", 60))
+    PHASE_WATCHDOG_SECONDS = int(os.getenv("ORCHESTRATOR_WATCHDOG_TIMEOUT", 600))
 
     def __init__(self):
         self.state = PipelineState()
@@ -515,8 +516,6 @@ class BacktestOrchestrator:
                 print(f"[Orchestrator] Batch commit error: {e}")
                 await session.rollback()
 
-        await session.commit()
-
         # Summary with diagnostic warning if many patterns produced 0 trades
         timeouts = sum(1 for r in collected_results if r[1].get("status") == "timeout")
         zero_pct = (zero_trade_count / len(patterns) * 100) if patterns else 0
@@ -792,10 +791,10 @@ class BacktestOrchestrator:
         # complementary to cull: cull catches the bottom of CURRENT
         # rankings, decay catches patterns that USED to be good and have
         # eroded.
-        # Throttle: every 10 orchestrator cycles. With ~20 min/cycle that
-        # works out to roughly once every 3 hours.
+        # Throttle: every 3 orchestrator cycles (~1 hour) to catch
+        # strategy decay before it causes significant live losses.
         cycle_num = self.state.cycles_completed + 1
-        if cycle_num % 10 == 0:
+        if cycle_num % 3 == 0:
             try:
                 decay_result = await asyncio.wait_for(
                     cull_service.detect_decay(session),

@@ -150,8 +150,10 @@ def get_fitness_impl():
         _impl = get_fitness_impl()
         return _impl.calculate_fitness(trades)
     """
-    if FLAGS.is_green("fitness_service"):
-        # Lazy import to avoid circular dependencies
+    version = os.getenv("FAST_SWARM_FITNESS_VERSION", "v5").lower()
+    if version == "v5":
+        from Fast_Swarm.Agents.Services import fitness_service_v5 as impl
+    elif version == "green":
         from Fast_Swarm.Agents.Services import fitness_service_green as impl
     else:
         from Fast_Swarm.Agents.Services import fitness_service as impl
@@ -160,11 +162,15 @@ def get_fitness_impl():
 
 def get_backtest_impl():
     """Get the active backtest service implementation."""
-    if FLAGS.is_green("backtest_service"):
-        from Fast_Swarm.Backtest.Services import backtest_service_green as impl
-    else:
-        from Fast_Swarm.Backtest.Services import backtest_service_blue as impl
-    return impl
+    try:
+        from Fast_Swarm.Backtest.Services import backtest_service as impl
+
+        return impl
+    except ImportError:
+        import logging
+
+        logging.getLogger(__name__).warning("Could not import backtest_service from Fast_Swarm.Backtest.Services")
+        return None
 
 
 # =============================================================================

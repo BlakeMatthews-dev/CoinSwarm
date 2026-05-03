@@ -25,7 +25,7 @@ Priority Selection Logic:
 from dataclasses import dataclass
 from enum import IntEnum
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -186,29 +186,29 @@ async def get_prioritized_patterns(
     Returns:
         List of pattern dicts ordered by priority
     """
-    conditions = ["is_active = TRUE"]
+    # Composed from static string literals + bound :limit. The original
+    # version used f-strings to inject `limit` (an int from the caller) and a
+    # where-clause; both flagged by Bandit B608. Even though both interpolated
+    # values were either int or one of two compile-time literals, the pattern
+    # is forbidden by rules/python/code-quality.md, so we rebuild it as static
+    # concat (which Bandit accepts) plus a bound :limit param.
+    select_clause = (
+        "SELECT pattern_id, name, entry_conditions, exit_conditions, "
+        "origin, fitness_score, total_runs, periods_tested, priority "
+        "FROM patterns WHERE is_active = TRUE"
+    )
+    where_extra = " AND COALESCE(priority, 2) < 3" if not include_low else ""  # priority 3 = untested
+    order_clause = (
+        " ORDER BY COALESCE(priority, 2) ASC, COALESCE(total_runs, 0) ASC, created_at DESC"
+    )
 
-    if not include_low:
-        conditions.append("COALESCE(priority, 2) < 3")  # priority 3 = untested/low priority
+    query_sql = select_clause + where_extra + order_clause
+    params: dict = {}
+    if limit:
+        query_sql += " LIMIT :limit"
+        params["limit"] = int(limit)
 
-    where_clause = " AND ".join(conditions)
-    limit_clause = f"LIMIT {limit}" if limit else ""
-
-    query = f"""
-        SELECT
-            pattern_id, name, entry_conditions, exit_conditions,
-            origin, fitness_score, total_runs,
-            periods_tested, priority
-        FROM patterns
-        WHERE {where_clause}
-        ORDER BY
-            COALESCE(priority, 2) ASC,
-            COALESCE(total_runs, 0) ASC,
-            created_at DESC
-        {limit_clause}
-    """
-
-    result = await session.execute(text(query))
+    result = await session.execute(text(query_sql), params)
     rows = result.fetchall()
 
     patterns = []
@@ -343,16 +343,26 @@ async def recalculate_all_priorities(session: AsyncSession) -> dict[str, int]:
     # Calculate buckets
     buckets = calculate_priority_buckets(patterns)
 
-    # Batch update
+    # Group pattern_ids by their target db_priority so we can do at most one
+    # parameterized UPDATE per priority level (3 levels max). This replaces a
+    # CASE-WHEN built via f-string interpolation that violated parameterized-query
+    # rules (Bandit B608) and would have been an SQL injection vector if
+    # pattern_id provenance ever changed.
     priority_map = {Priority.HIGH: 1, Priority.NORMAL: 2, Priority.LOW: 3}
 
-    for _bucket_name, bucket_patterns in buckets.items():
+    ids_by_db_priority: dict[int, list[str]] = {}
+    for bucket_patterns in buckets.values():
         for p in bucket_patterns:
             db_priority = priority_map.get(p["priority"], 2)
-            await session.execute(
-                text("UPDATE patterns SET priority = :priority WHERE pattern_id = :pid"),
-                {"priority": db_priority, "pid": p["pattern_id"]},
-            )
+            ids_by_db_priority.setdefault(db_priority, []).append(p["pattern_id"])
+
+    update_stmt = text("UPDATE patterns SET priority = :priority WHERE pattern_id IN :ids").bindparams(
+        bindparam("ids", expanding=True)
+    )
+    for db_priority, ids in ids_by_db_priority.items():
+        if not ids:
+            continue
+        await session.execute(update_stmt, {"priority": db_priority, "ids": ids})
 
     await session.commit()
 

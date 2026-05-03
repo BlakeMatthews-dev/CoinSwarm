@@ -27,6 +27,12 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+# Import validators for pattern discovery
+from Fast_Swarm.Validation.pattern_validator import (
+    PatternValidationError,
+    validate_llm_response,
+)
+
 # Try to import ML dependencies
 try:
     import numpy as np
@@ -189,6 +195,32 @@ class PatternDiscoveryScheduler:
             patterns = self._parse_patterns(llm_response)
             print(f"[PatternDiscovery] Parsed {len(patterns)} patterns")
 
+            # Step 5.5: Enrich patterns with required fields before validation
+            for p in patterns:
+                if "pattern_id" not in p:
+                    p["pattern_id"] = f"llm-{uuid.uuid4().hex[:12]}"
+                if "direction" not in p:
+                    p["direction"] = self._infer_direction(p)
+                if "weight" not in p:
+                    p["weight"] = 1.0
+                if "match_threshold" not in p:
+                    p["match_threshold"] = 0.6
+
+            # Step 5.6: Validate patterns (prevent corrupt data from entering database)
+            try:
+                is_valid, error_msg, validated_patterns = validate_llm_response({"patterns": patterns})
+                if not is_valid:
+                    print(f"[PatternDiscovery] VALIDATION PARTIAL FAIL: {error_msg}")
+                    if validated_patterns:
+                        print(f"[PatternDiscovery] {len(validated_patterns)} patterns survived validation")
+                    patterns = validated_patterns
+                else:
+                    print(f"[PatternDiscovery] VALIDATION PASSED: {len(validated_patterns)} patterns valid")
+                    patterns = validated_patterns
+            except PatternValidationError as e:
+                print(f"[PatternDiscovery] VALIDATION ERROR: {e}")
+                patterns = []
+
             # Step 6: Insert patterns
             inserted = await self._insert_patterns(session, patterns)
             print(f"[PatternDiscovery] Inserted {inserted} patterns")
@@ -197,7 +229,7 @@ class PatternDiscoveryScheduler:
             print(f"[PatternDiscovery] === Cycle complete in {duration:.1f}s ===")
 
             return DiscoveryCycleResult(
-                success=True,
+                success=inserted > 0,
                 chaos_trades_loaded=len(winners) + len(losers),
                 winners_count=len(winners),
                 losers_count=len(losers),
@@ -323,6 +355,7 @@ class PatternDiscoveryScheduler:
         for (sym, tf), ts_list in lookups_by_pair.items():
             # Dedupe timestamps inside the group.
             ts_unique = sorted(set(ts_list))
+            await session.execute(text("SAVEPOINT indicator_lookup"))
             try:
                 result = await session.execute(
                     text(
@@ -341,13 +374,10 @@ class PatternDiscoveryScheduler:
                     {"sym": sym, "tf": tf, "ts_list": ts_unique},
                 )
                 rows = result.fetchall()
+                await session.execute(text("RELEASE SAVEPOINT indicator_lookup"))
             except Exception as e:
+                await session.execute(text("ROLLBACK TO SAVEPOINT indicator_lookup"))
                 print(f"[PatternDiscovery] Indicator lookup failed for {sym}/{tf}: {e}")
-                # Roll back so the next group's query doesn't hit InFailedSqlTransaction.
-                try:
-                    await session.rollback()
-                except Exception:
-                    pass
                 continue
 
             for r in rows:
@@ -823,6 +853,44 @@ Output ONLY valid JSON:
             return False
         return not ("exit_conditions" not in pattern or not pattern["exit_conditions"])
 
+    @staticmethod
+    def _infer_direction(pattern: dict) -> str:
+        """Infer trade direction from entry conditions or default to 'long'.
+
+        Checks for directional indicators in entry conditions:
+        - If any condition references a crossover/cross_above indicator, infer from context
+        - If conditions suggest oversold (RSI < 30, stoch < 20), direction = 'long'
+        - If conditions suggest overbought (RSI > 70, stoch > 80), direction = 'short'
+        - Otherwise default to 'long'
+        """
+        conditions = pattern.get("entry_conditions", [])
+        if isinstance(conditions, dict):
+            conditions = list(conditions.values())
+        if not isinstance(conditions, list):
+            return "long"
+
+        for cond in conditions:
+            if not isinstance(cond, dict):
+                continue
+            indicator = str(cond.get("indicator", "")).lower()
+            threshold = cond.get("value", cond.get("max", cond.get("min", None)))
+
+            if threshold is None:
+                continue
+
+            if "rsi" in indicator:
+                if float(threshold) <= 35:
+                    return "long"
+                elif float(threshold) >= 65:
+                    return "short"
+            elif "stoch" in indicator:
+                if float(threshold) <= 25:
+                    return "long"
+                elif float(threshold) >= 75:
+                    return "short"
+
+        return "long"
+
     async def _insert_patterns(
         self,
         session: AsyncSession,
@@ -847,6 +915,7 @@ Output ONLY valid JSON:
         inserted = 0
         skipped_dup = 0
         for p in patterns:
+            await session.execute(text("SAVEPOINT pattern_insert"))
             try:
                 pattern_id = f"auto_{uuid.uuid4().hex[:12]}"
                 entry_conditions = p.get("entry_conditions", [])
@@ -894,14 +963,10 @@ Output ONLY valid JSON:
                     skipped_dup += 1
                     print(f"[PatternDiscovery] Skipped duplicate: {p.get('name')}")
 
+                await session.execute(text("RELEASE SAVEPOINT pattern_insert"))
             except Exception as e:
+                await session.execute(text("ROLLBACK TO SAVEPOINT pattern_insert"))
                 print(f"[PatternDiscovery] Insert failed: {e}")
-                # Roll back the failing statement so the next insert
-                # doesn't hit InFailedSqlTransaction
-                try:
-                    await session.rollback()
-                except Exception:
-                    pass
 
         await session.commit()
         if skipped_dup:

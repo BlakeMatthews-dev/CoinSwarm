@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -21,6 +21,7 @@ class PatternSummary(SQLModel):
     fitness_score: float | None = None
     total_roi_pct: float | None = None
     sharpe_ratio: float | None = None
+    sortino_ratio: float | None = None
     win_rate: float | None = None
     profit_factor: float | None = None
     max_drawdown_pct: float | None = None
@@ -36,6 +37,7 @@ class PatternLeaderboardResponse(SQLModel):
     """Response model for /patterns/leaderboard endpoint."""
 
     count: int
+    total_count: int
     sort_by: str
     order: str
     patterns: list[PatternSummary]
@@ -76,7 +78,7 @@ class TopPatternsByRegimeResponse(SQLModel):
 
     regime: str
     count: int = 0
-    patterns: list[RegimePatternSummary] = []
+    patterns: list[RegimePatternSummary] = Field(default_factory=list)
     message: str | None = None
 
 
@@ -104,14 +106,15 @@ class Pattern(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     pattern_id: str = Field(unique=True, index=True)
     name: str
+    direction: str = Field(default="long")
     description: str | None = None
     origin: str = Field(default="unknown")
     status: str = Field(default="untested")
     is_active: bool = Field(default=True)  # Active patterns can be assigned to agents
 
     # JSONB fields for logic (stored as list of condition objects)
-    entry_conditions: list[dict[str, Any]] = Field(default=[], sa_column=Column(JSONB))
-    exit_conditions: list[dict[str, Any]] = Field(default=[], sa_column=Column(JSONB))
+    entry_conditions: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONB))
+    exit_conditions: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSONB))
 
     # Trading Context
     symbol: str | None = None
@@ -137,7 +140,7 @@ class Pattern(SQLModel, table=True):
 
     # Per-regime fitness breakdown (like agents)
     # Keys: crash, bull, bear, blowoff, recovery, sideways, random_1m, random_1h, etc.
-    fitness_by_regime: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+    fitness_by_regime: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
     best_regime: str | None = None  # Regime where pattern performs best
     best_regime_fitness: float | None = None
 
@@ -182,7 +185,7 @@ class Pattern(SQLModel, table=True):
     exit_strategy: str = Field(default="scaled_out")
 
     created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     class Config:
         arbitrary_types_allowed = True

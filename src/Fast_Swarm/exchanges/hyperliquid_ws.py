@@ -48,7 +48,7 @@ class HyperliquidWebSocket(BaseWebSocketClient):
     EXCHANGE_NAME = "hyperliquid"
     WS_URL = "wss://api.hyperliquid.xyz/ws"
     REST_URL = "https://api.hyperliquid.xyz/info"
-    PING_INTERVAL = 30.0
+    PING_INTERVAL = None
 
     def __init__(self):
         super().__init__()
@@ -57,6 +57,7 @@ class HyperliquidWebSocket(BaseWebSocketClient):
         self._oi_callbacks: list[OICallback] = []
         self._polling_task: asyncio.Task | None = None
         self._poll_interval = 60
+        self._http_session: aiohttp.ClientSession | None = None
 
     def on_funding(self, callback: FundingCallback):
         """Register callback for funding rate updates."""
@@ -93,10 +94,10 @@ class HyperliquidWebSocket(BaseWebSocketClient):
     async def _fetch_meta_data(self, symbols: list[str]):
         """Fetch funding rates and OI from REST API."""
         try:
-            async with (
-                aiohttp.ClientSession() as session,
-                session.post(self.REST_URL, json={"type": "metaAndAssetCtxs"}) as resp,
-            ):
+            if self._http_session is None or self._http_session.closed:
+                self._http_session = aiohttp.ClientSession()
+
+            async with self._http_session.post(self.REST_URL, json={"type": "metaAndAssetCtxs"}) as resp:
                 if resp.status != 200:
                     logger.error(
                         "REST API error",
@@ -202,8 +203,10 @@ class HyperliquidWebSocket(BaseWebSocketClient):
             extra=ctx(LogContext.WS_CONNECTED, exchange="hyperliquid", channels=["l2Book"], symbols=symbols),
         )
 
-    def _parse_message(self, data: dict) -> Any | None:
+    def _parse_message(self, data: dict | list) -> Any | None:
         """Parse Hyperliquid WebSocket message."""
+        if isinstance(data, list):
+            return None
         channel = data.get("channel")
 
         if channel == "trades":
@@ -267,4 +270,7 @@ class HyperliquidWebSocket(BaseWebSocketClient):
         if self._polling_task:
             self._polling_task.cancel()
             self._polling_task = None
+        if self._http_session and not self._http_session.closed:
+            await self._http_session.close()
+            self._http_session = None
         await super().disconnect()

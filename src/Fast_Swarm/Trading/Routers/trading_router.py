@@ -10,18 +10,27 @@ Endpoints:
 Uses AgentPaperTradingService for paper trading operations.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import desc, select
 
 from ...Database import get_session
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
+from ..halt_state import set_halted
 from ..Models.trading_models import TradingConfig, TradingMode
-from ..Services.agent_paper_trading_service import AgentPaperTradingService
+from ..Services.agent_live_trading_service import (
+    AgentLiveTradingService,
+    get_live_trading_service,
+)
+from ..Services.agent_paper_trading_service import (
+    AgentPaperTradingService,
+    paper_trading_service as _module_paper_trading_service,
+)
 from ..Services.approval_queue_service import (
     ApprovalQueueService,
     get_approval_queue_service,
@@ -33,16 +42,10 @@ from ..Services.live_execution_service import (
 
 router = APIRouter(prefix="/trading", tags=["Trading"])
 
-# Singleton service instance
-_paper_trading_service: AgentPaperTradingService | None = None
-
 
 def get_paper_trading_service() -> AgentPaperTradingService:
-    """Get singleton AgentPaperTradingService instance."""
-    global _paper_trading_service
-    if _paper_trading_service is None:
-        _paper_trading_service = AgentPaperTradingService()
-    return _paper_trading_service
+    """Get the shared AgentPaperTradingService singleton (same instance used by background loop)."""
+    return _module_paper_trading_service
 
 
 # =============================================================================
@@ -395,52 +398,91 @@ async def force_close_position(
 # =============================================================================
 
 
-@router.post(
-    "/live/start/{agent_id}",
-    summary="Start live trading (NOT IMPLEMENTED - CHECKPOINT)",
-    status_code=501,
-)
-async def start_live_trading(agent_id: str):
-    """
-    Start live trading for an agent.
+class LiveStartRequest(BaseModel):
+    symbols: list[str] = Field(default_factory=lambda: ["BTC-USDT"])
+    max_position_pct: float = Field(default=0.25, ge=0.01, le=0.25)
+    max_daily_trades: int = Field(default=10, ge=1, le=50)
+    use_sandbox: bool = Field(default=False)
 
-    CHECKPOINT: This endpoint is a stub for future implementation.
-    Live trading requires exchange API integration, order execution,
-    and real-time risk management.
+
+@router.post("/live/start/{agent_id}", summary="Start live trading for an agent")
+async def start_live_trading(
+    agent_id: str,
+    request: LiveStartRequest = LiveStartRequest(),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    Start live trading for an agent on Crypto.com.
+
+    Requires CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET to be set.
+    Validates pre-order safety checks before any real order is placed.
 
     Args:
-        agent_id: Agent to start live trading
-
-    Raises:
-        HTTPException 501: Not implemented
+        agent_id: Active agent to trade with.
+        request: Symbols, position limits, sandbox mode.
     """
-    raise HTTPException(
-        status_code=501,
-        detail="Live trading not implemented. This is a checkpoint for MVP. Use /trading/paper/start for paper trading.",
+    service: AgentLiveTradingService = get_live_trading_service()
+
+    if not service.is_ready():
+        initialized = await service.initialize()
+        if not initialized:
+            raise HTTPException(
+                status_code=503,
+                detail="Exchange not configured. Set CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET.",
+            )
+
+    result = await service.start_live_trading(
+        session=session,
+        agent_id=agent_id,
+        symbols=request.symbols,
+        risk_limits={
+            "max_position_pct": request.max_position_pct,
+            "max_daily_trades": request.max_daily_trades,
+        },
     )
 
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
 
-@router.post(
-    "/live/stop/{agent_id}",
-    summary="Stop live trading (NOT IMPLEMENTED - CHECKPOINT)",
-    status_code=501,
-)
+    return result
+
+
+@router.post("/live/stop/{agent_id}", summary="Stop live trading for an agent")
 async def stop_live_trading(agent_id: str):
     """
     Stop live trading for an agent.
 
-    CHECKPOINT: This endpoint is a stub for future implementation.
+    Cancels open orders but does NOT close positions.
+    Close all positions before calling this endpoint.
 
     Args:
-        agent_id: Agent to stop live trading
-
-    Raises:
-        HTTPException 501: Not implemented
+        agent_id: Agent to stop.
     """
-    raise HTTPException(
-        status_code=501,
-        detail="Live trading not implemented. This is a checkpoint for MVP.",
-    )
+    service: AgentLiveTradingService = get_live_trading_service()
+    result = await service.stop_live_trading(agent_id)
+
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+
+    return result
+
+
+@router.get("/live/status", summary="List all actively live-trading agents")
+async def get_live_trading_status():
+    """Return all agents currently running live trades."""
+    service: AgentLiveTradingService = get_live_trading_service()
+    return await service.get_active_agents()
+
+
+@router.get("/live/account", summary="Get live exchange account state")
+async def get_live_account():
+    """Return balances and open positions from the exchange."""
+    service: AgentLiveTradingService = get_live_trading_service()
+
+    if not service.is_ready():
+        raise HTTPException(status_code=503, detail="Exchange not initialized")
+
+    return await service.get_account_state()
 
 
 # =============================================================================
@@ -585,6 +627,79 @@ async def close_all_agent_positions(
 
 
 # =============================================================================
+# Cost Model Endpoints (RISK-7)
+# =============================================================================
+
+
+class CostDriftResponse(BaseModel):
+    """Assumed vs realized fee comparison over a rolling window of live trades."""
+
+    period_days: int
+    trade_count: int
+    realized_fees_usd: float
+    assumed_fees_usd: float
+    drift_pct: float
+    alert: bool
+
+
+@router.get(
+    "/costs/drift",
+    response_model=CostDriftResponse,
+    summary="Compare assumed vs realized exchange fees (RISK-7)",
+)
+async def get_cost_drift(
+    days: int = Query(30, ge=1, le=365, description="Lookback window in days"),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    Audit how closely the CostModel fee assumption tracks realized exchange fees.
+
+    Sums fees_usd reported by the exchange for closed live trades over the last
+    N days and compares that against the assumed taker fee applied at entry +
+    exit. Alerts when absolute drift exceeds 10% (fee schedule change or model
+    drift).
+
+    Args:
+        days: Lookback window in days (default: 30)
+
+    Returns:
+        Realized vs assumed fees, drift percentage, and alert flag.
+    """
+    from ..costs import CRYPTO_COM
+
+    cutoff = datetime.utcnow() - timedelta(days=days)
+
+    stmt = select(
+        func.count(LiveTradeUnified.id),
+        func.coalesce(func.sum(LiveTradeUnified.fees_usd), 0),
+        func.coalesce(func.sum(LiveTradeUnified.size_usd), 0),
+    ).where(
+        LiveTradeUnified.source == "live",
+        LiveTradeUnified.status == "closed",
+        LiveTradeUnified.exit_time >= cutoff,
+    )
+
+    result = await session.execute(stmt)
+    row = result.one()
+    trade_count = int(row[0] or 0)
+    realized_fees_usd = float(row[1] or 0)
+    total_notional_usd = float(row[2] or 0)
+
+    # entry + exit taker fee on the full notional
+    assumed_fees_usd = total_notional_usd * CRYPTO_COM.taker_fee_pct * 2
+    drift_pct = (realized_fees_usd - assumed_fees_usd) / assumed_fees_usd * 100 if assumed_fees_usd > 0 else 0.0
+
+    return CostDriftResponse(
+        period_days=days,
+        trade_count=trade_count,
+        realized_fees_usd=round(realized_fees_usd, 6),
+        assumed_fees_usd=round(assumed_fees_usd, 6),
+        drift_pct=round(drift_pct, 2),
+        alert=abs(drift_pct) > 10.0,
+    )
+
+
+# =============================================================================
 # Monitoring Endpoints
 # =============================================================================
 
@@ -716,7 +831,12 @@ class SetModeRequest(BaseModel):
     mode: str = Field(description="Trading mode: paper_only, approval, or full_auto")
     initial_balance: float = Field(default=10000.0, ge=100.0, le=1000000.0, description="Initial balance")
     symbols: list[str] = Field(default=["BTC-USDT"], description="Trading symbols")
-    limit_buffer_pct: float = Field(default=0.1, ge=0.01, le=1.0, description="Limit order buffer percentage")
+    limit_buffer_pct: float = Field(
+        default=0.001,
+        ge=0.0001,
+        le=0.05,
+        description="Limit order buffer as a fraction (0.001 = 0.1%, capped at 0.05 = 5%)",
+    )
     approval_timeout_minutes: int = Field(default=60, ge=5, le=1440, description="Approval timeout in minutes")
 
 
@@ -1060,3 +1180,62 @@ async def get_approval_stats(
     """
     stats = approval_service.get_queue_stats()
     return ApprovalStatsResponse(**stats)
+
+
+# =============================================================================
+# Global Kill Switch / Panic Endpoints
+# =============================================================================
+
+
+@router.post("/panic")
+async def global_kill_switch():
+    """EMERGENCY: Halt all trading, cancel all orders, close all positions."""
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import get_live_trading_service
+
+    set_halted("panic_endpoint")
+
+    results = []
+    try:
+        live_service = get_live_trading_service()
+
+        active = list(live_service.active_agents.keys())
+
+        for agent_id in active:
+            try:
+                await live_service.stop_live_trading(agent_id, reason="global_kill_switch")
+                await live_service.close_all_positions(agent_id)
+                results.append({"agent_id": agent_id, "status": "closed"})
+            except Exception as e:
+                results.append({"agent_id": agent_id, "status": "failed", "error": str(e)})
+
+        from Fast_Swarm.Infrastructure.Services.notification_service import notify_critical
+
+        await notify_critical("KILL_SWITCH", f"All trading halted. {len(active)} agents stopped.")
+
+    except Exception as e:
+        return {"status": "error", "message": str(e), "partial_results": results}
+
+    return {"status": "completed", "agents_affected": len(results), "details": results}
+
+
+@router.post("/panic/cancel-orders")
+async def cancel_all_orders():
+    """EMERGENCY: Cancel all open orders across all agents."""
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import get_live_trading_service
+
+    live_service = get_live_trading_service()
+    results = []
+
+    for agent_id in list(live_service.active_agents.keys()):
+        try:
+            await live_service._client.cancel_all_orders()
+            results.append({"agent_id": agent_id, "status": "cancelled"})
+        except Exception as e:
+            results.append({"agent_id": agent_id, "status": "failed", "error": str(e)})
+
+    return {"status": "completed", "orders_cancelled": len(results)}
+
+
+async def trigger_global_kill_switch():
+    """Called from signal handler or external watchdog."""
+    await global_kill_switch()

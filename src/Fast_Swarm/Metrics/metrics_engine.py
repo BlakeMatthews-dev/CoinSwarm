@@ -50,34 +50,63 @@ def calculate_sortino(returns: Returns, target: float = 0.0) -> float:
     """
     Sortino ratio: risk-adjusted return using downside deviation only.
 
+    Computed directly from per-trade returns without annualization.
+    QuantStats was previously used but it requires a DatetimeIndex and
+    applies frequency-based annualization (sqrt(252) for daily). Since our
+    returns are per-trade (variable frequency), annualization was inflating
+    Sortino by ~60x for intraday strategies.
+
+    The returned value is the raw per-period Sortino (mean / downside_std).
+    Fitness scoring models should calibrate their thresholds accordingly.
+
     Args:
         returns: Period returns as decimals.
         target: Minimum acceptable return.
 
     Returns:
-        Annualized Sortino ratio. 0.0 for insufficient data.
+        Per-period Sortino ratio. 0.0 for insufficient data.
     """
     if not _has_enough_data(returns, 2):
         return 0.0
 
-    series = _to_series(returns)
-    result = qs.stats.sortino(series, rf=target)
-    return _safe_float(result)
+    data = _to_list(returns)
+    n = len(data)
+    mean_r = sum(data) / n
+
+    downside_sq = sum((min(r - target, 0.0)) ** 2 for r in data) / n
+    if downside_sq == 0:
+        return 0.0 if mean_r <= target else _safe_float(mean_r / 0.0001)
+
+    downside_std = downside_sq**0.5
+    raw = (mean_r - target) / downside_std
+    return _safe_float(raw)
 
 
 def calculate_sharpe(returns: Returns, risk_free_rate: float = 0.0) -> float:
     """
     Sharpe ratio: risk-adjusted return using total standard deviation.
 
+    Computed directly from per-trade returns without annualization.
+    Same rationale as calculate_sortino: QuantStats annualization inflates
+    the ratio for per-trade returns by applying frequency-dependent sqrt(N).
+
     Returns:
-        Annualized Sharpe ratio. 0.0 for insufficient data.
+        Per-period Sharpe ratio. 0.0 for insufficient data.
     """
     if not _has_enough_data(returns, 2):
         return 0.0
 
-    series = _to_series(returns)
-    result = qs.stats.sharpe(series, rf=risk_free_rate)
-    return _safe_float(result)
+    data = _to_list(returns)
+    n = len(data)
+    mean_r = sum(data) / n
+
+    variance = sum((r - mean_r) ** 2 for r in data) / n
+    if variance <= 0:
+        return 0.0
+
+    std_dev = variance**0.5
+    raw = (mean_r - risk_free_rate) / std_dev
+    return _safe_float(raw)
 
 
 def calculate_max_drawdown(returns: Returns) -> float:

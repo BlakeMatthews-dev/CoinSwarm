@@ -1,23 +1,26 @@
 """
-Crucible Entry Service - Handle agent entry into the Crucible.
+Crucible Entry Service - Handle agent entry into Crucible.
 
-Entry eligibility (first entry) - EITHER condition qualifies:
-- Generation >= 3 (evolved agents have battle-tested traits), OR
-- Level >= dynamic threshold (starts at 5, scales up as crucible fills)
+Graduation gate (docs/CRUCIBLE.md:91-106) — ALL conditions must be met:
+  1. Top quintile in overall ranking AND >= 2 regimes (promotion_validator)
+  2. fitness_score >= 60
+  3. sortino_ratio >= 0.5  (alpha proxy: proven risk-adjusted outperformance)
+  4. backtest_count >= 30
 
-Dynamic threshold scaling (for level-based entry):
-- Starts at level 5 to seed the system quickly
-- Scales up as more entries accumulate (10 entries -> level 10, 50 -> level 15)
-- Every 50 additional entries, threshold increases by 5 (max 30)
+Dynamic threshold scaling (MEMORY_WISDOM.md:136-143):
+  0-9 entries → level 5, 10-49 → 10, 50-99 → 15, 100-149 → 20,
+  150-199 → 25, 200+ → 30 (max).
 
-Subsequent entries: Every 5 levels after first entry (all generations).
-
-Creates a frozen snapshot of the agent for mass walk-forward validation.
-Also creates an AgentTemplate for the coach system to copy from.
+On graduation:
+  - Frozen CrucibleEntry snapshot + AgentTemplate created.
+  - Original BacktestAgent is soft-retired (status="retired").
+  - 2 children spawned from the retiring agent with 5% trait mutation
+    so the evolutionary line continues.
 """
 
+import random
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import func
@@ -26,7 +29,58 @@ from sqlmodel import select
 
 from ...Agents.Hivemind.Models.coach_models import AgentTemplate
 from ...Agents.Models.agent_models import Agent
+from ...Validation.promotion_validator import (
+    validate_agent_template,
+)
 from ..Models.crucible_models import CrucibleEntry
+
+# =============================================================================
+# Pure-function helpers (no DB — testable without session)
+# =============================================================================
+
+GRADUATION_FITNESS_FLOOR = 60.0
+GRADUATION_SORTINO_FLOOR = 0.5
+GRADUATION_BACKTEST_FLOOR = 30
+
+GRADUATION_CHILD_COUNT = 2
+GRADUATION_MUTATION_RATE = 0.05
+
+
+def meets_graduation_gate(agent: "Agent") -> tuple[bool, str]:
+    """
+    Check the 4-condition graduation gate (docs/CRUCIBLE.md:91-106).
+
+    Returns (ok, reason_if_not_ok).
+    """
+    fitness = float(agent.fitness_score or 0)
+    if fitness < GRADUATION_FITNESS_FLOOR:
+        return False, f"fitness {fitness:.1f} < {GRADUATION_FITNESS_FLOOR}"
+
+    sortino = agent.sortino_ratio
+    if sortino is None or sortino < GRADUATION_SORTINO_FLOOR:
+        return False, f"sortino {sortino} < {GRADUATION_SORTINO_FLOOR} (alpha proxy)"
+
+    bc = agent.backtest_count or 0
+    if bc < GRADUATION_BACKTEST_FLOOR:
+        return False, f"backtest_count {bc} < {GRADUATION_BACKTEST_FLOOR}"
+
+    return True, ""
+
+
+def apply_trait_mutation(traits: dict, rate: float = GRADUATION_MUTATION_RATE) -> dict:
+    """
+    Apply Gaussian mutation to numeric trait values.
+
+    Non-numeric values are copied unchanged.
+    """
+    mutated = {}
+    for key, val in traits.items():
+        if isinstance(val, (int, float)) and val != 0:
+            noise = val * rate * random.gauss(0, 1)
+            mutated[key] = val + noise
+        else:
+            mutated[key] = val
+    return mutated
 
 
 class CrucibleEntryService:
@@ -68,11 +122,11 @@ class CrucibleEntryService:
         """
         Check if an agent is eligible for Crucible and create an entry if so.
 
-        First entry eligibility (EITHER qualifies):
-        - Generation >= 3 (evolved agents), OR
-        - Level >= dynamic threshold (5 -> 10 -> 15 -> ... -> 30 max)
+        First entry eligibility (EITHER condition satisfies):
+        - generation >= 3 (established evolutionary lineage), OR
+        - level >= dynamic_threshold (earned progression; threshold starts at 5)
 
-        Subsequent entries: Every 5 levels after first entry.
+        Subsequent entries: Every 5 levels after last entry.
         """
         result = await session.exec(select(Agent).where(Agent.agent_id == agent_id))
         agent = result.first()
@@ -82,8 +136,8 @@ class CrucibleEntryService:
 
         level = agent.level or 1
         generation = agent.generation or 1
-        is_eligible = False
 
+        # Check if already in queue (subsequent entries)
         entry_result = await session.exec(
             select(CrucibleEntry)
             .where(CrucibleEntry.agent_id == agent_id)
@@ -91,19 +145,30 @@ class CrucibleEntryService:
         )
         existing_entries = entry_result.all()
 
-        if not existing_entries:
-            # First entry: Gen 3+ OR Level >= threshold
-            level_threshold = await self._get_dynamic_threshold(session)
-            if generation >= 3 or level >= level_threshold:
-                is_eligible = True
-        else:
+        if existing_entries:
             # Subsequent entries: Every 5 levels after last entry
             last_entry_level = existing_entries[0].level_at_entry
-            if level >= last_entry_level + 5:
-                is_eligible = True
+            if level < last_entry_level + 5:
+                print(f"[Crucible] Agent {agent_id[:8]} needs level {last_entry_level + 5}, current {level}")
+                return None
+        else:
+            # First entry: generation >= 3 OR level >= dynamic threshold
+            dynamic_threshold = await self._get_dynamic_threshold(session)
+            if generation < 3 and level < dynamic_threshold:
+                print(
+                    f"[Crucible] Agent {agent_id[:8]} not eligible: "
+                    f"gen {generation} < 3 and level {level} < {dynamic_threshold}"
+                )
+                return None
 
-        if not is_eligible:
-            return None
+        # Extract full pattern dicts from assigned_patterns["base"] for frozen snapshot.
+        # CrucibleEntry.assigned_patterns stores the complete pattern objects so the
+        # test can run without any DB lookup (patterns may be modified/deleted later).
+        raw_patterns = agent.assigned_patterns or {}
+        if isinstance(raw_patterns, dict):
+            base_patterns: list = raw_patterns.get("base", [])
+        else:
+            base_patterns = list(raw_patterns)
 
         # Create Crucible Entry (Frozen Snapshot)
         entry = CrucibleEntry(
@@ -111,13 +176,17 @@ class CrucibleEntryService:
             snapshot_id=str(uuid.uuid4()),
             level_at_entry=level,
             traits=agent.traits,
-            assigned_patterns=agent.assigned_patterns,
+            assigned_patterns=base_patterns,
             pattern_weights=agent.pattern_weights or {},
             starting_balance=50000.0,
             current_balance=50000.0,
             status="pending",
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(UTC),
         )
+
+        # Agent stays in BACKTEST -- it keeps evolving.
+        # The TEMPLATE enters crucible testing, not the agent.
+        # AgentLiveStatus.IN_CRUCIBLE is NOT set on the agent.
 
         session.add(entry)
         await session.flush()  # Get entry ID before creating template
@@ -130,20 +199,42 @@ class CrucibleEntryService:
             source_crucible_entry_id=entry.id,
             name=f"{agent.name or agent.agent_id[:8]} (Crucible L{level})",
             traits=agent.traits.copy() if agent.traits else {},
-            assigned_patterns=agent.assigned_patterns.copy() if agent.assigned_patterns else [],
+            assigned_patterns=base_patterns,
             pattern_weights=agent.pattern_weights.copy() if agent.pattern_weights else {},
             overall_fitness=Decimal(str(agent.fitness_score or 0)),
             regime_scores=agent.fitness_by_regime.copy() if agent.fitness_by_regime else {},
+            status="testing",
             times_copied=0,
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(UTC),
         )
+
+        # Validate template
+        is_valid, error_msg = validate_agent_template(
+            template=template.model_dump(),
+            original=agent.model_dump(),
+        )
+
+        if not is_valid:
+            print(f"[Crucible] WARN template validation failed for agent {agent_id[:8]}: {error_msg}")
+            # template was never added to session -- only commit the entry
+            await session.commit()
+            return None
 
         session.add(template)
         await session.commit()
         await session.refresh(entry)
 
-        reason = f"gen {generation}" if generation >= 3 else f"level {level}"
-        print(f"[Crucible] Agent {agent_id[:8]} entered Crucible ({reason}) -> Template {template.template_id[:8]}")
+        # The agent stays in BACKTEST and keeps evolving.
+        # The template goes through crucible testing.
+        # On success: template.status = "graduated" (coaches can select it).
+        # On failure: template.status = "failed" (coaches skip it).
+        # Children are spawned regardless for continued evolution.
+
+        print(
+            f"[Crucible] Agent {agent_id[:8]} entered Crucible (gen {generation}) "
+            f"-> Template {template.template_id[:8]}, "
+            f"awaiting test (agent still active)"
+        )
         return entry
 
     async def get_pending_entries(self, session: AsyncSession) -> list[CrucibleEntry]:

@@ -10,14 +10,25 @@ No DB needed for the stateful aggregator (MultiTFAggregator).
 """
 
 from datetime import UTC, datetime, timedelta
+from importlib.util import find_spec
 
 import pytest
 
-from Fast_Swarm.Infrastructure.Services.multi_tf_aggregator_service import (
-    MultiTFAggregator,
-    build_market_state_indicators,
-    merge_indicators_with_tf_prefix,
+# multi_tf_aggregator_service imports polars at module top. polars is only
+# installed inside the Docker image (PYTHONPATH=/app/src:/app), not on the
+# host pytest environment, so skip the entire module gracefully when it's
+# missing — same pattern used for the ccxt-backed tests.
+pytestmark = pytest.mark.skipif(
+    find_spec("polars") is None,
+    reason="polars not installed (Docker-only dependency)",
 )
+
+if find_spec("polars") is not None:
+    from Fast_Swarm.Infrastructure.Services.multi_tf_aggregator_service import (
+        MultiTFAggregator,
+        build_market_state_indicators,
+        merge_indicators_with_tf_prefix,
+    )
 
 # =============================================================================
 # MultiTFAggregator Tests

@@ -27,7 +27,7 @@ import os
 # wrong DB into the test process. To target a different DB (e.g. CI), set
 # FAST_SWARM_TEST_DB explicitly before invoking pytest.
 os.environ.setdefault("POSTGRES_HOST", "localhost")
-os.environ.setdefault("POSTGRES_PORT", "5432")
+os.environ.setdefault("POSTGRES_PORT", "5440")  # Docker host port (maps to 5432 inside container)
 os.environ.setdefault("POSTGRES_USER", "coinswarm")
 os.environ.setdefault("POSTGRES_PASSWORD", "coinswarm_dev_2024")
 os.environ["POSTGRES_DB"] = os.environ.get("FAST_SWARM_TEST_DB", "coinswarm_test")
@@ -53,8 +53,48 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 # ============================================================================
+# MODEL IMPORTS — ensure all SQLModel table classes are registered in metadata
+# before create_all() resolves FK references.
+# ============================================================================
+# fmt: off
+from Fast_Swarm.Agents.Models.agent_models import Agent  # noqa: F401
+from Fast_Swarm.Agents.Models.memory_models import AgentMemory  # noqa: F401
+from Fast_Swarm.Agents.Hivemind.Models.coach_models import (  # noqa: F401
+    AgentInstance, AgentTemplate, Coach, ELOTransfer,
+    HivemindTrader, HivemindVote, TradeLeg, Trio,
+)
+from Fast_Swarm.Agents.Hivemind.Models.governance_models import (  # noqa: F401
+    Committee, CommitteeDecision, CommitteeVote,
+)
+from Fast_Swarm.Evolution.Models.evolution_models import EvolutionCycle, EvolutionEvent  # noqa: F401
+from Fast_Swarm.Infrastructure.Models.exchange_models import (  # noqa: F401
+    AgentTrade, ExchangeState, LiveTradeUnified,
+    Trade as ExchangeTrade,
+)
+from Fast_Swarm.Infrastructure.Models.market_data_models import (  # noqa: F401
+    BacktestWindow, Candle, EnhancedCandle, ExchangeTick,
+    OrderBookSnapshot, PaperTrade, Ticker,
+)
+from Fast_Swarm.Infrastructure.Models.sentiment_models import (  # noqa: F401
+    BtcDominance, FearGreedIndex, FundingRate, MarketSentiment,
+)
+from Fast_Swarm.Patterns.Models.pattern_models import Pattern  # noqa: F401
+from Fast_Swarm.System.Models.crucible_models import CrucibleEntry, Wisdom  # noqa: F401
+from Fast_Swarm.Trades.Models.trade_models import BacktestTrade  # noqa: F401
+from Fast_Swarm.Trading.Models.trading_models import (  # noqa: F401
+    LiveTradingSession, PaperTradingSession, PendingTradeDB,
+)
+# fmt: on
+
+# ============================================================================
 # DATABASE FIXTURES - PostgreSQL with Transaction Rollback
 # ============================================================================
+
+
+def _skip_if_no_db():
+    """Helper: pytest.skip() at fixture-setup time if Postgres is not reachable."""
+    if not _postgres_reachable():
+        pytest.skip("PostgreSQL not reachable; db_session fixture cannot start.")
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -86,6 +126,10 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     else can treat session.commit() as logically committing while staying
     isolated.
     """
+    # Auto-skip when Postgres is unreachable — keeps a no-DB local run from
+    # showing 80+ ERROR rows for tests that simply have no way to start.
+    _skip_if_no_db()
+
     # DR 2026-04-08: production uses psycopg (psycopg3) per Dockerfile, not
     # asyncpg. Using the asyncpg dialect here makes the fixture fail at import
     # time because asyncpg isn't installed in the runtime image.
@@ -423,6 +467,80 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "concurrency: race condition tests")
     config.addinivalue_line("markers", "performance: load/stress tests")
     config.addinivalue_line("markers", "regression: golden file snapshot tests")
+    config.addinivalue_line(
+        "markers",
+        "requires_sandbox: marks tests requiring Crypto.com sandbox credentials",
+    )
+
+
+def _postgres_reachable() -> bool:
+    """Quick TCP probe to the configured PG host:port. Cached per-process."""
+    import socket
+
+    cached = getattr(_postgres_reachable, "_cached", None)
+    if cached is not None:
+        return cached
+    host = os.environ.get("POSTGRES_HOST", "127.0.0.1")
+    try:
+        port = int(os.environ.get("POSTGRES_PORT", "5432"))
+    except ValueError:
+        port = 5432
+    try:
+        with socket.create_connection((host, port), timeout=1.0):
+            result = True
+    except OSError:
+        result = False
+    _postgres_reachable._cached = result
+    return result
+
+
+def _sandbox_creds_available() -> bool:
+    """True when CRYPTOCOM_API_KEY and CRYPTOCOM_API_SECRET are populated."""
+    return bool(os.environ.get("CRYPTOCOM_API_KEY")) and bool(
+        os.environ.get("CRYPTOCOM_API_SECRET")
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """
+    Auto-skip DB-dependent and sandbox-dependent tests when prerequisites
+    aren't satisfied.
+
+    A test counts as DB-dependent if it carries ``@pytest.mark.requires_db``
+    OR lives in a ``*_real.py`` file (project convention for integration-
+    flavored tests under ``Tests/Unit/`` that need a live database).
+
+    A test counts as sandbox-dependent if it carries
+    ``@pytest.mark.requires_sandbox``; these need Crypto.com sandbox API
+    credentials in the environment.
+
+    Both skips are *transparent*: when the prerequisites are present the
+    suite runs as before; when they aren't, suite reports useful pass/fail
+    counts instead of drowning in connection-refused errors.
+    """
+    db_skip = (
+        pytest.mark.skip(reason="PostgreSQL not reachable; skipping DB-dependent tests.")
+        if not _postgres_reachable()
+        else None
+    )
+    sandbox_skip = (
+        pytest.mark.skip(
+            reason="Crypto.com sandbox credentials not set; skipping sandbox tests."
+        )
+        if not _sandbox_creds_available()
+        else None
+    )
+    if db_skip is None and sandbox_skip is None:
+        return
+    for item in items:
+        if db_skip is not None:
+            is_real_file = "_real.py" in str(getattr(item, "fspath", ""))
+            has_marker = item.get_closest_marker("requires_db") is not None
+            if is_real_file or has_marker:
+                item.add_marker(db_skip)
+        if sandbox_skip is not None:
+            if item.get_closest_marker("requires_sandbox") is not None:
+                item.add_marker(sandbox_skip)
 
 
 # ============================================================================

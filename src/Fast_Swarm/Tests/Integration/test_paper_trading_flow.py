@@ -73,6 +73,7 @@ async def test_start_evaluate_open_close(
         agent_id=paper_agent.agent_id,
         symbols=["BTC-USDT"],
         initial_balance=10000.0,
+        bypass_crucible_check=True,
     )
     assert start_result["status"] == "started"
     assert start_result["balance"] == 10000.0
@@ -99,7 +100,7 @@ async def test_start_evaluate_open_close(
         symbol="BTC-USDT",
         price=51000.0,
         candle_data={},
-        regime="bull",
+        reason="bull",
     )
     assert close_result["action"] == "close"
     assert close_result["pnl_pct"] > 0  # Price went up on long
@@ -122,6 +123,7 @@ async def test_defensive_trigger_force_close(
         agent_id=paper_agent.agent_id,
         symbols=["BTC-USDT"],
         initial_balance=10000.0,
+        bypass_crucible_check=True,
     )
 
     # Open a position first
@@ -177,6 +179,7 @@ async def test_multiple_symbols(
         agent_id=paper_agent.agent_id,
         symbols=["BTC-USDT", "ETH-USDT"],
         initial_balance=10000.0,
+        bypass_crucible_check=True,
     )
 
     # Open positions on both symbols
@@ -215,6 +218,7 @@ async def test_stop_closes_all(db_session: AsyncSession, paper_agent: Agent, tra
         agent_id=paper_agent.agent_id,
         symbols=["BTC-USDT", "ETH-USDT"],
         initial_balance=10000.0,
+        bypass_crucible_check=True,
     )
 
     await trading_service._open_position(
@@ -259,6 +263,7 @@ async def test_pnl_tracking(db_session: AsyncSession, paper_agent: Agent, tradin
         agent_id=paper_agent.agent_id,
         symbols=["BTC-USDT"],
         initial_balance=10000.0,
+        bypass_crucible_check=True,
     )
 
     # Trade 1: Win
@@ -277,7 +282,7 @@ async def test_pnl_tracking(db_session: AsyncSession, paper_agent: Agent, tradin
         symbol="BTC-USDT",
         price=52000.0,
         candle_data={},
-        regime="bull",
+        reason="bull",
     )
 
     # Trade 2: Loss
@@ -296,7 +301,7 @@ async def test_pnl_tracking(db_session: AsyncSession, paper_agent: Agent, tradin
         symbol="BTC-USDT",
         price=51000.0,
         candle_data={},
-        regime="bear",
+        reason="bear",
     )
 
     positions = await trading_service.get_agent_positions(paper_agent.agent_id)
@@ -318,6 +323,7 @@ async def test_balance_updates(db_session: AsyncSession, paper_agent: Agent, tra
         agent_id=paper_agent.agent_id,
         symbols=["BTC-USDT"],
         initial_balance=initial_balance,
+        bypass_crucible_check=True,
     )
 
     await trading_service._open_position(
@@ -341,7 +347,7 @@ async def test_balance_updates(db_session: AsyncSession, paper_agent: Agent, tra
         symbol="BTC-USDT",
         price=55000.0,
         candle_data={},
-        regime="bull",
+        reason="bull",
     )
 
     positions = await trading_service.get_agent_positions(paper_agent.agent_id)
@@ -377,6 +383,7 @@ async def test_concurrent_agents(db_session: AsyncSession, sample_traits, tradin
             agent_id=agent.agent_id,
             symbols=["BTC-USDT"],
             initial_balance=10000.0,
+            bypass_crucible_check=True,
         )
         assert result["status"] == "started"
 

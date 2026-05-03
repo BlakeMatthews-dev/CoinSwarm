@@ -6,8 +6,9 @@ Debug AI decision making - show a few examples with full reasoning.
 from pathlib import Path
 
 import httpx
-import psycopg2
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from Fast_Swarm.scripts.db_helper import get_connection
 
 PROMPTS_DIR = Path(__file__).parent.parent / "local_agents" / "prompts"
 env = Environment(loader=FileSystemLoader(str(PROMPTS_DIR)), autoescape=select_autoescape())
@@ -17,7 +18,7 @@ VLLM_URL = "http://localhost:8000"
 
 
 def get_db_connection():
-    return psycopg2.connect(host="localhost", dbname="coinswarm", user="coinswarm", password="coinswarm_dev_2024")
+    return get_connection()
 
 
 def load_top_agent(conn):

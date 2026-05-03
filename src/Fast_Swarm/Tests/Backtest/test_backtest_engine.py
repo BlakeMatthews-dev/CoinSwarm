@@ -743,10 +743,13 @@ class TestTradingCosts:
         assert abs(component_sum - breakdown["total_pct"]) < 0.0001
 
     def test_costs_roundtrip(self):
-        """CONTRACT: Costs are round-trip (both sides)."""
-        # Tier1: slippage 1bps + spread 2bps + fee 10bps = 13bps per side
-        # Round-trip = 26bps = 0.26%
-        assert abs(get_trading_costs_pct("BTC") - 0.26) < 0.01
+        """CONTRACT: Costs are round-trip (both sides).
+
+        RISK-7: fee sourced from CRYPTO_COM (7.5 bps taker).
+        Tier1 BTC: fee 7.5 bps + slip 1 bps + spread 2 bps = 10.5 bps/side
+        Round-trip = 21 bps = 0.21%.
+        """
+        assert abs(get_trading_costs_pct("BTC") - 0.21) < 0.01
 
     def test_costs_positive(self):
         """CONTRACT: All costs are positive."""

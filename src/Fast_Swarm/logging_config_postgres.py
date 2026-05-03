@@ -28,7 +28,7 @@ from typing import Any
 
 try:
     import psycopg
-    from psycopg import AsyncConnection
+    from psycopg import AsyncConnection  # noqa: F401 — optional try-import for type narrowing
 
     PSYCOPG_AVAILABLE = True
 except ImportError:

@@ -148,16 +148,20 @@ class TestGetCrucible:
         mock_session = AsyncMock()
         mock_result = MagicMock()
         # Simulate a row returned by the raw SQL
+        # Column order must match system_router.py leaderboard SELECT:
+        # agent_id, level_at_entry, current_balance, overall_fitness,
+        # regime_scores, completed_at, agent_name, generation, wisdom_title, wisdom_id
         mock_row = (
-            "agent-001",  # agent_id
-            3,  # level_at_entry
-            85.5,  # overall_fitness
-            {"bull": 90, "bear": 60},  # regime_scores
-            datetime(2026, 1, 1),  # completed_at
-            "Alpha Agent",  # agent_name
-            5,  # generation
-            "Wisdom Title",  # wisdom_title
-            1,  # wisdom_id
+            "agent-001",               # row[0]  agent_id
+            3,                         # row[1]  level_at_entry
+            110_000.0,                 # row[2]  current_balance (final $)
+            10.0,                      # row[3]  overall_fitness (ROI %)
+            {"bull": 90, "bear": 60},  # row[4]  regime_scores
+            datetime(2026, 1, 1),      # row[5]  completed_at
+            "Alpha Agent",             # row[6]  agent_name
+            5,                         # row[7]  generation
+            "Wisdom Title",            # row[8]  wisdom_title
+            1,                         # row[9]  wisdom_id
         )
         mock_result.fetchall.return_value = [mock_row]
         mock_session.execute = AsyncMock(return_value=mock_result)
@@ -172,7 +176,8 @@ class TestGetCrucible:
         entry = data[0]
         assert entry["agent_id"] == "agent-001"
         assert entry["rank"] == 1
-        assert entry["fitness"] == 85.5
+        assert entry["final_balance"] == 110_000.0
+        assert entry["overall_roi_pct"] == 10.0
         assert "regime_scores" in entry
 
 
@@ -537,12 +542,6 @@ class TestAPICORS:
 
     async def test_cors_headers_present(self, async_client):
         """CONTRACT: CORS middleware is configured on the app."""
-        # The test app does not include CORSMiddleware by default;
-        # verify the production app has it configured.
-        from Fast_Swarm.Main import app as production_app
-
-        [type(m).__name__ for m in getattr(production_app, "user_middleware", [])]
-        # CORSMiddleware is added via add_middleware, stored differently
         # Just verify that the health endpoint is reachable (CORS doesn't block same-origin)
         with (
             patch("Fast_Swarm.System.Routers.system_router.stream_manager") as mock_sm,
@@ -555,6 +554,10 @@ class TestAPICORS:
             resp = await async_client.get("/system/health")
             assert resp.status_code == 200
 
+    @pytest.mark.skipif(
+        __import__("importlib.util", fromlist=["find_spec"]).find_spec("ccxt") is None,
+        reason="Full production app import requires ccxt (Docker-only dependency)",
+    )
     async def test_cors_allowed_origins(self, async_client):
         """CONTRACT: Production app allows all origins."""
         from Fast_Swarm.Main import app as production_app

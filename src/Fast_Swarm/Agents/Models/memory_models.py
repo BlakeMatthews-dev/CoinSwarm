@@ -71,9 +71,9 @@ class AgentMemory(SQLModel, table=True):
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
 
     # JSONB fields for complex data
-    linked_trade_ids: list[str] = Field(default=[], sa_column=Column(JSONB))
-    linked_memory_ids: list[str] = Field(default=[], sa_column=Column(JSONB))
-    context_snapshot: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+    linked_trade_ids: list[str] = Field(default_factory=list, sa_column=Column(JSONB))
+    linked_memory_ids: list[str] = Field(default_factory=list, sa_column=Column(JSONB))
+    context_snapshot: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
 
     # Inheritance tracking
     spawned_from: str | None = None  # Parent memory_id if inherited
@@ -109,8 +109,8 @@ class MemoryCreateRequest(SQLModel):
     content: str
     weight: float = 0.5
     confidence: float = 0.5
-    linked_trade_ids: list[str] = []
-    context_snapshot: dict[str, Any] = {}
+    linked_trade_ids: list[str] = Field(default_factory=list)
+    context_snapshot: dict[str, Any] = Field(default_factory=dict)
 
 
 class MemoryInheritanceResult(SQLModel):

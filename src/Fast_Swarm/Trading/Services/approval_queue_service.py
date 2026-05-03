@@ -9,6 +9,7 @@ Handles:
 """
 
 import asyncio
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -22,6 +23,8 @@ from Fast_Swarm.Trading.Models.trading_models import (
     TradingConfig,
     TradingMode,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ApprovalQueueService:
@@ -51,6 +54,107 @@ class ApprovalQueueService:
     def set_execute_callback(self, callback):
         """Set the callback for executing approved trades."""
         self._execute_callback = callback
+
+    async def _persist_pending_trade(self, trade: PendingTrade):
+        """Persist a pending trade to database for crash recovery."""
+        from Fast_Swarm.Database import async_session_maker
+        from Fast_Swarm.Trading.Models.trading_models import PendingTradeDB
+
+        async with async_session_maker() as session:
+            try:
+                record = PendingTradeDB(
+                    trade_id=trade.trade_id,
+                    agent_id=trade.agent_id,
+                    agent_name=trade.agent_name,
+                    symbol=trade.symbol,
+                    side=trade.side,
+                    signal_type=trade.signal_type.value,
+                    suggested_price=trade.suggested_price,
+                    size=trade.size,
+                    size_usd=trade.size_usd,
+                    reason=trade.reason,
+                    pattern_id=trade.pattern_id,
+                    pattern_name=trade.pattern_name,
+                    regime=trade.regime,
+                    status="pending",
+                    expires_at=trade.expires_at,
+                    trade_data={
+                        "entry_signals": trade.entry_signals,
+                    },
+                )
+                session.add(record)
+                await session.commit()
+            except Exception as e:
+                logger.warning(f"[ApprovalQueue] Failed to persist pending trade {trade.trade_id}: {e}")
+                await session.rollback()
+
+    async def _update_trade_status(self, trade_id: str, status: str):
+        """Update a persisted trade's status in the database."""
+        from Fast_Swarm.Database import async_session_maker
+        from Fast_Swarm.Trading.Models.trading_models import PendingTradeDB
+
+        async with async_session_maker() as session:
+            try:
+                from sqlmodel import select
+
+                result = await session.execute(select(PendingTradeDB).where(PendingTradeDB.trade_id == trade_id))
+                record = result.scalar_one_or_none()
+                if record is not None:
+                    record.status = status
+                    record.updated_at = datetime.now(UTC)
+                    await session.commit()
+            except Exception as e:
+                logger.warning(f"[ApprovalQueue] Failed to update trade {trade_id} status: {e}")
+                await session.rollback()
+
+    async def restore_pending_trades(self):
+        """Restore pending trades from DB after crash/restart."""
+        from sqlmodel import select
+
+        from Fast_Swarm.Database import async_session_maker
+        from Fast_Swarm.Trading.Models.trading_models import PendingTradeDB
+
+        async with async_session_maker() as session:
+            try:
+                result = await session.execute(select(PendingTradeDB).where(PendingTradeDB.status == "pending"))
+                records = result.scalars().all()
+
+                restored = 0
+                for record in records:
+                    if record.agent_id not in self.pending_queues:
+                        self.pending_queues[record.agent_id] = []
+
+                    try:
+                        signal_type = SignalType(record.signal_type) if record.signal_type else SignalType.ENTRY_LONG
+                    except ValueError:
+                        signal_type = SignalType.ENTRY_LONG
+
+                    trade = PendingTrade(
+                        trade_id=record.trade_id,
+                        agent_id=record.agent_id,
+                        agent_name=record.agent_name,
+                        symbol=record.symbol,
+                        side=record.side,
+                        signal_type=signal_type,
+                        suggested_price=record.suggested_price,
+                        size=record.size,
+                        size_usd=record.size_usd,
+                        reason=record.reason,
+                        pattern_id=record.pattern_id,
+                        pattern_name=record.pattern_name,
+                        regime=record.regime,
+                        created_at=record.created_at or datetime.now(UTC),
+                        expires_at=record.expires_at,
+                    )
+                    self.pending_queues[record.agent_id].append(trade)
+                    restored += 1
+
+                if restored:
+                    logger.info(f"[ApprovalQueue] Restored {restored} pending trades from DB")
+                return restored
+            except Exception as e:
+                logger.warning(f"[ApprovalQueue] Failed to restore pending trades: {e}")
+                return 0
 
     def configure_agent(self, config: TradingConfig) -> None:
         """Configure trading mode for an agent."""
@@ -174,6 +278,8 @@ class ApprovalQueueService:
                 self.pending_queues[trade.agent_id] = []
             self.pending_queues[trade.agent_id].append(trade)
 
+        await self._persist_pending_trade(trade)
+
         return {
             "action": "queued",
             "trade_id": trade.trade_id,
@@ -214,10 +320,10 @@ class ApprovalQueueService:
         # Calculate limit price based on side
         if trade.side.lower() in ["buy", "long"]:
             # Buy: willing to pay slightly more
-            limit_price = trade.suggested_price * (1 + buffer_pct / 100)
+            limit_price = trade.suggested_price * (1 + buffer_pct)
         else:
             # Sell: willing to accept slightly less
-            limit_price = trade.suggested_price * (1 - buffer_pct / 100)
+            limit_price = trade.suggested_price * (1 - buffer_pct)
 
         trade.limit_price = limit_price
         trade.approval_time = datetime.now(UTC)
@@ -301,10 +407,13 @@ class ApprovalQueueService:
                 trade.status = ApprovalStatus.EXPIRED
                 # Drop the expired trade so subsequent lookups don't see it.
                 self._remove_trade(trade_id)
+                await self._update_trade_status(trade_id, "expired")
                 return {"error": f"Trade {trade_id} has expired"}
 
             # Mark as approved
             trade.status = ApprovalStatus.APPROVED
+
+        await self._update_trade_status(trade_id, "approved")
 
         # Execute the trade
         result = await self._execute_as_limit_order(session, trade)
@@ -333,6 +442,8 @@ class ApprovalQueueService:
 
             trade.status = ApprovalStatus.REJECTED
             self._remove_trade(trade_id)
+
+        await self._update_trade_status(trade_id, "rejected")
 
         return {
             "status": "rejected",
@@ -409,12 +520,14 @@ class ApprovalQueueService:
 
     async def _cleanup_expired(self) -> int:
         """Mark expired trades and remove them. Returns count of expired."""
+        expired_ids = []
         count = 0
         async with self._lock:
             for trades in self.pending_queues.values():
                 for trade in trades:
                     if trade.status == ApprovalStatus.PENDING and trade.is_expired():
                         trade.status = ApprovalStatus.EXPIRED
+                        expired_ids.append(trade.trade_id)
                         count += 1
 
             # Remove all non-pending trades
@@ -422,6 +535,9 @@ class ApprovalQueueService:
                 self.pending_queues[agent_id] = [
                     t for t in self.pending_queues[agent_id] if t.status == ApprovalStatus.PENDING
                 ]
+
+        for trade_id in expired_ids:
+            await self._update_trade_status(trade_id, "expired")
 
         return count
 

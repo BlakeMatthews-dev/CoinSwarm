@@ -24,6 +24,7 @@ SORT_COLUMNS = {
     "fitness_score": Pattern.fitness_score,
     "total_roi_pct": Pattern.total_roi_pct,
     "sharpe_ratio": Pattern.sharpe_ratio,
+    "sortino_ratio": Pattern.sortino_ratio,
     "win_rate": Pattern.win_rate,
     "profit_factor": Pattern.profit_factor,
     "max_drawdown_pct": Pattern.max_drawdown_pct,
@@ -39,6 +40,7 @@ async def get_pattern_leaderboard(
     sort_by: str = Query("fitness_score", description="Column to sort by"),
     order: Literal["asc", "desc"] = Query("desc", description="Sort order"),
     origin: str | None = Query(None, description="Filter by origin (chaos/academic/technical/ai/hybrid)"),
+    timeframe: str | None = Query(None, description="Filter by timeframe"),
     min_trades: int = Query(0, description="Minimum number of trades"),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -47,8 +49,9 @@ async def get_pattern_leaderboard(
     """
     Pattern leaderboard with sortable stats.
 
-    Sortable columns: fitness_score, total_roi_pct, sharpe_ratio, win_rate,
-    profit_factor, max_drawdown_pct, total_trades, total_runs, created_at, last_backtest_at
+    Sortable columns: fitness_score, total_roi_pct, sharpe_ratio, sortino_ratio,
+    win_rate, profit_factor, max_drawdown_pct, total_trades, total_runs,
+    created_at, last_backtest_at
     """
     if sort_by not in SORT_COLUMNS:
         raise HTTPException(status_code=400, detail=f"Invalid sort_by. Must be one of: {list(SORT_COLUMNS.keys())}")
@@ -61,8 +64,17 @@ async def get_pattern_leaderboard(
     if origin:
         statement = statement.where(Pattern.origin == origin)
 
+    if timeframe:
+        statement = statement.where(Pattern.timeframe == timeframe)
+
     if min_trades > 0:
         statement = statement.where(Pattern.total_trades >= min_trades)
+
+    from sqlalchemy import func as sa_func
+
+    count_stmt = select(sa_func.count()).select_from(statement.subquery())
+    count_result = await session.execute(count_stmt)
+    total_count = count_result.scalar_one()
 
     statement = statement.order_by(order_func(column).nulls_last())
     statement = statement.offset(offset).limit(limit)
@@ -72,6 +84,7 @@ async def get_pattern_leaderboard(
 
     return PatternLeaderboardResponse(
         count=len(patterns),
+        total_count=total_count,
         sort_by=sort_by,
         order=order,
         patterns=[
@@ -83,6 +96,7 @@ async def get_pattern_leaderboard(
                 fitness_score=float(p.fitness_score) if p.fitness_score else None,
                 total_roi_pct=float(p.total_roi_pct) if p.total_roi_pct else None,
                 sharpe_ratio=p.sharpe_ratio,
+                sortino_ratio=p.sortino_ratio,
                 win_rate=p.win_rate,
                 profit_factor=p.profit_factor,
                 max_drawdown_pct=p.max_drawdown_pct,

@@ -1,0 +1,175 @@
+[Enrichment] TimescaleDB decompression limit disabled for session
+[Enrichment] statement_timeout cleared for this session
+======================================================================
+[Enrichment] STARTING INDICATOR ENRICHMENT (LOW PRIORITY MODE)
+[Enrichment] Total pending: 1,519,607 rows across 24 symbol/timeframe pairs
+[Enrichment] Priority: 1d -> 4h -> 1h -> 15m -> 5m -> 1m
+[Enrichment] Throttle: 0.5s between batches, 2.0s between pairs
+======================================================================
+
+[1/24] BONK/1d (~0 rows)
+    Progress: 0.0% rows | 0.0% pairs
+    SKIP: No pending rows
+
+[2/24] BONK/4h (~0 rows)
+    Progress: 0.0% rows | 4.2% pairs
+    SKIP: No pending rows
+
+[3/24] BONK/1h (~0 rows)
+    Progress: 0.0% rows | 8.3% pairs
+    Batch 1: +2 | BONK: 2 | Total: 2 (0.00%) | 0/s
+    DONE: 2 rows in 0.6s
+
+[4/24] BONK/15m (~0 rows)
+    Progress: 0.0% rows | 12.5% pairs
+    ETA: 1994.1 hours remaining at 0 rows/sec (throttled)
+    Batch 1: +10,000 | BONK: 10,000 | Total: 10,002 (0.66%) | 1,013/s
+    Batch 2: +8,153 | BONK: 18,153 | Total: 18,155 (1.19%) | 1,696/s
+    DONE: 18,153 rows in 1.8s
+
+[5/24] BONK/5m (~0 rows)
+    Progress: 1.2% rows | 16.7% pairs
+    ETA: 18.3 minutes remaining at 1,371 rows/sec (throttled)
+    Batch 1: +10,000 | BONK: 10,000 | Total: 28,155 (1.85%) | 2,062/s
+    Batch 2: +10,000 | BONK: 20,000 | Total: 38,155 (2.51%) | 2,604/s
+    Batch 3: +8,287 | BONK: 28,287 | Total: 46,442 (3.06%) | 2,876/s
+    DONE: 28,287 rows in 3.5s
+
+[6/24] BONK/1m (~0 rows)
+    Progress: 3.1% rows | 20.8% pairs
+    ETA: 9.9 minutes remaining at 2,481 rows/sec (throttled)
+    Batch 1: +10,000 | BONK: 10,000 | Total: 56,442 (3.71%) | 2,847/s
+    Batch 2: +10,000 | BONK: 20,000 | Total: 66,442 (4.37%) | 3,058/s
+    Batch 3: +10,000 | BONK: 30,000 | Total: 76,442 (5.03%) | 3,325/s
+    Batch 4: +10,000 | BONK: 40,000 | Total: 86,442 (5.69%) | 3,518/s
+    Batch 5: +10,000 | BONK: 50,000 | Total: 96,442 (6.35%) | 3,679/s
+    Batch 6: +10,000 | BONK: 60,000 | Total: 106,442 (7.00%) | 3,109/s
+    Batch 7: +10,000 | BONK: 70,000 | Total: 116,442 (7.66%) | 2,653/s
+    Batch 8: +10,000 | BONK: 80,000 | Total: 126,442 (8.32%) | 2,719/s
+    Batch 9: +10,000 | BONK: 90,000 | Total: 136,442 (8.98%) | 2,715/s
+    Batch 10: +10,000 | BONK: 100,000 | Total: 146,442 (9.64%) | 2,596/s
+    Batch 11: +10,000 | BONK: 110,000 | Total: 156,442 (10.29%) | 2,408/s
+    Batch 12: +10,000 | BONK: 120,000 | Total: 166,442 (10.95%) | 2,242/s
+    Batch 13: +10,000 | BONK: 130,000 | Total: 176,442 (11.61%) | 1,423/s
+    Batch 14: +10,000 | BONK: 140,000 | Total: 186,442 (12.27%) | 1,484/s
+    Batch 15: +10,000 | BONK: 150,000 | Total: 196,442 (12.93%) | 1,544/s
+    Batch 16: +10,000 | BONK: 160,000 | Total: 206,442 (13.59%) | 1,596/s
+    Batch 17: +10,000 | BONK: 170,000 | Total: 216,442 (14.24%) | 1,645/s
+    Batch 18: +10,000 | BONK: 180,000 | Total: 226,442 (14.90%) | 1,426/s
+    Batch 19: +10,000 | BONK: 190,000 | Total: 236,442 (15.56%) | 1,455/s
+    Batch 20: +10,000 | BONK: 200,000 | Total: 246,442 (16.22%) | 1,481/s
+    Batch 21: +10,000 | BONK: 210,000 | Total: 256,442 (16.88%) | 1,492/s
+    Batch 22: +10,000 | BONK: 220,000 | Total: 266,442 (17.53%) | 1,497/s
+    Batch 23: +10,000 | BONK: 230,000 | Total: 276,442 (18.19%) | 1,489/s
+    Batch 24: +10,000 | BONK: 240,000 | Total: 286,442 (18.85%) | 1,482/s
+    Batch 25: +10,000 | BONK: 250,000 | Total: 296,442 (19.51%) | 1,197/s
+    Batch 26: +10,000 | BONK: 260,000 | Total: 306,442 (20.17%) | 1,228/s
+    Batch 27: +10,000 | BONK: 270,000 | Total: 316,442 (20.82%) | 1,257/s
+    Batch 28: +10,000 | BONK: 280,000 | Total: 326,442 (21.48%) | 1,286/s
+    Batch 29: +3,930 | BONK: 283,930 | Total: 330,372 (21.74%) | 1,294/s
+    DONE: 283,930 rows in 237.6s
+
+[7/24] ORCA/1d (~0 rows)
+    Progress: 21.7% rows | 25.0% pairs
+    ETA: 15.5 minutes remaining at 1,279 rows/sec (throttled)
+    SKIP: No pending rows
+
+[8/24] ORCA/4h (~0 rows)
+    Progress: 21.7% rows | 29.2% pairs
+    ETA: 15.6 minutes remaining at 1,268 rows/sec (throttled)
+    SKIP: No pending rows
+
+[9/24] ORCA/1h (~0 rows)
+    Progress: 21.7% rows | 33.3% pairs
+    ETA: 15.7 minutes remaining at 1,259 rows/sec (throttled)
+    SKIP: No pending rows
+
+[10/24] ORCA/15m (~0 rows)
+    Progress: 21.7% rows | 37.5% pairs
+    ETA: 15.9 minutes remaining at 1,248 rows/sec (throttled)
+    SKIP: No pending rows
+
+[11/24] ORCA/5m (~0 rows)
+    Progress: 21.7% rows | 41.7% pairs
+    ETA: 16.0 minutes remaining at 1,237 rows/sec (throttled)
+    SKIP: No pending rows
+
+[12/24] ORCA/1m (~0 rows)
+    Progress: 21.7% rows | 45.8% pairs
+    ETA: 16.1 minutes remaining at 1,227 rows/sec (throttled)
+    SKIP: No pending rows
+
+[13/24] ENA/1d (~0 rows)
+    Progress: 21.7% rows | 50.0% pairs
+    ETA: 16.4 minutes remaining at 1,209 rows/sec (throttled)
+    SKIP: No pending rows
+
+[14/24] ENA/4h (~0 rows)
+    Progress: 21.7% rows | 54.2% pairs
+    ETA: 16.5 minutes remaining at 1,200 rows/sec (throttled)
+    SKIP: No pending rows
+
+[15/24] ENA/1h (~0 rows)
+    Progress: 21.7% rows | 58.3% pairs
+    ETA: 16.6 minutes remaining at 1,191 rows/sec (throttled)
+    SKIP: No pending rows
+
+[16/24] ENA/15m (~0 rows)
+    Progress: 21.7% rows | 62.5% pairs
+    ETA: 16.8 minutes remaining at 1,182 rows/sec (throttled)
+    SKIP: No pending rows
+
+[17/24] ENA/5m (~0 rows)
+    Progress: 21.7% rows | 66.7% pairs
+    ETA: 16.9 minutes remaining at 1,173 rows/sec (throttled)
+    SKIP: No pending rows
+
+[18/24] ENA/1m (~0 rows)
+    Progress: 21.7% rows | 70.8% pairs
+    ETA: 17.0 minutes remaining at 1,165 rows/sec (throttled)
+    SKIP: No pending rows
+
+[19/24] EOS/1d (~0 rows)
+    Progress: 21.7% rows | 75.0% pairs
+    ETA: 17.2 minutes remaining at 1,152 rows/sec (throttled)
+    SKIP: No pending rows
+
+[20/24] EOS/4h (~0 rows)
+    Progress: 21.7% rows | 79.2% pairs
+    ETA: 17.3 minutes remaining at 1,144 rows/sec (throttled)
+    SKIP: No pending rows
+
+[21/24] EOS/1h (~0 rows)
+    Progress: 21.7% rows | 83.3% pairs
+    ETA: 17.5 minutes remaining at 1,135 rows/sec (throttled)
+    SKIP: No pending rows
+
+[22/24] EOS/15m (~0 rows)
+    Progress: 21.7% rows | 87.5% pairs
+    ETA: 17.6 minutes remaining at 1,127 rows/sec (throttled)
+    Batch 1: +6,812 | EOS: 6,812 | Total: 337,184 (22.19%) | 1,136/s
+    DONE: 6,812 rows in 4.0s
+
+[23/24] EOS/5m (~0 rows)
+    Progress: 22.2% rows | 91.7% pairs
+    ETA: 17.5 minutes remaining at 1,127 rows/sec (throttled)
+    Batch 1: +10,000 | EOS: 10,000 | Total: 347,184 (22.85%) | 1,141/s
+    Batch 2: +10,000 | EOS: 20,000 | Total: 357,184 (23.51%) | 1,157/s
+    Batch 3: +3,103 | EOS: 23,103 | Total: 360,287 (23.71%) | 1,159/s
+    DONE: 23,103 rows in 12.2s
+
+[24/24] EOS/1m (~0 rows)
+    Progress: 23.7% rows | 95.8% pairs
+    ETA: 16.8 minutes remaining at 1,149 rows/sec (throttled)
+    Batch 1: +10,000 | EOS: 10,000 | Total: 370,287 (24.37%) | 1,165/s
+    Batch 2: +10,000 | EOS: 20,000 | Total: 380,287 (25.03%) | 1,050/s
+    Batch 3: +10,000 | EOS: 30,000 | Total: 390,287 (25.68%) | 1,074/s
+    Batch 4: +9,241 | EOS: 39,241 | Total: 399,528 (26.29%) | 1,096/s
+    DONE: 39,241 rows in 52.0s
+
+======================================================================
+[Enrichment] COMPLETE!
+[Enrichment] Total: 399,528 rows enriched
+[Enrichment] Time: 6.1 minutes (365s)
+[Enrichment] Rate: 1,093 rows/sec average
+======================================================================

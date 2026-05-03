@@ -157,6 +157,51 @@ def match_condition(
     return (value >= min_value - tolerance) and (value <= max_value + tolerance)
 
 
+def normalize_condition_to_range(condition: dict[str, Any]) -> dict[str, Any]:
+    """Convert operator-format condition to range-format for the matching engine.
+
+    Operator format: {"indicator": "rsi", "operator": "<", "value": 30}
+    Range format:   {"indicator": "rsi", "min": -999, "max": 30}
+
+    If the condition already has min/max keys, it is returned unchanged.
+    If the condition has neither format keys, returns the condition as-is
+    (which will match everything -- callers should check for this).
+    """
+    if "min" in condition or "max" in condition:
+        return condition
+
+    operator = condition.get("operator")
+    value = condition.get("value")
+
+    if operator is None or value is None:
+        return condition
+
+    result = {k: v for k, v in condition.items() if k not in ("operator", "value")}
+
+    LARGE = 99999.0
+
+    if operator in ("<", "<="):
+        result["min"] = -LARGE
+        result["max"] = float(value)
+    elif operator in (">", ">="):
+        result["min"] = float(value)
+        result["max"] = LARGE
+    elif operator == "==" or operator == "crosses_above" or operator == "crosses_below":
+        tolerance = abs(float(value)) * 0.05 + 0.5
+        result["min"] = float(value) - tolerance
+        result["max"] = float(value) + tolerance
+    elif operator == "!=":
+        pass
+    elif operator == "in_range":
+        if isinstance(value, (list, tuple)) and len(value) >= 2:
+            result["min"] = float(value[0])
+            result["max"] = float(value[1])
+    else:
+        return condition
+
+    return result
+
+
 def match_indicator_condition(
     indicator_name: str,
     indicator_value: float | None,
@@ -165,10 +210,12 @@ def match_indicator_condition(
     """
     Match a single indicator against a condition.
 
+    Supports both range format ({min, max}) and operator format ({operator, value}).
+
     Args:
         indicator_name: Name of the indicator
         indicator_value: Current value of the indicator
-        condition: Dict with 'min' and 'max' keys
+        condition: Dict with 'min'/'max' keys or 'operator'/'value' keys
 
     Returns:
         True if indicator matches condition
@@ -176,8 +223,9 @@ def match_indicator_condition(
     if indicator_value is None:
         return False
 
-    min_val = condition.get("min", float("-inf"))
-    max_val = condition.get("max", float("inf"))
+    normalized = normalize_condition_to_range(condition)
+    min_val = normalized.get("min", float("-inf"))
+    max_val = normalized.get("max", float("inf"))
 
     return match_condition(indicator_value, min_val, max_val)
 

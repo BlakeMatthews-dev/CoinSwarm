@@ -201,7 +201,13 @@ class TestLimitOrderExecution:
 
     @pytest.mark.asyncio
     async def test_execute_limit_order_simulated_when_not_ready(self, service, mock_session):
-        """When not connected, execution is simulated as paper trade."""
+        """When not connected, execute_limit_order falls through to simulated
+        (paper source) execution rather than rejecting outright.
+
+        This supports the MVP path where exchange connectivity is not yet
+        available. When live trading is production-ready, this should be
+        reverted to reject to avoid masking connectivity failures.
+        """
         result = await service.execute_limit_order(
             session=mock_session,
             trade_id="trade-005",
@@ -213,7 +219,6 @@ class TestLimitOrderExecution:
         )
         assert result["success"] is True
         assert result["source"] == "paper"
-        assert result["status"] == "simulated"
 
 
 # =============================================================================

@@ -20,13 +20,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
-import psycopg2
 from ai_entry_exit_prompts import (
     ENTRY_SYSTEM_PROMPT,
     EXIT_SYSTEM_PROMPT,
     format_entry_prompt,
     format_exit_prompt,
 )
+
+from Fast_Swarm.scripts.db_helper import get_connection
 
 
 @dataclass
@@ -400,7 +401,7 @@ async def evaluate_model(model: str, max_periods: int = 0, max_candles_per_perio
     print(f"{'=' * 60}")
 
     # Connect to DB
-    conn = psycopg2.connect(host="localhost", dbname="coinswarm", user="coinswarm", password="coinswarm_dev_2024")
+    conn = get_connection()
 
     # Load ALL candles for ALL canonical periods directly from DB
     periods = load_canonical_periods_from_db(conn)

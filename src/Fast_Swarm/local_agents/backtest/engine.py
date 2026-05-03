@@ -4,20 +4,21 @@ Local Backtest Engine for Agent Evolution.
 Runs backtests against real OHLCV data and returns TradeRecords
 compatible with the evolution system.
 
+Execution Model (realistic):
+- Signal generated on bar N using close price and indicators
+- Entry executed at bar N+1's OPEN price (not bar N's close)
+- Stop-loss/take-profit checked intra-bar using HIGH/LOW
+- Condition-based exits deferred to next bar's open
+- Same-candle re-entry prevented after exit
+
 Exit Strategies:
 - FIXED: Standard stop-loss/take-profit
 - TRAILING_*: Trailing stop at fixed percentage from peak
-- DYNAMIC_TRAIL: Logarithmic trail widening (tight at 0% profit → wide at 100%)
+- DYNAMIC_TRAIL: Logarithmic trail widening (tight at 0% profit -> wide at 100%)
 - SCALED_OUT: Partial exits at profit milestones
 - BREAKEVEN_TRAIL: Move stop to entry after +X% profit
 - ATR_TRAIL: 2x ATR trailing stop
-- ACCUMULATION: No stop loss for high-conviction assets (BTC, ETH, SOL)
-
-Accumulation Mode (default ON for BTC/ETH/SOL):
-- No stop loss - positions hold through any drawdown
-- Exit only on: take profit OR end of data
-- Rationale: These assets historically recover from any bear market
-- Assumes patient capital with long time horizon
+- ACCUMULATION: Capped max drawdown for high-conviction assets (BTC, ETH, SOL)
 """
 
 from __future__ import annotations
@@ -55,45 +56,52 @@ class ExitStrategy(Enum):
     SCALED_OUT = "scaled_out"  # 25% exit at each milestone
     BREAKEVEN_TRAIL = "breakeven_trail"  # Move to breakeven after +5%
     ATR_TRAIL = "atr_trail"  # 2x ATR from highwater
-    ACCUMULATION = "accumulation"  # No stop loss, only exit on profit or end of data
+    ACCUMULATION = "accumulation"  # Capped max drawdown for majors (default 50%)
 
 
 # =============================================================================
-# Accumulation Mode - High-conviction assets that never exit at a loss
+# Accumulation Mode
+#
+# BTC: Hold through ANY drawdown. Never forced exit. Patient capital.
+# ETH/SOL: Accumulation treatment but capped at ACCUMULATION_MAX_DRAWDOWN_PCT.
+#   Sold only to BTC (cross pairs), never to USD.
+# ALTS: Everything else - short-term profit attempts WITH stop losses.
 # =============================================================================
 
-# MAJORS: USD pairs for BTC, ETH, SOL - hold forever
-MAJOR_USD_ASSETS = {
+# BTC only - truly unlimited hold, no forced exit ever
+BTC_ONLY_ASSETS = {
     "BTC",
+    "BTC-USD",
+    "BTCUSDT",
+    "BTCUSD",
+}
+
+# ETH/SOL USD pairs - accumulation but capped drawdown
+ETH_SOL_USD_ASSETS = {
     "ETH",
     "SOL",
-    "BTC-USD",
     "ETH-USD",
     "SOL-USD",
-    "BTCUSDT",
     "ETHUSDT",
     "SOLUSDT",
-    "BTCUSD",
     "ETHUSD",
     "SOLUSD",
 }
 
+MAJOR_USD_ASSETS = BTC_ONLY_ASSETS | ETH_SOL_USD_ASSETS
+
 # CROSS PAIRS: Trade ratios to accumulate more of base asset
-# Goal: Accumulate more BTC by trading ETH/BTC and SOL/BTC ratios
+# ETH/SOL sold to BTC, not to USD
 CROSS_PAIR_ASSETS = {
-    # ETH priced in BTC
     "ETH/BTC",
     "ETHBTC",
     "ETH-BTC",
-    # SOL priced in BTC
     "SOL/BTC",
     "SOLBTC",
     "SOL-BTC",
-    # SOL priced in ETH
     "SOL/ETH",
     "SOLETH",
     "SOL-ETH",
-    # Inverse notations
     "BTC/ETH",
     "BTCETH",
     "BTC-ETH",
@@ -105,11 +113,7 @@ CROSS_PAIR_ASSETS = {
     "ETH-SOL",
 }
 
-# Combined: All assets that get accumulation treatment (no stop loss)
 ACCUMULATION_ASSETS = MAJOR_USD_ASSETS | CROSS_PAIR_ASSETS
-
-# ALTS: Everything else - short-term profit attempts WITH stop losses
-# (Learned the hard way: 99% down alts don't recover)
 
 
 # =============================================================================
@@ -156,7 +160,7 @@ def calculate_dynamic_trail(
 
 # Optional vLLM import (may not be installed)
 try:
-    from Fast_Swarm.local_agents.shared.vllm_client import VLLMAIZoneHandler, VLLMClient  # noqa: F401
+    from Fast_Swarm.local_agents.shared.vllm_client import VLLMAIZoneHandler
 
     HAS_VLLM = True
 except ImportError:
@@ -167,11 +171,15 @@ except ImportError:
 # Trading Costs by Liquidity Tier
 # =============================================================================
 
+# Trading costs by liquidity tier.
+# Aligned with paper trading assumptions: 0.075% fee + slippage per side.
+# Per-side: (fee + slippage + spread). Round-trip = per_side * 2.
+# These are conservative estimates; real costs can be higher during vol spikes.
 TRADING_COSTS = {
-    "tier1": {"slippage_bps": 1, "spread_bps": 2, "fee_bps": 10},  # BTC, ETH
-    "tier2": {"slippage_bps": 3, "spread_bps": 5, "fee_bps": 10},  # SOL, BNB, XRP
-    "tier3": {"slippage_bps": 5, "spread_bps": 10, "fee_bps": 10},  # DOT, LINK
-    "tier4": {"slippage_bps": 10, "spread_bps": 20, "fee_bps": 15},  # Small caps
+    "tier1": {"slippage_bps": 2, "spread_bps": 3, "fee_bps": 7.5},  # BTC, ETH
+    "tier2": {"slippage_bps": 4, "spread_bps": 5, "fee_bps": 7.5},  # SOL, BNB, XRP
+    "tier3": {"slippage_bps": 6, "spread_bps": 10, "fee_bps": 10},  # DOT, LINK
+    "tier4": {"slippage_bps": 15, "spread_bps": 25, "fee_bps": 15},  # Small caps
 }
 
 TIER1_ASSETS = {"BTC", "ETH"}
@@ -187,8 +195,19 @@ ASSET_TIERS = {
 
 
 def get_asset_tier(asset: str) -> str:
-    """Get liquidity tier for an asset."""
-    symbol = asset.replace("-USD", "").upper()
+    """Get liquidity tier for an asset.
+
+    Cross pairs (ETH/BTC, SOL/BTC) use the higher tier of their components.
+    Roadmap: BTC will become an alternative base currency, with 3-way
+    trading between BTC/ETH/asset or BTC/SOL/asset.
+    """
+    symbol = asset.replace("-USD", "").replace("/BTC", "").replace("/ETH", "").upper()
+    # Cross-pair detection: ratio pairs get tier2 (ETH or SOL priced in BTC)
+    if "/" in asset or (
+        symbol != asset.replace("-", "").upper()
+        and any(x in asset.upper() for x in ["ETHBTC", "SOLBTC", "SOLETH", "BTCETH", "BTCSOL", "ETHSOL"])
+    ):
+        return "tier2"
     if symbol in TIER1_ASSETS:
         return "tier1"
     if symbol in TIER2_ASSETS:
@@ -262,6 +281,12 @@ class BacktestConfig:
     min_candles_warmup: int = 50
     timeframe: str = "1h"
 
+    # Maximum drawdown allowed for accumulation assets before forced exit.
+    # Even "hold forever" assets need a cap to prevent survivorship bias
+    # from inflating backtest returns (BTC recovered from every drawdown
+    # in our data window, but that's not guaranteed in live trading).
+    ACCUMULATION_MAX_DRAWDOWN_PCT: float = 0.50  # 50% forced exit
+
     # Cost modeling
     include_costs: bool = True
 
@@ -330,6 +355,8 @@ class OpenTrade:
     # Scaled exit tracking
     position_remaining_pct: float = 100.0  # How much position is left
     scaled_exits_completed: int = 0  # How many partial exits done
+    scaled_tiers_hit: set | None = None  # Which SCALED_OUT tiers have fired
+    scaled_exit_remaining: float = 1.0  # Fraction of position still open (0.0-1.0)
 
     def update_mfe_mae(self, current_price: float):
         """Update MFE/MAE based on current price."""
@@ -640,6 +667,9 @@ class LocalBacktestEngine:
 
         # Pre-extract numpy arrays for fast iteration (avoids to_dict overhead)
         close_arr = candles_df["close"].to_numpy()
+        open_arr = candles_df["open"].to_numpy()
+        high_arr = candles_df["high"].to_numpy()
+        low_arr = candles_df["low"].to_numpy()
         timestamp_arr = candles_df["timestamp"].to_numpy()
         # Pre-extract indicator arrays and track valid (non-NaN) values
         indicator_arrays = {}
@@ -665,24 +695,132 @@ class LocalBacktestEngine:
                     break
 
         # Iterate through candles (skip warmup period)
+        #
+        # EXECUTION MODEL (realistic):
+        # - Signal generated on bar i (using close price + indicators)
+        # - Entry/exit executed at bar i+1's OPEN price (not bar i's close)
+        # - Exception: intra-bar stop-loss triggers are checked against
+        #   high/low of the current bar and exit at the stop price
+        # - Same-candle re-entry prevented (exit on bar i, entry on bar i+1 earliest)
+        # - Accumulation assets capped at ACCUMULATION_MAX_DRAWDOWN_PCT
+        #
+        pending_entry = None  # Signal from bar i, execute at bar i+1's open
+        pending_exit = False  # Exit signal from bar i, execute at bar i+1's open
+        exited_this_cycle = False  # Prevent same-candle re-entry
+        _exit_reason = ""  # Persists exit reason across loop iterations
+
         for i in range(trade_start_idx, n_candles):
+            open_price = float(open_arr[i])
+            high_price = float(high_arr[i])
+            low_price = float(low_arr[i])
             close_price = float(close_arr[i])
             timestamp = int(timestamp_arr[i])
 
-            # Extract indicators using pre-extracted arrays (much faster than dict access)
+            # Extract indicators using pre-extracted arrays
             indicators = {"close": close_price}
             for col, arr in indicator_arrays.items():
                 val = arr[i]
-                # numpy handles NaN check more efficiently
                 if val == val:  # Fast NaN check: NaN != NaN
                     indicators[col] = float(val)
 
-            # If we have an open trade, check for exit
-            if open_trade:
-                open_trade.candles_held += 1
-                open_trade.update_mfe_mae(close_price)
+            # --- PHASE 1: Execute pending entry at this bar's open price ---
+            if pending_entry is not None and open_trade is None:
+                entry_signal = pending_entry
+                pending_entry = None
+                (pattern_id, confidence, direction, decision_zone, ai_consulted, ai_decision) = entry_signal
 
-                should_exit, exit_reason = self._check_exit(
+                from Fast_Swarm.local_agents.core.traits import calculate_position_size
+
+                position_size = calculate_position_size(traits.risk_tolerance)
+
+                open_trade = OpenTrade(
+                    trade_id=str(uuid.uuid4()),
+                    agent_id=agent.agent_id,
+                    pattern_id=pattern_id,
+                    asset=asset,
+                    direction=direction,
+                    entry_price=open_price,
+                    entry_timestamp=timestamp,
+                    entry_confidence=confidence,
+                    decision_zone=decision_zone,
+                    ai_consulted=ai_consulted,
+                    ai_decision=ai_decision,
+                    position_size_pct=position_size * 100,
+                )
+                exited_this_cycle = False
+
+            # --- PHASE 2: Execute pending exit at this bar's open price ---
+            if pending_exit and open_trade is not None:
+                pending_exit = False
+                # Check if this is a scaled-out partial exit
+                if open_trade.scaled_exit_remaining is not None and open_trade.scaled_exit_remaining > 0.01:
+                    # Partial exit: record P&L for the portion being closed
+                    portion_closed = 1.0 - open_trade.scaled_exit_remaining
+                    partial_record = self._close_trade(
+                        open_trade=open_trade,
+                        exit_price=open_price,
+                        exit_timestamp=timestamp,
+                        exit_reason=_exit_reason if _exit_reason else "condition",
+                        costs_pct=costs_pct,
+                    )
+                    # Scale P&L to the portion being closed
+                    partial_record.pnl_pct = partial_record.pnl_pct * portion_closed
+                    partial_record.position_size_pct = partial_record.position_size_pct * portion_closed
+                    trades.append(partial_record)
+
+                    if open_trade.scaled_exit_remaining <= 0.01:
+                        # Final tier closed
+                        open_trade = None
+                        exited_this_cycle = True
+                    else:
+                        # Reset scaled_tiers_hit so next tier is detected on next bar
+                        exited_this_cycle = False
+                else:
+                    trade_record = self._close_trade(
+                        open_trade=open_trade,
+                        exit_price=open_price,
+                        exit_timestamp=timestamp,
+                        exit_reason="condition",
+                        costs_pct=costs_pct,
+                    )
+                    trades.append(trade_record)
+                    open_trade = None
+                    exited_this_cycle = True
+
+            # --- PHASE 3: Intra-bar stop/TP check (if holding) ---
+            if open_trade is not None:
+                open_trade.candles_held += 1
+                # Update MFE/MAE using high (best for longs) and low (worst)
+                if open_trade.direction == "long":
+                    open_trade.update_mfe_mae(high_price)
+                    open_trade.update_mfe_mae(low_price)
+                else:
+                    open_trade.update_mfe_mae(low_price)
+                    open_trade.update_mfe_mae(high_price)
+
+                intra_exit, intra_reason, intra_price = self._check_intra_bar_exit(
+                    open_trade=open_trade,
+                    open_price=open_price,
+                    high_price=high_price,
+                    low_price=low_price,
+                    config=config,
+                )
+
+                if intra_exit:
+                    trade_record = self._close_trade(
+                        open_trade=open_trade,
+                        exit_price=intra_price,
+                        exit_timestamp=timestamp,
+                        exit_reason=intra_reason,
+                        costs_pct=costs_pct,
+                    )
+                    trades.append(trade_record)
+                    open_trade = None
+                    exited_this_cycle = True
+
+            # --- PHASE 4: Evaluate exit CONDITIONS at close (deferred to next bar) ---
+            if open_trade is not None:
+                should_exit, _exit_reason = self._check_exit(
                     open_trade=open_trade,
                     indicators=indicators,
                     current_price=close_price,
@@ -691,56 +829,26 @@ class LocalBacktestEngine:
                 )
 
                 if should_exit:
-                    # Close trade
-                    trade_record = self._close_trade(
-                        open_trade=open_trade,
-                        exit_price=close_price,
-                        exit_timestamp=timestamp,
-                        exit_reason=exit_reason,
-                        costs_pct=costs_pct,
-                    )
-                    trades.append(trade_record)
-                    open_trade = None
+                    pending_exit = True
 
-            # If no open trade, check for entry
-            if open_trade is None:
+            # --- PHASE 5: Evaluate entry at close (deferred to next bar) ---
+            if open_trade is None and not exited_this_cycle and pending_entry is None:
                 entry_result = self._check_entry(
                     indicators=indicators,
                     patterns=patterns,
                     traits=traits,
                     config=config,
-                    recent_trades=trades[-10:] if trades else [],  # Pass last 10 trades
+                    recent_trades=trades[-10:] if trades else [],
                     current_timestamp=timestamp,
                 )
 
                 if entry_result:
-                    pattern_id, confidence, direction, decision_zone, ai_consulted, ai_decision = entry_result
-
-                    # Determine position size from traits
-                    from Fast_Swarm.local_agents.core.traits import calculate_position_size
-
-                    position_size = calculate_position_size(traits.risk_tolerance)
-
-                    open_trade = OpenTrade(
-                        trade_id=str(uuid.uuid4()),
-                        agent_id=agent.agent_id,
-                        pattern_id=pattern_id,
-                        asset=asset,
-                        direction=direction,
-                        entry_price=close_price,
-                        entry_timestamp=timestamp,
-                        entry_confidence=confidence,
-                        decision_zone=decision_zone,
-                        ai_consulted=ai_consulted,
-                        ai_decision=ai_decision,
-                        position_size_pct=position_size * 100,
-                    )
+                    pending_entry = entry_result
 
         # Close any remaining open trade at end of data
         if open_trade:
-            # GUARD: Ensure we have data before accessing (CRASH-013)
             if len(close_arr) == 0:
-                return trades  # No data to close with
+                return trades
             trade_record = self._close_trade(
                 open_trade=open_trade,
                 exit_price=float(close_arr[-1]),
@@ -860,6 +968,116 @@ class LocalBacktestEngine:
         # Entry approved
         return (pattern_id, best_confidence, direction, zone_result.zone.value, ai_consulted, ai_decision)
 
+    def _is_btc(self, open_trade: OpenTrade) -> bool:
+        """Check if this is a pure BTC position (unlimited hold)."""
+        asset_upper = open_trade.asset.upper()
+        return (
+            asset_upper in BTC_ONLY_ASSETS
+            or asset_upper.replace("-USD", "").replace("USDT", "").replace("USD", "") == "BTC"
+        )
+
+    def _is_accumulation_asset(self, open_trade: OpenTrade, config: BacktestConfig) -> bool:
+        asset_upper = open_trade.asset.upper()
+        return config.accumulation_mode and (
+            asset_upper in ACCUMULATION_ASSETS
+            or asset_upper.replace("-USD", "").replace("USDT", "").replace("USD", "") in {"BTC", "ETH", "SOL"}
+        )
+
+    def _check_intra_bar_exit(
+        self,
+        open_trade: OpenTrade,
+        open_price: float,
+        high_price: float,
+        low_price: float,
+        config: BacktestConfig,
+    ) -> tuple[bool, str, float]:
+        """
+        Check intra-bar stop-loss and take-profit using OHLC data.
+
+        This handles the case where price moves THROUGH the stop/TP level
+        within a single bar. In reality, exchange stop orders trigger when
+        the price crosses the level, not when the bar closes.
+
+        Returns:
+            Tuple of (should_exit, reason, exit_price).
+        """
+        if open_trade.entry_price <= 0:
+            return True, "invalid_entry_price", open_price
+
+        entry = open_trade.entry_price
+        is_btc = self._is_btc(open_trade)
+        is_acc = self._is_accumulation_asset(open_trade, config)
+
+        if open_trade.direction == "long":
+            # BTC: truly unlimited hold - no forced exit, patient capital
+            if is_btc:
+                pass
+            # ETH/SOL accumulation: capped drawdown, sold only to BTC not USD
+            elif is_acc:
+                max_dd_price = entry * (1 - config.ACCUMULATION_MAX_DRAWDOWN_PCT)
+                if low_price <= max_dd_price:
+                    exit_price = min(max_dd_price, open_price)
+                    return True, "accumulation_max_drawdown", exit_price
+            else:
+                # Normal stop-loss: check if bar's low crossed the stop
+                stop_price = entry * (1 - config.default_stop_loss_pct)
+                if low_price <= stop_price:
+                    exit_price = min(stop_price, open_price)
+                    return True, "stop_loss", exit_price
+
+            # Take-profit: check if bar's high crossed the TP
+            if config.exit_strategy == ExitStrategy.FIXED:
+                tp_price = entry * (1 + config.default_take_profit_pct)
+                if high_price >= tp_price:
+                    exit_price = max(tp_price, open_price)
+                    return True, "take_profit", exit_price
+
+            # Trailing stop intra-bar check
+            if config.exit_strategy in (
+                ExitStrategy.TRAILING_2PCT,
+                ExitStrategy.TRAILING_3PCT,
+                ExitStrategy.TRAILING_5PCT,
+                ExitStrategy.DYNAMIC_TRAIL,
+                ExitStrategy.BREAKEVEN_TRAIL,
+            ):
+                if open_trade.trailing_stop_price > 0 and low_price <= open_trade.trailing_stop_price:
+                    exit_price = min(open_trade.trailing_stop_price, open_price)
+                    return True, "trailing_stop", exit_price
+
+        else:  # short
+            # BTC: no forced exit on shorts either (rare but possible)
+            if is_btc:
+                pass
+            elif is_acc:
+                max_dd_price = entry * (1 + config.ACCUMULATION_MAX_DRAWDOWN_PCT)
+                if high_price >= max_dd_price:
+                    exit_price = max(max_dd_price, open_price)
+                    return True, "accumulation_max_drawdown", exit_price
+            else:
+                stop_price = entry * (1 + config.default_stop_loss_pct)
+                if high_price >= stop_price:
+                    exit_price = max(stop_price, open_price)
+                    return True, "stop_loss", exit_price
+
+            if config.exit_strategy == ExitStrategy.FIXED:
+                tp_price = entry * (1 - config.default_take_profit_pct)
+                if low_price <= tp_price:
+                    exit_price = max(tp_price, open_price)
+                    return True, "take_profit", exit_price
+
+            if config.exit_strategy in (
+                ExitStrategy.TRAILING_2PCT,
+                ExitStrategy.TRAILING_3PCT,
+                ExitStrategy.TRAILING_5PCT,
+                ExitStrategy.DYNAMIC_TRAIL,
+                ExitStrategy.BREAKEVEN_TRAIL,
+            ):
+                if open_trade.trailing_stop_price > 0 and high_price >= open_trade.trailing_stop_price:
+                    exit_price = max(open_trade.trailing_stop_price, open_price)
+                    return True, "trailing_stop", exit_price
+
+        return False, "", 0.0
+
     def _check_exit(
         self,
         open_trade: OpenTrade,
@@ -869,46 +1087,27 @@ class LocalBacktestEngine:
         config: BacktestConfig,
     ) -> tuple[bool, str]:
         """
-        Check if trade should be closed.
+        Check if trade should be closed based on indicator conditions.
 
-        Supports multiple exit strategies:
-        - FIXED: Standard stop-loss/take-profit
-        - TRAILING_*: Fixed percentage trailing stop
-        - DYNAMIC_TRAIL: Logarithmic trail (widens with profit)
-        - BREAKEVEN_TRAIL: Move to breakeven after +X%, then trail
-        - ATR_TRAIL: ATR-based trailing stop
-        - ACCUMULATION: No stop loss for BTC/ETH/SOL - only exit on profit or end of data
+        NOTE: Hard stop-loss and take-profit are handled by _check_intra_bar_exit
+        using OHLC data. This method handles:
+        - Trailing stop updates (using close for ratchet, triggers deferred)
+        - ATR trailing stop updates
+        - Pattern exit conditions (indicator-based)
+        - Take-profit for non-FIXED strategies
 
         Returns:
-            Tuple of (should_exit, reason).
+            Tuple of (should_exit, reason). Exits are deferred to next bar's open.
         """
-        # GUARD: Protect against zero entry price (CRASH-003)
         if open_trade.entry_price <= 0:
             return True, "invalid_entry_price"
-        # Calculate unrealized PnL
+
         if open_trade.direction == "long":
             pnl_pct = ((current_price - open_trade.entry_price) / open_trade.entry_price) * 100
         else:
             pnl_pct = ((open_trade.entry_price - current_price) / open_trade.entry_price) * 100
 
-        # Check if this is an accumulation asset (BTC, ETH, SOL majors + cross pairs)
-        asset_upper = open_trade.asset.upper()
-        is_accumulation_asset = config.accumulation_mode and (
-            asset_upper in ACCUMULATION_ASSETS
-            or
-            # Also check normalized form for USD pairs
-            asset_upper.replace("-USD", "").replace("USDT", "").replace("USD", "") in {"BTC", "ETH", "SOL"}
-        )
-
-        # Check hard stop loss - SKIP for accumulation assets
-        if not is_accumulation_asset and pnl_pct <= config.stop_loss_pct:
-            return True, "stop_loss"
-
-        # Check take profit (for FIXED strategy or as cap for trailing)
-        if config.exit_strategy == ExitStrategy.FIXED and pnl_pct >= config.take_profit_pct:
-            return True, "take_profit"
-
-        # Handle trailing stop strategies
+        # Handle trailing stop strategies (update ratchet, trigger deferred)
         if config.exit_strategy in (
             ExitStrategy.TRAILING_2PCT,
             ExitStrategy.TRAILING_3PCT,
@@ -916,7 +1115,6 @@ class LocalBacktestEngine:
             ExitStrategy.DYNAMIC_TRAIL,
             ExitStrategy.BREAKEVEN_TRAIL,
         ):
-            # Determine trail percentage
             if config.exit_strategy == ExitStrategy.TRAILING_2PCT:
                 trail_pct = 2.0
             elif config.exit_strategy == ExitStrategy.TRAILING_3PCT:
@@ -930,36 +1128,59 @@ class LocalBacktestEngine:
             else:
                 trail_pct = config.trailing_stop_pct
 
-            # Update trailing stop and check if triggered
             if open_trade.update_trailing_stop(current_price, trail_pct, config):
                 return True, "trailing_stop"
 
         # ATR-based trailing stop
         if config.exit_strategy == ExitStrategy.ATR_TRAIL:
             atr = indicators.get("atr", indicators.get("atr_14", 0))
-            # GUARD: Protect against zero current_price (CRASH-012)
             if atr > 0 and current_price > 0:
                 trail_distance = atr * config.atr_multiplier
                 trail_pct = (trail_distance / current_price) * 100
                 if open_trade.update_trailing_stop(current_price, trail_pct, config):
                     return True, "atr_trailing_stop"
 
+        # SCALED_OUT: Partial exits at profit milestones
+        # Tracks which milestone tiers have been hit; each tier exits a
+        # percentage of the remaining position.  The trade is fully closed
+        # only when the final tier fires or the stop-loss hits.
+        if config.exit_strategy == ExitStrategy.SCALED_OUT:
+            tp_target = config.default_take_profit_pct * 100
+            if tp_target > 0:
+                for i, (profit_frac, exit_pct) in enumerate(config.scaled_exit_levels):
+                    if open_trade.scaled_tiers_hit is None:
+                        open_trade.scaled_tiers_hit = set()
+                    if i not in open_trade.scaled_tiers_hit and pnl_pct >= tp_target * profit_frac:
+                        open_trade.scaled_tiers_hit.add(i)
+                        open_trade.scaled_exit_remaining = max(
+                            0.0,
+                            (open_trade.scaled_exit_remaining or 1.0) - (exit_pct / 100.0),
+                        )
+                        if open_trade.scaled_exit_remaining <= 0.01:
+                            return True, "scaled_out_final"
+                        # Record a partial exit via the trade's PnL scaling
+                        # The engine tracks remaining size in scaled_exit_remaining
+                        return True, f"scaled_out_tier_{i + 1}"
+
+        # ACCUMULATION: No active exit management.
+        # Accumulation-mode positions only exit via:
+        #   1. ACCUMULATION_MAX_DRAWDOWN_PCT intra-bar stop (handled in _check_intra_bar_exit)
+        #   2. End of data / forced close
+        # No trailing stop, no take-profit, no pattern exit conditions.
+        if config.exit_strategy == ExitStrategy.ACCUMULATION:
+            return False, ""
+
         # Check exit conditions from pattern (only if they're indicator conditions)
         for pattern in patterns:
             if pattern.get("pattern_id") == open_trade.pattern_id:
                 exit_conditions = pattern.get("exit_conditions", {})
-                # Skip if exit_conditions is just stop_loss/take_profit params
-                # Real indicator conditions have operator/value structure
-                # Support both key formats:
-                # - Legacy: stop_loss_pct, take_profit_pct, max_hold_periods
-                # - New: stop_loss, take_profit, timeout_bars
                 param_keys = [
                     "stop_loss_pct",
                     "take_profit_pct",
-                    "max_hold_periods",  # Legacy
+                    "max_hold_periods",
                     "stop_loss",
                     "take_profit",
-                    "timeout_bars",  # New format
+                    "timeout_bars",
                 ]
                 if exit_conditions and not any(k in exit_conditions for k in param_keys):
                     result = evaluate_conditions(exit_conditions, indicators, match_threshold=0.6)

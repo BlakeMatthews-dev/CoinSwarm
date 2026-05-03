@@ -95,7 +95,7 @@ def calculate_max_hold_duration_ms(hold_duration_bias: float) -> int:
     return int(ONE_HOUR_MS + clamped * SIX_DAYS_MS)
 
 
-def calculate_derived_traits(base_traits: dict[str, float]) -> dict[str, float]:
+def calculate_derived_traits(base_traits: dict[str, float], seed: int | None = None) -> dict[str, float]:
     """
     Calculate derived traits from base traits.
 
@@ -106,22 +106,28 @@ def calculate_derived_traits(base_traits: dict[str, float]) -> dict[str, float]:
 
     Args:
         base_traits: Dictionary of base trait values
+        seed: Optional random seed for deterministic noise (uses local RNG)
 
     Returns:
         Dictionary with derived traits added
     """
-    import random
+    import random as _random
 
+    rng = _random.Random(seed)
     traits = base_traits.copy()
 
-    # Get base traits with defaults
-    risk_tolerance = traits.get("risk_tolerance", 0.5)
-    hold_duration_bias = traits.get("hold_duration_bias", 0.5)
+    # Guard against None values — treat them as missing (use default 0.5).
+    def _get(key: str, default: float = 0.5) -> float:
+        v = traits.get(key, default)
+        return default if v is None else float(v)
 
-    # Derive with small noise (+-5%)
+    risk_tolerance = _get("risk_tolerance")
+    hold_duration_bias = _get("hold_duration_bias")
+
     def noise():
-        return random.uniform(-0.05, 0.05)
+        return rng.uniform(-0.05, 0.05)
 
+    # drawdown_sensitivity = 1 - risk_tolerance (docstring contract)
     traits["drawdown_sensitivity"] = max(0.0, min(1.0, 1.0 - risk_tolerance + noise()))
     traits["stop_loss_tightness"] = max(0.0, min(1.0, 1.0 - risk_tolerance + noise()))
     traits["exit_aggression"] = max(0.0, min(1.0, 1.0 - hold_duration_bias + noise()))
@@ -143,8 +149,10 @@ def get_trading_parameters(traits: dict[str, Any]) -> dict[str, float]:
         - take_profit_pct
         - max_hold_ms
     """
+    derived_traits = {"drawdown_sensitivity", "stop_loss_tightness", "exit_aggression"}
+    if not derived_traits.issubset(traits.keys()):
+        traits = calculate_derived_traits(traits)
 
-    # Handle None values by defaulting to 0.5
     def safe_get(key: str, default: float = 0.5) -> float:
         value = traits.get(key, default)
         return default if value is None else value
@@ -162,31 +170,75 @@ def get_trading_parameters(traits: dict[str, Any]) -> dict[str, float]:
 # =============================================================================
 
 
+SORT_COLUMNS = {
+    "fitness_score": Agent.fitness_score,
+    "sortino_ratio": Agent.sortino_ratio,
+    "annualized_roi_pct": Agent.annualized_roi_pct,
+    "backtest_count": Agent.backtest_count,
+    "generation": Agent.generation,
+    "level": Agent.level,
+    "max_drawdown_pct": Agent.max_drawdown_pct,
+    "win_rate": Agent.win_rate,
+    "created_at": Agent.created_at,
+}
+
+
 async def get_all_agents(
     session: AsyncSession,
     limit: int = 100,
     offset: int = 0,
     include_inactive: bool = False,
-) -> list[Agent]:
+    sort_by: str = "fitness_score",
+    sort_dir: str = "desc",
+    live_status: str | None = None,
+    min_generation: int | None = None,
+    min_level: int | None = None,
+    min_fitness: float | None = None,
+    min_backtests: int | None = None,
+) -> dict:
     """
-    Fetch all agents with optional filtering.
+    Fetch agents with sorting, filtering, and pagination.
 
-    Args:
-        session: Database session
-        limit: Maximum results
-        offset: Pagination offset
-        include_inactive: Whether to include inactive/culled agents
-
-    Returns:
-        List of Agent instances
+    Returns dict with 'agents' list, 'total_count', 'offset', 'limit'.
     """
-    statement = select(Agent)
+    base = select(Agent)
     if not include_inactive:
-        statement = statement.where(Agent.status == "active")
-    statement = statement.offset(offset).limit(limit)
+        base = base.where(Agent.status == "active")
+
+    if live_status:
+        base = base.where(Agent.live_status == live_status)
+
+    if min_generation is not None:
+        base = base.where(Agent.generation >= min_generation)
+
+    if min_level is not None:
+        base = base.where(Agent.level >= min_level)
+
+    if min_fitness is not None:
+        base = base.where(Agent.fitness_score >= min_fitness)
+
+    if min_backtests is not None:
+        base = base.where(Agent.backtest_count >= min_backtests)
+
+    from sqlalchemy import func as sa_func
+
+    count_stmt = select(sa_func.count()).select_from(base.subquery())
+    count_result = await session.exec(count_stmt)
+    total_count = count_result.one()
+
+    col = SORT_COLUMNS.get(sort_by, Agent.fitness_score)
+    order_col = col.desc() if sort_dir == "desc" else col.asc()
+    statement = base.order_by(order_col).offset(offset).limit(limit)
 
     result = await session.exec(statement)
-    return list(result.all())
+    agents = list(result.all())
+
+    return {
+        "agents": agents,
+        "total_count": total_count,
+        "offset": offset,
+        "limit": limit,
+    }
 
 
 async def get_agent_by_id(
@@ -234,6 +286,7 @@ async def update_agent_fitness(
     win_rate: float | None = None,
     total_trades: int | None = None,
     total_pnl: float | None = None,
+    backtest_id: str | None = None,
 ) -> Agent | None:
     """
     Update agent fitness metrics after backtest.
@@ -245,6 +298,7 @@ async def update_agent_fitness(
         win_rate: Optional win rate update
         total_trades: Optional trade count update
         total_pnl: Optional PnL update
+        backtest_id: Optional backtest ID for idempotent count tracking
 
     Returns:
         Updated Agent or None if not found
@@ -262,7 +316,16 @@ async def update_agent_fitness(
     if total_pnl is not None:
         agent.total_pnl = total_pnl
 
-    agent.backtest_count += 1
+    if backtest_id:
+        counted = agent.traits.get("_counted_backtests", []) if agent.traits else []
+        if backtest_id not in counted:
+            agent.backtest_count += 1
+            counted.append(backtest_id)
+            if agent.traits is None:
+                agent.traits = {}
+            agent.traits["_counted_backtests"] = counted
+    else:
+        agent.backtest_count += 1
 
     await session.commit()
     await session.refresh(agent)

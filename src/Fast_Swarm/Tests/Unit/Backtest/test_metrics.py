@@ -145,21 +145,18 @@ class TestMaxDrawdown:
         assert dd == 0.0
 
     def test_max_drawdown_simple(self):
-        """CONTRACT: Drawdown calculated from peak."""
-        # Cumulative: 5, 10, 5, 10
-        # Peak at 10, drops to 5, then back to 10
+        """CONTRACT: Drawdown calculated from peak using multiplicative compounding."""
         pnls = [5.0, 5.0, -5.0, 5.0]
         dd = _calculate_max_drawdown(pnls)
-        assert dd == 5.0
+        assert dd == pytest.approx(5.0, rel=1e-6)
 
     def test_max_drawdown_multiple_drawdowns(self):
-        """CONTRACT: Returns maximum of all drawdowns."""
-        # Cumulative: 10, 5, 15, 5
-        # First DD: 10->5 = 5
-        # Second DD: 15->5 = 10 (this is max)
+        """CONTRACT: Returns maximum of all drawdowns (multiplicative equity curve)."""
+        # equity: 1.10, 1.045, 1.1495, 1.03455
+        # max DD: peak=1.1495 -> 1.03455 = ~10%
         pnls = [10.0, -5.0, 10.0, -10.0]
         dd = _calculate_max_drawdown(pnls)
-        assert dd == 10.0
+        assert dd == pytest.approx(10.0, rel=1e-6)
 
     def test_max_drawdown_empty_returns_zero(self):
         """CONTRACT: Empty trades returns 0 drawdown."""
@@ -167,12 +164,14 @@ class TestMaxDrawdown:
         assert dd == 0.0
 
     def test_max_drawdown_all_losses(self):
-        """CONTRACT: All losses calculates drawdown correctly."""
+        """CONTRACT: All losses calculates drawdown using multiplicative compounding.
+
+        Three -5% trades compound: 0.95^3 = 0.857375 equity, so DD from peak=1.0
+        is (1 - 0.857375) / 1 * 100 = 14.2625%, not the additive 15%.
+        """
         pnls = [-5.0, -5.0, -5.0]
         dd = _calculate_max_drawdown(pnls)
-        # Cumulative: -5, -10, -15
-        # Peak is 0 (starting point), trough is -15
-        assert dd == 15.0
+        assert dd == pytest.approx(14.2625, rel=1e-4)
 
 
 # ============================================================================

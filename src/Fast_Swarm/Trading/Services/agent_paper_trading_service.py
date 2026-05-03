@@ -17,41 +17,47 @@ State Persistence:
 - Sessions persisted to paper_trading_sessions table (survives restarts)
 - Open positions restored from LiveTradeUnified on startup
 - Balance/PnL recalculated from trade history
+
+Collaborators:
+- PaperTradingStateManager  -- owns active_positions / peak_balances / DB persistence
+- check_promotion_gate       -- Crucible + PROMO-2 eligibility check
 """
 
-import json
 import logging
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import Column, DateTime
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import Field, SQLModel, select
+from sqlmodel import select
 
-from ...Agents.Models.agent_models import Agent
+# Import validators for paper trading safety
+from Fast_Swarm.Validation.paper_trading_validator import (
+    validate_kelly_fraction,
+)
+
+from ...Agents.Models.agent_models import Agent, AgentLiveStatus
 from ...Infrastructure.Models.exchange_models import LiveTradeUnified
+from ..halt_state import is_halted
+from .paper_trading_state_manager import PaperTradingStateManager
+from .paper_trading_validator import check_promotion_gate
 
 logger = logging.getLogger(__name__)
 
 
-class PaperTradingSession(SQLModel, table=True):
-    """Persists paper trading session state across restarts."""
+def _is_btc(symbol: str) -> bool:
+    u = symbol.upper()
+    return (
+        u in {"BTC", "BTC-USD", "BTCUSDT", "BTCUSD"}
+        or u.replace("-USD", "").replace("USDT", "").replace("USD", "") == "BTC"
+    )
 
-    __tablename__ = "paper_trading_sessions"
-    __table_args__ = ({"extend_existing": True},)
 
-    id: int | None = Field(default=None, primary_key=True)
-    agent_id: str = Field(unique=True, index=True)
-    agent_name: str = ""
-    initial_balance: float = 10000.0
-    current_balance: float = 10000.0
-    symbols: str = "[]"  # JSON list
-    trades_count: int = 0
-    total_pnl: float = 0.0
-    paused: bool = False
-    started_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
-    updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+def _is_eth_sol(symbol: str) -> bool:
+    u = symbol.upper()
+    return u in {"ETH", "SOL", "ETH-USD", "SOL-USD", "ETHUSDT", "SOLUSDT", "ETHUSD", "SOLUSD"} or u.replace(
+        "-USD", ""
+    ).replace("USDT", "").replace("USD", "") in {"ETH", "SOL"}
 
 
 class AgentPaperTradingService:
@@ -62,6 +68,9 @@ class AgentPaperTradingService:
 
     Circuit breaker: Auto-stops agent if drawdown exceeds MAX_DRAWDOWN_PCT.
     State persistence: Sessions survive container restarts via DB.
+
+    State is managed by PaperTradingStateManager. The active_positions and
+    _peak_balances properties delegate to it so existing call-sites are unchanged.
     """
 
     MAX_DRAWDOWN_PCT = 25.0  # Kill switch: stop trading if drawdown > 25%
@@ -69,161 +78,60 @@ class AgentPaperTradingService:
     # buy-and-hold may still hit this. TODO: Track benchmark drawdown and compare
     # agent drawdown relative to benchmark (alpha drawdown) instead of absolute.
 
-    def __init__(self):
-        self.active_positions: dict[str, dict] = {}  # agent_id -> position info
-        self._peak_balances: dict[str, float] = {}  # agent_id -> highest balance seen
-        self._restored = False  # Track if we've restored from DB
+    MAX_CONCURRENT_POSITIONS = 5  # Portfolio-level position limit
+
+    def __init__(self) -> None:
+        self._state = PaperTradingStateManager()
+
+    # ------------------------------------------------------------------
+    # Backward-compat properties — tests and callers access these directly
+    # ------------------------------------------------------------------
+
+    @property
+    def active_positions(self) -> dict[str, dict]:
+        return self._state.active_positions
+
+    @property
+    def _peak_balances(self) -> dict[str, float]:
+        return self._state._peak_balances
+
+    # ------------------------------------------------------------------
+    # State-manager delegation
+    # ------------------------------------------------------------------
 
     def _check_circuit_breaker(self, agent_id: str, current_balance: float, initial_balance: float) -> bool:
-        """
-        Check if agent has exceeded max drawdown. Returns True if trading should stop.
-
-        Tracks peak balance and calculates drawdown from peak.
-        """
-        peak = self._peak_balances.get(agent_id, initial_balance)
-        if current_balance > peak:
-            self._peak_balances[agent_id] = current_balance
-            peak = current_balance
-
-        if peak > 0:
-            drawdown_pct = ((peak - current_balance) / peak) * 100
-            if drawdown_pct >= self.MAX_DRAWDOWN_PCT:
-                print(
-                    f"[CIRCUIT BREAKER] Agent {agent_id}: drawdown {drawdown_pct:.1f}% >= {self.MAX_DRAWDOWN_PCT}% "
-                    f"(balance: ${current_balance:.2f}, peak: ${peak:.2f}). STOPPING."
-                )
-                return True
-        return False
+        return self._state.check_circuit_breaker(agent_id, current_balance, initial_balance)
 
     async def restore_sessions(self, session: AsyncSession) -> int:
-        """
-        Restore paper trading sessions from DB after restart.
-
-        Rebuilds active_positions from PaperTradingSession rows and
-        reloads open positions from LiveTradeUnified.
-        Returns number of sessions restored.
-        """
-        if self._restored:
-            return 0
-
-        try:
-            # Ensure table exists
-            from ...Database import get_async_engine
-
-            async with get_async_engine().begin() as conn:
-                await conn.run_sync(PaperTradingSession.metadata.create_all)
-
-            # Load all active sessions
-            result = await session.exec(select(PaperTradingSession))
-            sessions = result.all()
-
-            restored = 0
-            for s in sessions:
-                symbols = json.loads(s.symbols) if s.symbols else ["BTC-USDT"]
-
-                self.active_positions[s.agent_id] = {
-                    "agent_id": s.agent_id,
-                    "agent_name": s.agent_name,
-                    "balance": s.current_balance,
-                    "symbols": symbols,
-                    "positions": {},
-                    "started_at": s.started_at or datetime.now(UTC),
-                    "trades_count": s.trades_count,
-                    "total_pnl": s.total_pnl,
-                    "paused": s.paused,
-                }
-
-                # Restore open positions from LiveTradeUnified
-                open_trades = await session.exec(
-                    select(LiveTradeUnified).where(
-                        LiveTradeUnified.agent_id == s.agent_id,
-                        LiveTradeUnified.source == "paper",
-                        LiveTradeUnified.status == "open",
-                    )
-                )
-                for trade in open_trades.all():
-                    self.active_positions[s.agent_id]["positions"][trade.symbol] = {
-                        "trade_id": trade.trade_id,
-                        "side": trade.side,
-                        "entry_price": float(trade.entry_price or 0),
-                        "size": float(trade.size or 0),
-                        "size_usd": float(trade.size_usd or 0),
-                        "entry_time": trade.entry_time or datetime.now(UTC),
-                    }
-
-                # Restore peak balance for circuit breaker
-                self._peak_balances[s.agent_id] = max(s.initial_balance, s.current_balance)
-
-                restored += 1
-                open_count = len(self.active_positions[s.agent_id]["positions"])
-                logger.info(
-                    "Restored paper trading: %s (%s) bal=$%.2f pnl=$%.2f open=%d",
-                    s.agent_id[:8],
-                    s.agent_name,
-                    s.current_balance,
-                    s.total_pnl,
-                    open_count,
-                )
-
-            self._restored = True
-            if restored:
-                logger.info("Restored %d paper trading sessions from DB", restored)
-            return restored
-
-        except Exception as e:
-            logger.error("Failed to restore paper trading sessions: %s", e)
-            self._restored = True
-            return 0
+        return await self._state.restore_sessions(session)
 
     async def _persist_session(self, session: AsyncSession, agent_id: str) -> None:
-        """Persist current session state to DB."""
-        if agent_id not in self.active_positions:
-            return
-
-        info = self.active_positions[agent_id]
-        now = datetime.now(UTC)
-
-        try:
-            result = await session.exec(select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id))
-            existing = result.first()
-
-            if existing:
-                existing.current_balance = info["balance"]
-                existing.trades_count = info["trades_count"]
-                existing.total_pnl = info["total_pnl"]
-                existing.paused = info.get("paused", False)
-                existing.symbols = json.dumps(info["symbols"])
-                existing.updated_at = now
-                session.add(existing)
-            else:
-                new_session = PaperTradingSession(
-                    agent_id=agent_id,
-                    agent_name=info["agent_name"],
-                    initial_balance=info["balance"],
-                    current_balance=info["balance"],
-                    symbols=json.dumps(info["symbols"]),
-                    trades_count=info["trades_count"],
-                    total_pnl=info["total_pnl"],
-                    paused=info.get("paused", False),
-                    started_at=info["started_at"],
-                    updated_at=now,
-                )
-                session.add(new_session)
-
-            await session.commit()
-        except Exception as e:
-            logger.warning("Failed to persist session for %s: %s", agent_id[:8], e)
+        await self._state.persist_session(session, agent_id)
 
     async def _remove_session(self, session: AsyncSession, agent_id: str) -> None:
-        """Remove a session from DB (on stop)."""
-        try:
-            result = await session.exec(select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id))
-            existing = result.first()
-            if existing:
-                await session.delete(existing)
-                await session.commit()
-        except Exception as e:
-            logger.warning("Failed to remove session for %s: %s", agent_id[:8], e)
+        await self._state.remove_session(session, agent_id)
+
+    async def get_active_agents(self) -> list[dict]:
+        return await self._state.get_active_agents()
+
+    async def get_agent_positions(self, agent_id: str) -> dict | None:
+        return await self._state.get_agent_positions(agent_id)
+
+    def get_all_active_agents(self) -> dict[str, dict]:
+        return self._state.get_all_active_agents()
+
+    def is_paused(self, agent_id: str) -> bool:
+        return self._state.is_paused(agent_id)
+
+    async def pause_trading(self, agent_id: str) -> dict:
+        return await self._state.pause_trading(agent_id)
+
+    async def resume_trading(self, agent_id: str) -> dict:
+        return await self._state.resume_trading(agent_id)
+
+    # ------------------------------------------------------------------
+    # Orchestration methods
+    # ------------------------------------------------------------------
 
     async def start_paper_trading(
         self,
@@ -231,20 +139,26 @@ class AgentPaperTradingService:
         agent_id: str,
         symbols: list[str] | None = None,
         initial_balance: float = 10000.0,
+        bypass_crucible_check: bool = False,
     ) -> dict:
         """
         Start paper trading for an agent.
+
+        CRUCIBLE GATE: By default, only agents that have passed the Crucible
+        (status='completed' in crucible_entries with fitness >= threshold)
+        are allowed to paper trade. Set bypass_crucible_check=True for
+        testing or manual override.
 
         Args:
             session: Database session
             agent_id: Agent to start trading
             symbols: Symbols to trade (default: BTC-USDT)
             initial_balance: Starting paper balance
+            bypass_crucible_check: Skip crucible graduation check (testing only)
 
         Returns:
             Status dict with agent info
         """
-        # Get agent
         result = await session.exec(select(Agent).where(Agent.agent_id == agent_id))
         agent = result.first()
 
@@ -254,6 +168,17 @@ class AgentPaperTradingService:
         if agent.status != "active":
             return {"error": "Agent not active", "status": agent.status}
 
+        gate_error = await check_promotion_gate(session, agent_id, agent, bypass_crucible_check)
+        if gate_error:
+            return gate_error
+
+        # PROMO-1: atomically record promotion in the agent row before updating
+        # in-memory state, so a crash between the two leaves a consistent audit
+        # trail (live_status=paper_trading means the agent was promoted).
+        agent.live_status = AgentLiveStatus.PAPER_TRADING
+        session.add(agent)
+        await session.flush()
+
         symbols = symbols or ["BTC-USDT"]
 
         # Initialize position tracking
@@ -261,11 +186,14 @@ class AgentPaperTradingService:
             "agent_id": agent_id,
             "agent_name": agent.name,
             "balance": initial_balance,
+            "initial_balance": initial_balance,
             "symbols": symbols,
-            "positions": {},  # symbol -> position
+            "positions": {},
             "started_at": datetime.now(UTC),
             "trades_count": 0,
             "total_pnl": 0.0,
+            "dominant_role": "generalist",
+            "specialist_regime": None,
         }
 
         logger.info(
@@ -276,7 +204,6 @@ class AgentPaperTradingService:
             symbols,
         )
 
-        # Persist to DB so session survives restarts
         await self._persist_session(session, agent_id)
 
         return {
@@ -292,8 +219,19 @@ class AgentPaperTradingService:
         if agent_id not in self.active_positions:
             return {"error": "Agent not actively trading", "agent_id": agent_id}
 
-        # Remove from DB
         await self._remove_session(session, agent_id)
+
+        # PROMO-1: revert live_status so the agent re-enters the promotion queue
+        # (best-effort — do not fail stop on DB error).
+        try:
+            result = await session.exec(select(Agent).where(Agent.agent_id == agent_id))
+            agent = result.first()
+            if agent:
+                agent.live_status = AgentLiveStatus.BACKTEST
+                session.add(agent)
+                await session.commit()
+        except Exception as exc:
+            logger.warning("Could not revert live_status for %s: %s", agent_id[:8], exc)
 
         position_info = self.active_positions.pop(agent_id)
         duration = datetime.now(UTC) - position_info["started_at"]
@@ -330,10 +268,13 @@ class AgentPaperTradingService:
         Returns:
             Trade info if a trade was executed, None otherwise
         """
+        # RISK-2: synchronous panic flag — checked before any async work.
+        if is_halted():
+            return None
+
         if agent_id not in self.active_positions:
             return None
 
-        # Get agent
         result = await session.exec(select(Agent).where(Agent.agent_id == agent_id))
         agent = result.first()
 
@@ -347,28 +288,32 @@ class AgentPaperTradingService:
         # If drawdown exceeds MAX_DRAWDOWN_PCT, stop the agent entirely
         # and persist the removal to the DB so it doesn't restart.
         # =================================================================
-        initial_balance = 10000.0  # Default; try to get from DB session record
-        try:
-            cb_result = await session.exec(select(PaperTradingSession).where(PaperTradingSession.agent_id == agent_id))
-            cb_record = cb_result.first()
-            if cb_record:
-                initial_balance = cb_record.initial_balance
-        except Exception:
-            pass
+        initial_balance = position_info.get("initial_balance", 10000.0)
 
         if self._check_circuit_breaker(agent_id, position_info["balance"], initial_balance):
             logger.warning(
-                "Circuit breaker tripped for agent %s — removing from DB and active positions",
+                "Circuit breaker tripped for agent %s -- removing from DB and active positions",
                 agent_id[:8],
             )
-            # Persist removal to DB so session doesn't resurrect on restart
             await self._remove_session(session, agent_id)
-            # Remove from in-memory state
+            # Revert live_status so agent re-enters promotion queue
+            try:
+                if agent:
+                    agent.live_status = AgentLiveStatus.BACKTEST
+                    session.add(agent)
+                    await session.commit()
+            except Exception as exc:
+                logger.warning("Could not revert live_status for circuit-broken %s: %s", agent_id[:8], exc)
             self.active_positions.pop(agent_id, None)
             self._peak_balances.pop(agent_id, None)
             return {"action": "circuit_breaker", "agent_id": agent_id, "balance": position_info["balance"]}
 
         current_position = position_info["positions"].get(symbol)
+
+        # Decimal/float safety: current_price may arrive as Decimal (from DB
+        # numeric columns via get_latest_enriched_candle).  Cast once so all
+        # downstream arithmetic is float-vs-float.
+        current_price = float(current_price)
 
         # =================================================================
         # Bear Protection Check - VETO POWER
@@ -383,9 +328,11 @@ class AgentPaperTradingService:
                 candle_data.get("adx_14_jerk_zscore", 0),
             )
             # If we have an open position during defensive trigger, force close
+            # EXCEPT: BTC positions -- hold through any market condition
             if current_position is not None:
-                logger.warning("BEAR PROTECTION: Force closing position for %s", symbol)
-                return await self._close_position(session, agent, symbol, current_price, candle_data, "defensive")
+                if not _is_btc(symbol):
+                    logger.warning("BEAR PROTECTION: Force closing position for %s", symbol)
+                    return await self._close_position(session, agent, symbol, current_price, candle_data, "defensive")
             # Block new positions during defensive mode
             return None
 
@@ -435,43 +382,85 @@ class AgentPaperTradingService:
         signal = await self._evaluate_patterns(agent, candle_data, has_position=current_position is not None)
 
         if signal == "hold" and current_position is not None:
-            # Fallback exit for patterns missing exit_conditions:
-            # TP at +5%, SL at -3%, time-based after 24h
-            entry_price = current_position.get("entry_price", 0)
-            if entry_price and entry_price > 0:
-                side = current_position.get("side", "long")
-                if side == "long":
-                    unrealized_pnl = (current_price - entry_price) / entry_price
-                else:
-                    unrealized_pnl = (entry_price - current_price) / entry_price
+            if _is_btc(symbol):
+                pass
+            elif _is_eth_sol(symbol):
+                # ETH/SOL: only force-close on large drawdown (>50%)
+                entry_price = float(current_position.get("entry_price", 0))
+                if entry_price and entry_price > 0:
+                    side = current_position.get("side", "long")
+                    if side == "long":
+                        unrealized_pnl = (current_price - entry_price) / entry_price
+                    else:
+                        unrealized_pnl = (entry_price - current_price) / entry_price
+                    if unrealized_pnl <= -0.50:
+                        logger.warning(
+                            "ETH/SOL accumulation max drawdown hit for %s (%.1f%%), closing to BTC",
+                            symbol,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "accumulation_max_dd"
+                        )
+                # No fallback TP, SL, or time exit for ETH/SOL
+            else:
+                # Non-accumulation assets: normal fallback exits + trailing stop
+                entry_price = float(current_position.get("entry_price", 0))
+                if entry_price and entry_price > 0:
+                    side = current_position.get("side", "long")
+                    if side == "long":
+                        unrealized_pnl = (current_price - entry_price) / entry_price
+                    else:
+                        unrealized_pnl = (entry_price - current_price) / entry_price
 
-                if unrealized_pnl >= 0.05:
-                    logger.info(
-                        "Fallback TP hit for %s (%.1f%% gain), closing",
-                        symbol,
-                        unrealized_pnl * 100,
-                    )
-                    return await self._close_position(session, agent, symbol, current_price, candle_data, "fallback_tp")
-                elif unrealized_pnl <= -0.03:
-                    logger.info(
-                        "Fallback SL hit for %s (%.1f%% loss), closing",
-                        symbol,
-                        unrealized_pnl * 100,
-                    )
-                    return await self._close_position(session, agent, symbol, current_price, candle_data, "fallback_sl")
+                    # Trailing stop: 2% trail from peak unrealized profit
+                    peak_pnl = current_position.get("peak_pnl", 0)
+                    if unrealized_pnl > peak_pnl:
+                        current_position["peak_pnl"] = unrealized_pnl
+                        peak_pnl = unrealized_pnl
 
-            entry_time = current_position.get("entry_time")
-            if entry_time:
-                age_hours = (datetime.now(UTC) - entry_time).total_seconds() / 3600
-                if age_hours > 24:
-                    logger.info(
-                        "Fallback time exit for %s (%.1fh old), closing",
-                        symbol,
-                        age_hours,
-                    )
-                    return await self._close_position(
-                        session, agent, symbol, current_price, candle_data, "fallback_time"
-                    )
+                    if peak_pnl > 0.02 and unrealized_pnl < (peak_pnl - 0.02):
+                        logger.info(
+                            "Trailing stop hit for %s (peak=%.1f%%, current=%.1f%%)",
+                            symbol,
+                            peak_pnl * 100,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "trailing_stop"
+                        )
+
+                    if unrealized_pnl >= 0.05:
+                        logger.info(
+                            "Fallback TP hit for %s (%.1f%% gain), closing",
+                            symbol,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "fallback_tp"
+                        )
+                    elif unrealized_pnl <= -0.03:
+                        logger.info(
+                            "Fallback SL hit for %s (%.1f%% loss), closing",
+                            symbol,
+                            unrealized_pnl * 100,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "fallback_sl"
+                        )
+
+                entry_time = current_position.get("entry_time")
+                if entry_time:
+                    age_hours = (datetime.now(UTC) - entry_time).total_seconds() / 3600
+                    if age_hours > 24:
+                        logger.info(
+                            "Fallback time exit for %s (%.1fh old), closing",
+                            symbol,
+                            age_hours,
+                        )
+                        return await self._close_position(
+                            session, agent, symbol, current_price, candle_data, "fallback_time"
+                        )
 
         if signal == "hold":
             return None
@@ -490,8 +479,6 @@ class AgentPaperTradingService:
     def _get_first_pattern_id(agent: Agent) -> str | None:
         """Extract the first pattern_id string from assigned_patterns (any format)."""
         ap = agent.assigned_patterns
-        if not ap:
-            return None
         if isinstance(ap, list):
             for p in ap:
                 if isinstance(p, dict) and "pattern_id" in p:
@@ -502,10 +489,10 @@ class AgentPaperTradingService:
                     for p in value:
                         if isinstance(p, dict) and "pattern_id" in p:
                             return p["pattern_id"]
-                elif isinstance(value, dict) and "pattern_id" in value:
-                    return value["pattern_id"]
-                elif isinstance(key, str) and len(key) > 8:
-                    return key  # Legacy format: key IS the pattern_id
+                elif isinstance(value, dict):
+                    return key
+                elif isinstance(value, str):
+                    return value
         return None
 
     async def _evaluate_patterns(
@@ -602,12 +589,12 @@ class AgentPaperTradingService:
         elif isinstance(ap, dict):
             for key, value in ap.items():
                 if isinstance(value, list):
-                    # Format B: "base" or "situational" → list of pattern dicts
+                    # Format B: "base" or "situational" -> list of pattern dicts
                     for p in value:
                         if isinstance(p, dict):
                             patterns_flat.append(p)
                 elif isinstance(value, dict):
-                    # Format A: pattern_id → pattern data
+                    # Format A: pattern_id -> pattern data
                     value["_pattern_id"] = key
                     patterns_flat.append(value)
 
@@ -634,7 +621,7 @@ class AgentPaperTradingService:
                         if direction == "long":
                             buy_votes += weight * entry_result.confidence * htf_bias
                         else:
-                            sell_votes += weight * entry_result.confidence * (2.0 - htf_bias)
+                            sell_votes += weight * entry_result.confidence * htf_bias
                 except Exception as e:
                     logger.debug("Entry eval error for pattern %s: %s", pattern_id, e)
 
@@ -677,9 +664,25 @@ class AgentPaperTradingService:
         """Open a new paper position."""
         position_info = self.active_positions[agent.agent_id]
 
+        # Portfolio-level position limit
+        open_count = len(position_info.get("positions", {}))
+        if open_count >= self.MAX_CONCURRENT_POSITIONS:
+            logger.info(
+                "Position limit reached for agent %s (%d/%d), skipping %s",
+                agent.agent_id[:8],
+                open_count,
+                self.MAX_CONCURRENT_POSITIONS,
+                symbol,
+            )
+            return {"status": "skipped", "reason": "position_limit"}
+
         # Adaptive position sizing: Kelly fraction scaled by volatility
-        # High volatility → smaller position, low volatility → larger position
-        kelly_fraction = (agent.traits or {}).get("kelly_fraction", 0.1)
+        # High volatility -> smaller position, low volatility -> larger position
+        kelly_fraction = (
+            agent.kelly_fraction
+            if agent.kelly_fraction is not None and agent.kelly_fraction > 0
+            else (agent.traits or {}).get("kelly_fraction", 0.1)
+        )
         vol_scale = 1.0
         atr_pct = candle_data.get("atr_14_pct") or candle_data.get("atr_pct")
         if atr_pct and atr_pct > 0:
@@ -688,7 +691,19 @@ class AgentPaperTradingService:
         adjusted_kelly = kelly_fraction * vol_scale
         # Cap at 25% of balance per position
         adjusted_kelly = min(0.25, adjusted_kelly)
+
+        # Validate Kelly fraction before using it
+        is_kelly_valid, kelly_error, kelly_validated = validate_kelly_fraction(adjusted_kelly, position_info["balance"])
+        if not is_kelly_valid:
+            logger.error(f"[AgentPaperTrading] Invalid Kelly: {kelly_error}")
+            adjusted_kelly = kelly_validated
+
         position_size_usd = position_info["balance"] * adjusted_kelly
+
+        if price <= 0:
+            print(f"[PaperTrading] Skipping trade for agent {agent.agent_id}: invalid price {price}")
+            return None
+
         size = position_size_usd / price
 
         trade_id = str(uuid.uuid4())
@@ -728,11 +743,11 @@ class AgentPaperTradingService:
             "size": size,
             "size_usd": position_size_usd,
             "entry_time": datetime.now(UTC),
+            "peak_pnl": 0.0,
         }
 
         position_info["trades_count"] += 1
 
-        # Persist updated state
         await self._persist_session(session, agent.agent_id)
 
         logger.info(
@@ -762,7 +777,7 @@ class AgentPaperTradingService:
         symbol: str,
         price: float,
         candle_data: dict,
-        regime: str,
+        reason: str,
     ) -> dict:
         """Close an existing paper position."""
         position_info = self.active_positions[agent.agent_id]
@@ -771,37 +786,34 @@ class AgentPaperTradingService:
         if not position:
             return {"error": "No position to close", "symbol": symbol}
 
-        # Calculate P&L
-        entry_price = position["entry_price"]
-        position["size"]
+        entry_price = float(position["entry_price"])
+        size_usd = float(position["size_usd"])
         side = position["side"]
 
-        # Simulate realistic costs
-        FEE_PCT = 0.075 / 100  # 0.075% per side (Crypto.com taker fee)
-        SLIPPAGE_PCT = 0.02 / 100  # 0.02% estimated slippage per side
-        TOTAL_COST_PCT = (FEE_PCT + SLIPPAGE_PCT) * 2  # Both entry and exit
+        from ..costs import CRYPTO_COM
+
+        TOTAL_COST_PCT = CRYPTO_COM.assumed_round_trip_pct(symbol)
 
         if side == "long":
             pnl_pct = (price - entry_price) / entry_price - TOTAL_COST_PCT
-        else:  # short
+        else:
             pnl_pct = (entry_price - price) / entry_price - TOTAL_COST_PCT
 
-        pnl_usd = position["size_usd"] * pnl_pct
+        pnl_usd = size_usd * pnl_pct
         duration = (datetime.now(UTC) - position["entry_time"]).total_seconds()
 
-        # Update trade record
         result = await session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == position["trade_id"]))
         trade = result.first()
 
         if trade:
             trade.exit_time = datetime.now(UTC)
             trade.exit_price = Decimal(str(price))
-            trade.pnl_pct = pnl_pct * 100  # Store as percentage
+            trade.pnl_pct = pnl_pct * 100
             trade.pnl_usd = Decimal(str(pnl_usd))
             trade.realized_pnl = Decimal(str(pnl_usd))
             trade.duration_seconds = int(duration)
             trade.status = "closed"
-            trade.exit_reason = "signal"
+            trade.exit_reason = reason
             trade.updated_at = datetime.now(UTC)
 
             session.add(trade)
@@ -812,7 +824,6 @@ class AgentPaperTradingService:
         position_info["total_pnl"] += pnl_usd
         del position_info["positions"][symbol]
 
-        # Persist updated state
         await self._persist_session(session, agent.agent_id)
 
         logger.info(
@@ -837,34 +848,6 @@ class AgentPaperTradingService:
             "duration_seconds": duration,
         }
 
-    async def get_active_agents(self) -> list[dict]:
-        """Get all agents currently paper trading."""
-        return [
-            {
-                "agent_id": info["agent_id"],
-                "agent_name": info["agent_name"],
-                "balance": info["balance"],
-                "positions": len(info["positions"]),
-                "trades_count": info["trades_count"],
-                "total_pnl": info["total_pnl"],
-            }
-            for info in self.active_positions.values()
-        ]
-
-    async def get_agent_positions(self, agent_id: str) -> dict | None:
-        """Get current positions for an agent."""
-        if agent_id not in self.active_positions:
-            return None
-
-        info = self.active_positions[agent_id]
-        return {
-            "agent_id": agent_id,
-            "balance": info["balance"],
-            "positions": info["positions"],
-            "trades_count": info["trades_count"],
-            "total_pnl": info["total_pnl"],
-        }
-
     async def force_close_position(
         self,
         session: AsyncSession,
@@ -872,18 +855,7 @@ class AgentPaperTradingService:
         symbol: str,
         current_price: float,
     ) -> dict:
-        """
-        Force close a position (user override).
-
-        Args:
-            session: Database session
-            agent_id: Agent ID
-            symbol: Symbol to close
-            current_price: Current market price
-
-        Returns:
-            Close result
-        """
+        """Force close a position (user override)."""
         if agent_id not in self.active_positions:
             return {"error": "Agent not actively trading"}
 
@@ -895,85 +867,13 @@ class AgentPaperTradingService:
 
         return await self._close_position(session, agent, symbol, current_price, {}, "manual_override")
 
-    async def pause_trading(self, agent_id: str) -> dict:
-        """
-        Pause trading for an agent (keeps positions, stops new trades).
-
-        Args:
-            agent_id: Agent to pause
-
-        Returns:
-            Status dict
-        """
-        if agent_id not in self.active_positions:
-            return {"error": "Agent not actively trading"}
-
-        position_info = self.active_positions[agent_id]
-
-        if position_info.get("paused", False):
-            return {"error": "Agent already paused", "agent_id": agent_id}
-
-        position_info["paused"] = True
-        position_info["paused_at"] = datetime.now(UTC)
-
-        logger.info("Paused trading for agent %s", agent_id[:8])
-
-        return {
-            "status": "paused",
-            "agent_id": agent_id,
-            "open_positions": len(position_info["positions"]),
-            "balance": position_info["balance"],
-        }
-
-    async def resume_trading(self, agent_id: str) -> dict:
-        """
-        Resume trading for a paused agent.
-
-        Args:
-            agent_id: Agent to resume
-
-        Returns:
-            Status dict
-        """
-        if agent_id not in self.active_positions:
-            return {"error": "Agent not actively trading"}
-
-        position_info = self.active_positions[agent_id]
-
-        if not position_info.get("paused", False):
-            return {"error": "Agent not paused", "agent_id": agent_id}
-
-        position_info["paused"] = False
-        paused_at = position_info.pop("paused_at", None)
-        pause_duration = 0
-        if paused_at:
-            pause_duration = (datetime.now(UTC) - paused_at).total_seconds()
-
-        logger.info("Resumed trading for agent %s (paused %.0fs)", agent_id[:8], pause_duration)
-
-        return {
-            "status": "resumed",
-            "agent_id": agent_id,
-            "pause_duration_seconds": pause_duration,
-        }
-
     async def close_all_positions(
         self,
         session: AsyncSession,
         agent_id: str,
         current_prices: dict[str, float],
     ) -> dict:
-        """
-        Close all positions for an agent (emergency exit).
-
-        Args:
-            session: Database session
-            agent_id: Agent ID
-            current_prices: Dict of symbol -> current price
-
-        Returns:
-            Summary of closed positions
-        """
+        """Close all positions for an agent (emergency exit)."""
         if agent_id not in self.active_positions:
             return {"error": "Agent not actively trading"}
 
@@ -1028,16 +928,6 @@ class AgentPaperTradingService:
             "errors": errors if errors else None,
         }
 
-    def get_all_active_agents(self) -> dict[str, dict]:
-        """Get all active paper trading agents (sync, for background loop)."""
-        return self.active_positions
 
-    def is_paused(self, agent_id: str) -> bool:
-        """Check if an agent is paused."""
-        if agent_id not in self.active_positions:
-            return False
-        return self.active_positions[agent_id].get("paused", False)
-
-
-# Module-level singleton for use in Main.py background loop
+# Module-level singleton — shared by the router and the background paper_trading_loop.
 paper_trading_service = AgentPaperTradingService()

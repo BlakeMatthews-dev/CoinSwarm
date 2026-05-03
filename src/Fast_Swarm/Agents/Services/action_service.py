@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import os
 import random
@@ -88,36 +87,24 @@ def _spawn_agents_sync_with_patterns(
 
 async def spawn_agents(count: int):
     """
-    Spawn 'count' new agents using the standard genesis process.
+    Spawn 'count' new agents using the unified AgentSpawnService.
 
-    Uses centralized DatabaseService for pattern loading (async SQLModel).
-    Runs sync genesis code in thread pool to avoid blocking the event loop.
-
-    AI Pattern Selection (REQUIRED):
-    - Uses Ollama LLM to select patterns that match agent personality
-    - Agents get personalized pattern portfolios based on their traits
-    - NO HEURISTIC FALLBACK - AI is required for spawn decisions
+    Uses AgentSpawnService for canonical trait handling, validation,
+    memory inheritance, and descriptive naming. Pattern filtering
+    uses the quintile-based tier system.
 
     Args:
         count: Number of agents to spawn.
 
     Raises:
-        ValueError: If Ollama is not available (AI is required for spawn)
+        ValueError: If no patterns available
     """
-    # Ensure env vars loaded for local_agents sync code
-    _ensure_env()
+    from Fast_Swarm.Agents.Services.spawn_service import AgentSpawnService
+    from Fast_Swarm.Database import async_session_maker
 
-    # Check if Ollama is available - AI is REQUIRED, no fallback
-    ollama_available = await check_ollama_available()
-    if not ollama_available:
-        raise ValueError(
-            "LLM is REQUIRED for agent spawning but is not available. Check Conductor (port 8100) or Ollama (port 11434)."
-        )
+    if not await check_ollama_available():
+        raise ValueError("LLM is REQUIRED for agent spawning but Ollama is not available.")
 
-    use_llm = True  # AI is always required
-
-    # Get all active patterns via async SQLModel
-    # First try with quality filters, then fall back to untested patterns for bootstrap
     all_patterns = await db.get_active_patterns()
     if not all_patterns:
         all_patterns = await db.get_active_patterns(min_trades=0, min_fitness=0.0)
@@ -125,8 +112,6 @@ async def spawn_agents(count: int):
     if not all_patterns:
         raise ValueError("No active patterns in PostgreSQL. Create or import patterns first.")
 
-    # Apply quintile-based tier system and spawn eligibility filtering
-    # Convert patterns to dicts for tier calculation
     pattern_dicts = [
         {
             "pattern_id": p.get("pattern_id") or p.get("id", ""),
@@ -138,21 +123,16 @@ async def spawn_agents(count: int):
         for p in all_patterns
     ]
 
-    # Calculate quintile-based tiers
     tiers = get_tiers_by_quintile(pattern_dicts)
 
-    # Filter by spawn eligibility (Tier 1-2, 100+ backtests, 3+ assets, 4 timeframes)
-    # Note: For early-stage systems, we relax requirements - just check tier
     pattern_index = []
     for p in all_patterns:
         pid = p.get("pattern_id") or p.get("id", "")
         tier = tiers.get(pid, 5)
-        # Use simple tier check (full eligibility requires 100+ backtests which new systems won't have)
         if is_spawn_eligible(tier=tier):
             pattern_index.append(p)
 
     if not pattern_index:
-        # Fallback: if no spawn-eligible patterns, use top 40% by fitness
         logger.warning("[ActionService] No spawn-eligible patterns (Tier 1-2). Using top 40% fallback.")
         sorted_patterns = sorted(all_patterns, key=lambda p: p.get("fitness_score", 0) or 0, reverse=True)
         pattern_index = sorted_patterns[: max(1, int(len(sorted_patterns) * 0.4))]
@@ -162,17 +142,21 @@ async def spawn_agents(count: int):
     )
 
     print(f"[ActionService] Spawning {count} agents with {len(pattern_index)} quality patterns")
-    print(f"[ActionService] AI Selection: {'ENABLED' if use_llm else 'DISABLED (heuristic)'}")
 
-    # genesis still sync, run in thread pool
-    agent_ids = await asyncio.to_thread(_spawn_agents_sync_with_patterns, count, pattern_index, use_llm)
+    spawn_svc = AgentSpawnService()
+    agent_ids = []
+    async with async_session_maker() as session:
+        new_agents = await spawn_svc.spawn_agents(
+            session=session,
+            count=count,
+            generation=1,
+            available_patterns=pattern_index,
+        )
+        await session.commit()
+        agent_ids = [a.agent_id for a in new_agents if hasattr(a, "agent_id")]
 
-    return {
-        "message": f"Spawned {len(agent_ids)} new agents",
-        "agents": agent_ids,
-        "ai_selection": use_llm,
-        "patterns_available": len(pattern_index),
-    }
+    print(f"[ActionService] Spawned {len(agent_ids)} agents via AgentSpawnService")
+    return agent_ids
 
 
 # Exit strategy comparison spawn
@@ -271,18 +255,20 @@ async def spawn_exit_strategy_comparison():
     """
     Spawn 7 agents - one per exit strategy - with identical everything else.
     Perfect for comparing exit strategies in backtest!
-    """
-    _ensure_env()
 
-    ollama_available = await check_ollama_available()
-    if not ollama_available:
-        raise ValueError("LLM is REQUIRED (check Conductor or Ollama)")
+    Uses AgentSpawnService for canonical trait handling.
+    """
+    from Fast_Swarm.Agents.Models.agent_models import Agent as AgentModel
+    from Fast_Swarm.Database import async_session_maker
+    from Fast_Swarm.local_agents.core.traits import derive_dependent_traits, generate_traits
+
+    if not await check_ollama_available():
+        raise ValueError("LLM is REQUIRED for agent spawning but Ollama is not available.")
 
     all_patterns = await db.get_active_patterns()
     if not all_patterns:
         raise ValueError("No active patterns")
 
-    # Filter patterns
     pattern_dicts = [
         {"pattern_id": p.get("pattern_id"), "fitness_score": p.get("fitness_score", 0)} for p in all_patterns
     ]
@@ -295,7 +281,50 @@ async def spawn_exit_strategy_comparison():
 
     print("[ActionService] Spawning EXIT STRATEGY COMPARISON: 7 agents, same traits, different exits")
 
-    agent_ids = await asyncio.to_thread(_spawn_exit_strategy_comparison, pattern_index, True)
+    base_seed = 42
+    base_traits = generate_traits(base_seed)
+    base_traits = derive_dependent_traits(base_traits, base_seed + 1)
+
+    agent_ids = []
+
+    async with async_session_maker() as session:
+        for i, exit_strategy in enumerate(EXIT_STRATEGIES):
+            pattern_copies = []
+            for p in pattern_index[:5]:
+                entry_conds = p.get("entry_conditions", [])
+                exit_conds = [{"exit_strategy": exit_strategy}]
+                pattern_copies.append(
+                    {
+                        "pattern_id": p.get("pattern_id") or p.get("id", ""),
+                        "name": p.get("name", ""),
+                        "entry_conditions": entry_conds,
+                        "exit_conditions": exit_conds,
+                    }
+                )
+
+            import uuid
+            from datetime import UTC, datetime
+
+            child = AgentModel(
+                agent_id=str(uuid.uuid4()),
+                name=f"ExitTest_{exit_strategy}_G1",
+                level=1,
+                generation=1,
+                status="active",
+                is_active=True,
+                traits={k: v for k, v in base_traits.items() if isinstance(v, (int, float, str, bool))},
+                assigned_patterns={"base": pattern_copies},
+                pattern_weights={},
+                fitness_score=0.0,
+                trading_philosophy=f"Exit strategy comparison | Exit: {exit_strategy}",
+                created_at=datetime.now(UTC),
+                updated_at=datetime.now(UTC),
+            )
+            session.add(child)
+            agent_ids.append(child.agent_id)
+            print(f"[ActionService] Spawned {child.name}")
+
+        await session.commit()
 
     return {
         "message": f"Spawned {len(agent_ids)} exit strategy comparison agents",

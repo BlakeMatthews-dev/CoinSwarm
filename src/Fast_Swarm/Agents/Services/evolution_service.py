@@ -7,7 +7,6 @@ SPAWN → BACKTEST → SELECT → REPRODUCE
 
 import asyncio
 import logging
-import random
 
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -296,83 +295,19 @@ class AgentEvolutionService:
         """
         Clone an agent with trait mutations.
 
-        Based on V3's cloneAgent():
-        - Mutates traits by ±mutation_rate (default 0.1 = ±10%)
-        - Increments generation
-        - Sets parent_id
-
-        Args:
-            session: Database session
-            parent_id: Parent agent ID
-            mutation_rate: Mutation rate for traits (0.1 = ±10%)
-
-        Returns:
-            New agent ID
+        Delegates to AgentSpawnService.spawn_clone for proper trait handling,
+        validation, memory inheritance, and descriptive naming.
         """
-        # Get parent
-        result = await session.exec(select(Agent).where(Agent.agent_id == parent_id))
-        parent = result.first()
-
-        if not parent:
-            raise ValueError(f"Parent agent {parent_id} not found")
-
-        # Mutate traits
-        parent_traits = parent.traits if isinstance(parent.traits, dict) else parent.traits.__dict__
-        mutated_traits = {}
-
-        for key, value in parent_traits.items():
-            if isinstance(value, (int, float)):
-                # Add mutation: (random - 0.5) * 2 * mutation_rate
-                mutation = (random.random() - 0.5) * 2 * mutation_rate
-                mutated_traits[key] = max(0, min(1, value + mutation))
-            else:
-                mutated_traits[key] = value
-
-        # Create clone via spawn service
-        from Fast_Swarm.local_agents.core.genesis import spawn_agent
-        from Fast_Swarm.local_agents.core.state import AgentDatabase
-
-        agent_db = AgentDatabase()
-
-        # Get patterns from parent's JSONB (NOT the Pattern table!)
-        # This preserves any modifications the parent made to their patterns
-        available_patterns = _extract_patterns_from_agent(parent)
-
-        # Spawn with mutated traits
-        agent_record = spawn_agent(
-            seed=random.randint(0, 1000000),
-            available_patterns=available_patterns,
-            generation=parent.generation + 1,
-            use_llm=False,
-            db=agent_db,
+        child = await self.spawn_service.spawn_clone(
+            session=session,
+            parent_id=parent_id,
+            mutation_rate=mutation_rate,
         )
+        if child is None:
+            raise ValueError(f"Clone failed for parent {parent_id}")
 
-        # Override traits with mutated ones
-        agent_record.traits = mutated_traits
-
-        # Convert to SQLModel Agent
-        clone = Agent(
-            agent_id=agent_record.agent_id,
-            name=f"agent_{agent_record.agent_id[:8]}",
-            traits=mutated_traits,
-            assigned_patterns=parent.assigned_patterns,
-            pattern_weights=parent.pattern_weights,
-            generation=parent.generation + 1,
-            parent_a_id=parent_id,
-            trading_philosophy=parent.trading_philosophy,
-            is_active=True,
-            status="active",
-            level=1,  # Child starts at level 1
-        )
-
-        # LEVEL UP: Parent levels up when spawning a child
-        parent.level = (parent.level or 0) + 1
-        session.add(parent)
-
-        session.add(clone)
         await session.commit()
-
-        return clone.agent_id
+        return child
 
     async def batch_clone_agents(
         self,
@@ -383,94 +318,28 @@ class AgentEvolutionService:
         """
         Clone multiple agents in a single batch operation.
 
-        Optimized version that:
-        - Creates all clones in memory first
-        - Updates all parent levels
-        - Single commit at the end (instead of N commits)
-
-        Args:
-            session: Database session
-            parents: List of parent Agent objects (already loaded)
-            mutation_rate: Mutation rate for traits (0.1 = ±10%)
-
-        Returns:
-            Tuple of (cloned_ids, failures)
+        Delegates to AgentSpawnService.spawn_clone per parent for proper
+        trait handling, then single commit at end for batch efficiency.
         """
-        from Fast_Swarm.local_agents.core.genesis import spawn_agent
-        from Fast_Swarm.local_agents.core.state import AgentDatabase
-
-        agent_db = AgentDatabase()
         cloned_ids = []
         failures = []
-        clones_to_add = []
 
         for parent in parents:
             try:
-                # Mutate traits
-                parent_traits = parent.traits if isinstance(parent.traits, dict) else parent.traits.__dict__
-                mutated_traits = {}
-
-                for key, value in parent_traits.items():
-                    if isinstance(value, (int, float)):
-                        mutation = (random.random() - 0.5) * 2 * mutation_rate
-                        mutated_traits[key] = max(0, min(1, value + mutation))
-                    else:
-                        mutated_traits[key] = value
-
-                # Get patterns from parent's JSONB
-                available_patterns = _extract_patterns_from_agent(parent)
-
-                # Spawn with mutated traits
-                agent_record = spawn_agent(
-                    seed=random.randint(0, 1000000),
-                    available_patterns=available_patterns,
-                    generation=parent.generation + 1,
-                    use_llm=False,
-                    db=agent_db,
+                child = await self.spawn_service.spawn_clone(
+                    session=session,
+                    parent_id=parent.agent_id,
+                    mutation_rate=mutation_rate,
                 )
-
-                agent_record.traits = mutated_traits
-
-                # Create clone object (don't add to session yet)
-                clone = Agent(
-                    agent_id=agent_record.agent_id,
-                    name=f"agent_{agent_record.agent_id[:8]}",
-                    traits=mutated_traits,
-                    assigned_patterns=parent.assigned_patterns,
-                    pattern_weights=parent.pattern_weights,
-                    generation=parent.generation + 1,
-                    parent_a_id=parent.agent_id,
-                    trading_philosophy=parent.trading_philosophy,
-                    is_active=True,
-                    status="active",
-                    level=1,
-                )
-
-                clones_to_add.append(clone)
-                cloned_ids.append(clone.agent_id)
-
-                # Update parent level (in memory)
-                parent.level = (parent.level or 0) + 1
-
+                if child:
+                    cloned_ids.append(child)
+                else:
+                    failures.append({"parent_id": parent.agent_id, "error": "spawn_clone returned None"})
             except Exception as e:
                 logger.error(f"Clone failed for {parent.agent_id}: {e}", exc_info=True)
-                failures.append(
-                    {
-                        "parent_id": parent.agent_id,
-                        "error": str(e),
-                        "error_type": type(e).__name__,
-                    }
-                )
+                failures.append({"parent_id": parent.agent_id, "error": str(e), "error_type": type(e).__name__})
 
-        # Batch add all clones and updated parents
-        for clone in clones_to_add:
-            session.add(clone)
-        for parent in parents:
-            session.add(parent)
-
-        # Single commit for entire batch
         await session.commit()
-
         return cloned_ids, failures
 
     async def crossover_agents(
@@ -485,25 +354,14 @@ class AgentEvolutionService:
         """
         Create crossbred offspring from two parents.
 
-        Based on V3's crossoverAgents():
-        - 50% chance to inherit each trait from either parent
-        - Adds noise of ±noise_rate (default 0.05 = ±5%)
-        - Generation = max(parent generations) + 1
+        Delegates to AgentSpawnService.spawn_child for proper crossover
+        via trait_service.crossover_and_mutate, pattern selection via
+        leaderboard, validation, and memory inheritance.
 
-        Args:
-            session: Database session
-            parent_a_id: First parent ID (optional if parent_a provided)
-            parent_b_id: Second parent ID (optional if parent_b provided)
-            noise_rate: Noise rate for crossover (0.05 = ±5%)
-            parent_a: First parent Agent object (avoids DB lookup)
-            parent_b: Second parent Agent object (avoids DB lookup)
-
-        Returns:
-            New agent ID
+        Retains the inbreeding guard from the original implementation.
         """
-        # Use provided Agent objects or fetch by ID (backwards compatible)
         if parent_a is None or parent_b is None:
-            ids = [pid for pid in [parent_a_id, parent_b_id] if pid]
+            ids = [pid for pid in [parent_a_id, parent_b_id] if pid is not None]
             result = await session.exec(select(Agent).where(Agent.agent_id.in_(ids)))
             parents = result.all()
             if len(parents) != 2:
@@ -511,100 +369,30 @@ class AgentEvolutionService:
             parent_a = parents[0]
             parent_b = parents[1]
 
-        # Check for same lineage (V3's areSameLineage)
         if self._are_same_lineage(parent_a, parent_b):
             raise ValueError("Cannot crossbreed agents from same lineage")
 
-        # Mix traits
-        traits_a = parent_a.traits if isinstance(parent_a.traits, dict) else parent_a.traits.__dict__
-        traits_b = parent_b.traits if isinstance(parent_b.traits, dict) else parent_b.traits.__dict__
-
-        mixed_traits = {}
-        for key in traits_a:
-            val_a = traits_a.get(key, 0)
-            val_b = traits_b.get(key, 0)
-
-            if isinstance(val_a, (int, float)) and isinstance(val_b, (int, float)):
-                # 50% chance from each parent + noise
-                base = val_a if random.random() < 0.5 else val_b
-                noise = (random.random() - 0.5) * 2 * noise_rate
-                mixed_traits[key] = max(0, min(1, base + noise))
-            else:
-                mixed_traits[key] = val_a  # Default to parent A
-
-        # Create child
-        from Fast_Swarm.local_agents.core.genesis import spawn_agent
-        from Fast_Swarm.local_agents.core.state import AgentDatabase
-
-        agent_db = AgentDatabase()
-
-        # Get patterns from both parents' JSONB (NOT the Pattern table!)
-        # This preserves any modifications each parent made to their patterns
-        patterns_a = _extract_patterns_from_agent(parent_a)
-        patterns_b = _extract_patterns_from_agent(parent_b)
-
-        # Merge patterns, deduplicate by pattern_id (prefer higher fitness)
-        pattern_map = {}
-        for p in patterns_a + patterns_b:
-            pid = p.get("pattern_id")
-            if pid not in pattern_map or p.get("fitness_score", 0) > pattern_map[pid].get("fitness_score", 0):
-                pattern_map[pid] = p
-        available_patterns = list(pattern_map.values())
-
-        # Spawn child
-        new_generation = max(parent_a.generation, parent_b.generation) + 1
-        agent_record = spawn_agent(
-            seed=random.randint(0, 1000000),
-            available_patterns=available_patterns,
-            generation=new_generation,
-            use_llm=False,
-            db=agent_db,
+        child = await self.spawn_service.spawn_child(
+            session=session,
+            parent_a_id=parent_a.agent_id,
+            parent_b_id=parent_b.agent_id,
+            mutation_rate=noise_rate,
         )
+        if child is None:
+            raise ValueError(f"Crossover failed for {parent_a.agent_id} x {parent_b.agent_id}")
 
-        # Override traits
-        agent_record.traits = mixed_traits
-
-        # Build assigned_patterns from merged pool, filtered to selected IDs
-        selected_ids = set(agent_record.pattern_ids or [])
-        merged_patterns = [p for p in available_patterns if p.get("pattern_id") in selected_ids]
-        # Fallback: if no IDs matched, use all available patterns from parents
-        if not merged_patterns:
-            merged_patterns = available_patterns
-
-        # Convert to SQLModel Agent
-        child = Agent(
-            agent_id=agent_record.agent_id,
-            name=f"agent_{agent_record.agent_id[:8]}",
-            traits=mixed_traits,
-            assigned_patterns=merged_patterns,
-            pattern_weights=agent_record.pattern_weights,
-            generation=new_generation,
-            parent_a_id=parent_a_id,
-            parent_b_id=parent_b_id,
-            trading_philosophy=agent_record.trading_philosophy,
-            is_active=True,
-            status="active",
-            level=1,  # Child starts at level 1
-        )
-
-        # LEVEL UP: Both parents level up when spawning a child
-        parent_a.level = (parent_a.level or 0) + 1
-        parent_b.level = (parent_b.level or 0) + 1
-        session.add(parent_a)
-        session.add(parent_b)
-
-        session.add(child)
         await session.commit()
-
-        return child.agent_id
+        return child
 
     def _are_same_lineage(self, agent_a: Agent, agent_b: Agent) -> bool:
-        """Check if two agents share the same lineage."""
-        return (
-            agent_a.agent_id == agent_b.parent_a_id
-            or agent_b.agent_id == agent_a.parent_a_id
-            or (agent_a.parent_a_id is not None and agent_a.parent_a_id == agent_b.parent_a_id)
-        )
+        """Check if two agents share the same lineage (direct parent-child or shared parent)."""
+        a_parents = {agent_a.parent_a_id, agent_a.parent_b_id} - {None}
+        b_parents = {agent_b.parent_a_id, agent_b.parent_b_id} - {None}
+
+        if agent_a.agent_id in b_parents or agent_b.agent_id in a_parents:
+            return True
+
+        return bool(a_parents & b_parents)
 
     async def evolve_generation(
         self,

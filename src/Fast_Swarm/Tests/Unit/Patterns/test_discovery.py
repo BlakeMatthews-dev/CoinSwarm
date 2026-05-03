@@ -689,7 +689,7 @@ class TestEvolutionaryDiscovery:
 
     def test_mutate_pattern_conditions(self):
         """CONTRACT: Can mutate pattern condition bounds ±10%."""
-        from Fast_Swarm.Patterns.Services.pattern_service import mutate_condition
+        from Fast_Swarm.Patterns.Services.pattern_service import mutate_condition_dict as mutate_condition
 
         condition = {"indicator": "rsi", "min": 30, "max": 40}
 
@@ -702,7 +702,7 @@ class TestEvolutionaryDiscovery:
 
     def test_crossover_patterns(self):
         """CONTRACT: Can combine conditions from two patterns."""
-        from Fast_Swarm.Patterns.Services.pattern_service import crossover_patterns
+        from Fast_Swarm.Patterns.Services.pattern_service import crossover_patterns_dict as crossover_patterns
 
         parent_a = {
             "pattern_id": "a",
@@ -792,7 +792,7 @@ class TestPatternOriginTracking:
 
     def test_hybrid_pattern_origin_hybrid(self):
         """CONTRACT: Combined patterns have origin='hybrid'."""
-        from Fast_Swarm.Patterns.Services.pattern_service import crossover_patterns
+        from Fast_Swarm.Patterns.Services.pattern_service import crossover_patterns_dict as crossover_patterns
 
         parent_a = {"pattern_id": "a", "entry_conditions": [], "exit_conditions": []}
         parent_b = {"pattern_id": "b", "entry_conditions": [], "exit_conditions": []}

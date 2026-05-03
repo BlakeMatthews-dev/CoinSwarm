@@ -333,7 +333,7 @@ def calculate_trio_decision(
     hold_votes = 0.0  # Zero votes
 
     for hd in hivemind_decisions:
-        weighted = abs(hd.direction) * hd.confidence * hd.coach_elo
+        weighted = hd.confidence * hd.coach_elo
 
         if hd.direction > 0:
             long_votes += weighted

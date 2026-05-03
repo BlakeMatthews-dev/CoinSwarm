@@ -472,12 +472,13 @@ class TestClosePosition:
 
     @pytest.mark.asyncio
     async def test_long_pnl_calculation(self, paper_trading_service, mock_session, sample_agent_record):
-        """Long P&L = (exit - entry) / entry * 100, minus round-trip costs.
+        """Long P&L = (exit - entry) / entry - round_trip_cost, expressed as %.
 
-        2026-04-08: production subtracts realistic trading costs from the
-        gross PnL — 0.075% taker fee + 0.02% slippage per side, doubled for
-        round-trip = 0.19% total. The test was asserting gross PnL.
+        RISK-7: round-trip cost is sourced from CRYPTO_COM.assumed_round_trip_pct,
+        not a hardcoded constant, so this test derives it the same way.
         """
+        from Fast_Swarm.Trading.costs import CRYPTO_COM
+
         agent = sample_agent_record
         entry = 50_000.0
         exit_price = 51_000.0
@@ -492,18 +493,19 @@ class TestClosePosition:
 
         result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bull")
 
-        ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
+        round_trip = CRYPTO_COM.assumed_round_trip_pct(SYMBOL)
         gross_decimal = (exit_price - entry) / entry
-        expected_pct = (gross_decimal - ROUND_TRIP_COST_PCT) * 100
+        expected_pct = (gross_decimal - round_trip) * 100
         assert result["pnl_pct"] == pytest.approx(expected_pct)
 
     @pytest.mark.asyncio
     async def test_short_pnl_calculation(self, paper_trading_service, mock_session, sample_agent_record):
-        """Short P&L = (entry - exit) / entry * 100, minus round-trip costs.
+        """Short P&L = (entry - exit) / entry - round_trip_cost, expressed as %.
 
-        2026-04-08: same cost adjustment as test_long_pnl_calculation —
-        production subtracts 0.19% round-trip on every close.
+        RISK-7: same — derives cost from CRYPTO_COM rather than hardcoding.
         """
+        from Fast_Swarm.Trading.costs import CRYPTO_COM
+
         agent = sample_agent_record
         entry = 50_000.0
         exit_price = 49_000.0
@@ -517,9 +519,9 @@ class TestClosePosition:
 
         result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bear")
 
-        ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
+        round_trip = CRYPTO_COM.assumed_round_trip_pct(SYMBOL)
         gross_decimal = (entry - exit_price) / entry
-        expected_pct = (gross_decimal - ROUND_TRIP_COST_PCT) * 100
+        expected_pct = (gross_decimal - round_trip) * 100
         assert result["pnl_pct"] == pytest.approx(expected_pct)
 
     @pytest.mark.asyncio
@@ -570,7 +572,7 @@ class TestClosePosition:
 
         assert trade_record.status == "closed"
         assert trade_record.exit_price == Decimal(str(PRICE + 500))
-        assert trade_record.exit_reason == "signal"
+        assert trade_record.exit_reason == "bull"
         assert trade_record.exit_time is not None
 
     @pytest.mark.asyncio
@@ -791,12 +793,21 @@ class TestLifecycle:
 
     @pytest.mark.asyncio
     async def test_start_paper_trading(self, paper_trading_service, mock_session, sample_agent_record):
-        """start_paper_trading registers the agent in active_positions."""
+        """start_paper_trading registers the agent in active_positions.
+
+        bypass_crucible_check=True skips the Crucible/validator DB queries so
+        the mock session does not need to serve ranking data.  The promotion
+        gate logic is covered separately in TestPromotionGate.
+        """
         agent = sample_agent_record
         _mock_session_with_agent(mock_session, agent)
 
         result = await paper_trading_service.start_paper_trading(
-            mock_session, agent.agent_id, symbols=["BTC-USDT"], initial_balance=5000.0
+            mock_session,
+            agent.agent_id,
+            symbols=["BTC-USDT"],
+            initial_balance=5000.0,
+            bypass_crucible_check=True,
         )
 
         assert result["status"] == "started"
@@ -877,3 +888,310 @@ class TestLifecycle:
 
         assert "error" in result
         assert "not active" in result["error"]
+
+
+# ============================================================================
+# 6. TestPromotionGate (PROMO-1+2)
+# ============================================================================
+
+
+class TestPromotionGate:
+    """Tests for the PROMO-2 validator gate and PROMO-1 live_status writes."""
+
+    @pytest.mark.asyncio
+    async def test_promotion_sets_live_status(self, paper_trading_service, mock_session, make_agent):
+        """Successful start_paper_trading writes live_status=paper_trading on the agent."""
+        from Fast_Swarm.Agents.Models.agent_models import AgentLiveStatus
+
+        agent = make_agent()
+        _mock_session_with_agent(mock_session, agent)
+
+        result = await paper_trading_service.start_paper_trading(
+            mock_session, agent.agent_id, bypass_crucible_check=True
+        )
+
+        assert result["status"] == "started"
+        assert agent.live_status == AgentLiveStatus.PAPER_TRADING
+
+    @pytest.mark.asyncio
+    async def test_promotion_validator_called_without_bypass(self, paper_trading_service, mock_session, make_agent):
+        """Without bypass, validate_promotion_eligibility is called and a failing verdict rejects."""
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        agent = make_agent()
+        # model_dump() is called by the service before the patched validator fires;
+        # add it to the SimpleNamespace so the call doesn't crash.
+        agent_dict = dict(vars(agent))
+        agent.model_dump = lambda: agent_dict
+
+        crucible_mock = MagicMock(overall_fitness=50.0)
+        call_count = 0
+
+        async def exec_side(stmt):
+            nonlocal call_count
+            call_count += 1
+            proxy = MagicMock()
+            proxy.first.return_value = agent if call_count == 1 else crucible_mock
+            return proxy
+
+        mock_session.exec = AsyncMock(side_effect=exec_side)
+
+        execute_proxy = MagicMock()
+        execute_proxy.scalars.return_value.all.return_value = []
+        mock_session.execute = AsyncMock(return_value=execute_proxy)
+
+        regime_svc_mock = MagicMock()
+        regime_svc_mock.rank_agents_by_regime = AsyncMock(return_value={})
+
+        with patch(
+            "Fast_Swarm.Agents.Services.regime_ranking_service.get_regime_ranking",
+            return_value=regime_svc_mock,
+        ):
+            with patch(
+                "Fast_Swarm.Validation.promotion_validator.validate_promotion_eligibility",
+                return_value=(False, "Agent not in top quintile"),
+            ):
+                result = await paper_trading_service.start_paper_trading(
+                    mock_session, agent.agent_id, bypass_crucible_check=False
+                )
+
+        assert "error" in result
+        assert "Promotion validation failed" in result["error"]
+
+    @pytest.mark.asyncio
+    async def test_validator_passes_allows_promotion(self, paper_trading_service, mock_session, make_agent):
+        """validate_promotion_eligibility returning True allows start to complete."""
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from Fast_Swarm.Agents.Models.agent_models import AgentLiveStatus
+
+        agent = make_agent()
+        agent_dict = dict(vars(agent))
+        agent.model_dump = lambda: agent_dict
+
+        crucible_mock = MagicMock(overall_fitness=50.0)
+        call_count = 0
+
+        async def exec_side(stmt):
+            nonlocal call_count
+            call_count += 1
+            proxy = MagicMock()
+            proxy.first.return_value = agent if call_count == 1 else crucible_mock
+            return proxy
+
+        mock_session.exec = AsyncMock(side_effect=exec_side)
+
+        execute_proxy = MagicMock()
+        execute_proxy.scalars.return_value.all.return_value = []
+        mock_session.execute = AsyncMock(return_value=execute_proxy)
+
+        regime_svc_mock = MagicMock()
+        regime_svc_mock.rank_agents_by_regime = AsyncMock(return_value={})
+
+        with patch(
+            "Fast_Swarm.Agents.Services.regime_ranking_service.get_regime_ranking",
+            return_value=regime_svc_mock,
+        ):
+            with patch(
+                "Fast_Swarm.Validation.promotion_validator.validate_promotion_eligibility",
+                return_value=(True, ""),
+            ):
+                result = await paper_trading_service.start_paper_trading(
+                    mock_session, agent.agent_id, bypass_crucible_check=False
+                )
+
+        assert result["status"] == "started"
+        assert agent.live_status == AgentLiveStatus.PAPER_TRADING
+
+    @pytest.mark.asyncio
+    async def test_stop_reverts_live_status(self, paper_trading_service, mock_session, make_agent):
+        """stop_paper_trading reverts live_status to backtest on the agent row."""
+        from Fast_Swarm.Agents.Models.agent_models import AgentLiveStatus
+
+        agent = make_agent(live_status="paper_trading")
+        agent.live_status = AgentLiveStatus.PAPER_TRADING
+        _setup_active_agent(paper_trading_service, agent)
+
+        # First exec (in _remove_session) returns None (no persisted session to delete).
+        # Second exec (live_status revert) returns the agent.
+        call_count = 0
+
+        async def exec_side(stmt):
+            nonlocal call_count
+            call_count += 1
+            proxy = MagicMock()
+            proxy.first.return_value = None if call_count == 1 else agent
+            return proxy
+
+        mock_session.exec = AsyncMock(side_effect=exec_side)
+
+        result = await paper_trading_service.stop_paper_trading(mock_session, agent.agent_id)
+
+        assert result["status"] == "stopped"
+        assert agent.live_status == AgentLiveStatus.BACKTEST
+
+    @pytest.mark.asyncio
+    async def test_bypass_skips_validator_but_writes_live_status(self, paper_trading_service, mock_session, make_agent):
+        """bypass_crucible_check=True skips the validator but still writes live_status."""
+        from unittest.mock import patch
+
+        from Fast_Swarm.Agents.Models.agent_models import AgentLiveStatus
+
+        agent = make_agent()
+        _mock_session_with_agent(mock_session, agent)
+
+        with patch("Fast_Swarm.Validation.promotion_validator.validate_promotion_eligibility") as mock_validator:
+            result = await paper_trading_service.start_paper_trading(
+                mock_session, agent.agent_id, bypass_crucible_check=True
+            )
+
+        # Validator must NOT have been called (bypass)
+        mock_validator.assert_not_called()
+        # But the state must still be written
+        assert result["status"] == "started"
+        assert agent.live_status == AgentLiveStatus.PAPER_TRADING
+
+
+# ============================================================================
+# 6. TestDecimalFloatCoercion
+# ============================================================================
+
+
+class TestDecimalFloatCoercion:
+    """CONTRACT: Paper trading must handle Decimal values from DB numeric
+    columns without TypeError. PostgreSQL returns Decimal for 'numeric'
+    columns; get_latest_enriched_candle converts, but evaluate_and_trade
+    and _close_position must also be defensive.
+    """
+
+    @pytest.mark.asyncio
+    async def test_evaluate_and_trade_with_decimal_current_price(
+        self, paper_trading_service, mock_session, make_agent, sample_candle_data
+    ):
+        """CONTRACT: Passing Decimal current_price does not crash.
+
+        Simulates the pre-fix production bug where close from
+        enhanced_candles (numeric column) arrived as Decimal.
+        """
+        agent = make_agent(
+            assigned_patterns={
+                "p1": {
+                    "entry_conditions": {"indicator": "rsi_14", "operator": ">", "value": 70},
+                    "exit_conditions": {"indicator": "rsi_14", "operator": "<", "value": 30},
+                    "direction": "long",
+                }
+            }
+        )
+        _setup_active_agent(paper_trading_service, agent)
+        _setup_open_position(paper_trading_service, agent, side="long", entry_price=50000.0)
+
+        # Override entry_price with Decimal to simulate DB restore
+        paper_trading_service.active_positions[agent.agent_id]["positions"]["BTC-USDT"]["entry_price"] = Decimal(
+            "50000.0"
+        )
+        _mock_session_with_agent(mock_session, agent)
+
+        trade_mock = MagicMock()
+        call_count = 0
+
+        async def exec_side(*a, **kw):
+            nonlocal call_count
+            call_count += 1
+            proxy = MagicMock()
+            proxy.first.return_value = agent if call_count <= 2 else trade_mock
+            return proxy
+
+        mock_session.exec = AsyncMock(side_effect=exec_side)
+
+        decimal_price = Decimal("55000.12345678")
+        candle = {**sample_candle_data, "close": decimal_price, "rsi_14": 20.0}
+
+        result = await paper_trading_service.evaluate_and_trade(
+            mock_session, agent.agent_id, "BTC-USDT", decimal_price, candle
+        )
+
+        assert result is not None
+        assert result["action"] == "close"
+
+    @pytest.mark.asyncio
+    async def test_close_position_with_decimal_entry_price(self, paper_trading_service, mock_session, make_agent):
+        """CONTRACT: _close_position handles Decimal entry_price from restored sessions."""
+        agent = make_agent()
+        _setup_active_agent(paper_trading_service, agent)
+
+        paper_trading_service.active_positions[agent.agent_id]["positions"]["BTC-USDT"] = {
+            "trade_id": "trade-decimal-test",
+            "side": "long",
+            "entry_price": Decimal("60000.50"),
+            "size": Decimal("0.1"),
+            "size_usd": Decimal("6000.05"),
+            "entry_time": datetime.now(UTC),
+        }
+
+        _mock_session_with_agent(mock_session, agent)
+
+        trade_mock = MagicMock()
+        call_count = 0
+
+        async def exec_side(*a, **kw):
+            nonlocal call_count
+            call_count += 1
+            proxy = MagicMock()
+            proxy.first.return_value = agent if call_count == 1 else trade_mock
+            return proxy
+
+        mock_session.exec = AsyncMock(side_effect=exec_side)
+
+        result = await paper_trading_service._close_position(mock_session, agent, "BTC-USDT", 65000.0, {}, "test_close")
+
+        assert result["action"] == "close"
+        assert isinstance(result["pnl_pct"], float)
+        assert isinstance(result["pnl_usd"], float)
+        assert result["pnl_pct"] > 0
+
+    @pytest.mark.asyncio
+    async def test_fallback_sl_with_decimal_candle_values(
+        self, paper_trading_service, mock_session, sample_candle_data, make_agent
+    ):
+        """CONTRACT: Fallback SL/TP arithmetic works with Decimal position values."""
+        agent = make_agent(
+            assigned_patterns={
+                "p1": {
+                    "entry_conditions": {"indicator": "rsi_14", "operator": ">", "value": 90},
+                    "exit_conditions": {"indicator": "rsi_14", "operator": "<", "value": 10},
+                    "direction": "long",
+                }
+            }
+        )
+        _setup_active_agent(paper_trading_service, agent)
+        _mock_session_with_agent(mock_session, agent)
+
+        paper_trading_service.active_positions[agent.agent_id]["positions"]["DOGE-USDT"] = {
+            "trade_id": "trade-doge-test",
+            "side": "long",
+            "entry_price": Decimal("0.50"),
+            "size": Decimal("1000.0"),
+            "size_usd": Decimal("500.00"),
+            "entry_time": datetime.now(UTC),
+        }
+
+        trade_mock = MagicMock()
+        call_count = 0
+
+        async def exec_side(*a, **kw):
+            nonlocal call_count
+            call_count += 1
+            proxy = MagicMock()
+            proxy.first.return_value = agent if call_count == 1 else trade_mock
+            return proxy
+
+        mock_session.exec = AsyncMock(side_effect=exec_side)
+
+        # Price drops from 0.50 to 0.48 = -4% (below -3% fallback SL)
+        result = await paper_trading_service.evaluate_and_trade(
+            mock_session, agent.agent_id, "DOGE-USDT", 0.48, {**sample_candle_data, "close": 0.48}
+        )
+
+        assert result is not None
+        assert result["action"] == "close"
+        assert result["pnl_pct"] < 0

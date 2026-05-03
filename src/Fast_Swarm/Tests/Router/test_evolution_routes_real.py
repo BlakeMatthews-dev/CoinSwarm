@@ -262,7 +262,7 @@ class TestListAgents:
         result = await get_all_agents(db_session, limit=100)
 
         # All returned agents should be active
-        for agent in result:
+        for agent in result["agents"]:
             assert agent.is_active is True
 
     @pytest.mark.asyncio
@@ -273,8 +273,8 @@ class TestListAgents:
         page1 = await get_all_agents(db_session, limit=2, offset=0)
         page2 = await get_all_agents(db_session, limit=2, offset=2)
 
-        page1_ids = {a.agent_id for a in page1}
-        page2_ids = {a.agent_id for a in page2}
+        page1_ids = {a.agent_id for a in page1["agents"]}
+        page2_ids = {a.agent_id for a in page2["agents"]}
         assert page1_ids.isdisjoint(page2_ids)
 
 

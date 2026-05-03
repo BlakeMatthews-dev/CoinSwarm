@@ -10,11 +10,12 @@ from datetime import datetime
 from pathlib import Path
 
 import httpx
-import psycopg2
 
 sys.path.insert(0, str(Path(__file__).parent))
 from ai_entry_exit_prompts import ENTRY_SYSTEM_PROMPT, format_entry_prompt
 from evaluate_ai_mfe_capture import calculate_mfe_mae, get_forward_candles, load_canonical_periods_from_db
+
+from Fast_Swarm.scripts.db_helper import get_connection
 
 VLLM_URL = "http://localhost:8000"
 RESULTS_FILE = Path(__file__).parent.parent / "data" / "model_results.md"
@@ -91,7 +92,7 @@ def test_scenarios(model: str):
 
 def test_real_candles(model: str, max_candles: int = 50):
     """Test on real candles and measure MFE."""
-    conn = psycopg2.connect(host="localhost", dbname="coinswarm", user="coinswarm", password="coinswarm_dev_2024")
+    conn = get_connection()
 
     periods = load_canonical_periods_from_db(conn)
 

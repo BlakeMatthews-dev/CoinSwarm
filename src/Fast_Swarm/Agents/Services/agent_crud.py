@@ -76,17 +76,16 @@ def generate_random_traits(seed: int | None = None) -> dict[str, float]:
     """
     import random
 
-    if seed is not None:
-        random.seed(seed)
+    rng = random.Random(seed)
 
     base_traits = {}
     for trait in REQUIRED_TRAITS:
         # Skip derived traits - they'll be calculated
         if trait not in ["drawdown_sensitivity", "stop_loss_tightness", "exit_aggression"]:
-            base_traits[trait] = random.random()
+            base_traits[trait] = rng.random()
 
-    # Calculate derived traits
-    return calculate_derived_traits(base_traits)
+    # Pass seed so derived-trait noise is also deterministic
+    return calculate_derived_traits(base_traits, seed=seed)
 
 
 def validate_traits(traits: dict[str, Any]) -> tuple[bool, str]:

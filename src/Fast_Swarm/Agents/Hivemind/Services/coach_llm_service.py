@@ -18,12 +18,13 @@ The LLM acts as the coach's "brain" - coaches have traits that influence
 their strategic preferences, but the LLM makes the actual decisions.
 """
 
+import asyncio
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
-from enum import Enum
+from enum import StrEnum
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 
 
-class TradingTier(str, Enum):
+class TradingTier(StrEnum):
     """Trading tier for coaches/hiveminds."""
 
     PAPER = "paper"  # Paper trading on live tick data
@@ -93,7 +94,7 @@ class RosterContext:
 
     # Promotion status
     eligible_for_promotion: bool = False
-    promotion_blockers: list[str] = None
+    promotion_blockers: list[str] = field(default_factory=list)
 
     def to_prompt_context(self) -> str:
         """Format context for LLM prompt."""
@@ -368,11 +369,12 @@ Respond in JSON format:
     async def _query_llm(self, prompt: str) -> str:
         """Query the LLM for a decision."""
         if hasattr(self.llm_client, "generate"):
-            # Async generate method
             return await self.llm_client.generate(prompt)
         elif hasattr(self.llm_client, "complete"):
-            # Completion method
-            return self.llm_client.complete(prompt)
+            result = self.llm_client.complete(prompt)
+            if asyncio.iscoroutine(result):
+                return await result
+            return result
         else:
             raise ValueError("LLM client has no generate or complete method")
 
@@ -552,6 +554,10 @@ async def acquire_agent_from_template(
 
     if not template:
         logger.warning("Template %s not found", template_id)
+        return None
+
+    if template.status != "graduated":
+        logger.warning("Template %s not graduated (status=%s)", template_id, template.status)
         return None
 
     # Create new agent instance

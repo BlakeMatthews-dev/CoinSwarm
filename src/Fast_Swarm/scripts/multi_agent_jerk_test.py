@@ -17,6 +17,7 @@ import polars as pl
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
 from Fast_Swarm.local_agents.backtest.pattern_matcher import PatternMatcher
+from Fast_Swarm.scripts.db_helper import get_connection
 
 DERIVATIVES_DIR = Path("c:/fast_swarm/data/derivatives")
 
@@ -155,11 +156,7 @@ def load_mtf_for_period(symbol: str, start: datetime, end: datetime):
 
 def get_agents_by_rank(ranks: list[int]) -> list[dict]:
     """Get specific agents by their rank in the performance list."""
-    import psycopg2
-
-    conn = psycopg2.connect(
-        host="localhost", port="5432", database="coinswarm", user="coinswarm", password="coinswarm_dev_2024"
-    )
+    conn = get_connection()
     cur = conn.cursor()
 
     cur.execute("""

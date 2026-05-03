@@ -38,8 +38,8 @@ async def pattern_population(db_session: AsyncSession) -> list[Pattern]:
         pattern = Pattern(
             pattern_id=f"lifecycle-pat-{uuid.uuid4().hex[:8]}",
             name=f"Lifecycle Pattern {i}",
-            entry_conditions=[{"indicator": "rsi_14", "min": 10 + i, "max": 30 + i}],
-            exit_conditions=[{"indicator": "rsi_14", "min": 60 + i, "max": 90}],
+            entry_conditions=[{"indicator": "rsi", "min": 10 + i, "max": 30 + i}],
+            exit_conditions=[{"indicator": "rsi", "min": 60 + i, "max": 90}],
             origin="technical",
             status="active",
             is_active=True,
@@ -71,8 +71,8 @@ async def test_discovery_backtest_tier_assignment(db_session: AsyncSession):
     pattern = await create_pattern(
         session=db_session,
         name="Discovery Test Pattern",
-        entry_conditions=[{"indicator": "rsi_14", "min": 20, "max": 30}],
-        exit_conditions=[{"indicator": "rsi_14", "min": 70, "max": 80}],
+        entry_conditions=[{"indicator": "rsi", "min": 20, "max": 30}],
+        exit_conditions=[{"indicator": "rsi", "min": 70, "max": 80}],
         origin="technical",
     )
     assert pattern.pattern_id is not None
@@ -207,8 +207,8 @@ async def test_pattern_deactivation(db_session: AsyncSession):
     pattern = await create_pattern(
         session=db_session,
         name="Deactivation Test",
-        entry_conditions=[{"indicator": "rsi_14", "min": 20, "max": 30}],
-        exit_conditions=[{"indicator": "rsi_14", "min": 70, "max": 80}],
+        entry_conditions=[{"indicator": "rsi", "min": 20, "max": 30}],
+        exit_conditions=[{"indicator": "rsi", "min": 70, "max": 80}],
         origin="technical",
     )
     pid = pattern.pattern_id
@@ -238,7 +238,7 @@ async def test_condition_validation(db_session: AsyncSession):
     assert "indicator" in error.lower()
 
     # min > max
-    is_valid, error = validate_conditions([{"indicator": "rsi_14", "min": 80, "max": 20}])
+    is_valid, error = validate_conditions([{"indicator": "rsi", "min": 80, "max": 20}])
     assert not is_valid
     assert "min" in error.lower()
 

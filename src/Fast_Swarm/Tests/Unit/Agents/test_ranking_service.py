@@ -32,6 +32,9 @@ def _mock_agent(
     agent.win_rate = win_rate
     agent.total_trades = total_trades
     agent.is_active = status == "active"
+    # Pareto objectives — None means not yet scored; _dominates treats None as 0.
+    agent.sortino_ratio = None
+    agent.calmar_ratio = None
     return agent
 
 

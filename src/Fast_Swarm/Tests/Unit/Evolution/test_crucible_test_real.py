@@ -175,7 +175,8 @@ class TestCrucibleSnapshot:
 
         assert entry is not None
         assert entry.traits == agent.traits
-        assert entry.assigned_patterns == agent.assigned_patterns
+        # Entry stores the flat "base" list; agent stores {"base": [...]}
+        assert entry.assigned_patterns == agent.assigned_patterns.get("base", [])
 
     async def test_entry_snapshot_has_correct_balance(self, db_session: AsyncSession):
         """Entry should start with $50k balance."""
@@ -277,8 +278,8 @@ class TestCrucibleTestMetrics:
         assert metrics["total_pnl_pct"] == 0.0
         assert metrics["regime_scores"]["bull"] == 0.0
         assert metrics["regime_scores"]["bear"] == 0.0
-        assert metrics["regime_scores"]["chop"] == 0.0
-        assert metrics["regime_scores"]["lowvol"] == 0.0
+        assert metrics["regime_scores"]["sideways"] == 0.0
+        assert metrics["regime_scores"]["volatile"] == 0.0
 
     async def test_crucible_test_entry_not_found_raises(self, db_session: AsyncSession):
         """run_crucible_test with invalid entry_id should raise ValueError."""

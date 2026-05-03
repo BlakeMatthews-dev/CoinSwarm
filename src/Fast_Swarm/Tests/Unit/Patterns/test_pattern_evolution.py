@@ -11,16 +11,34 @@ from datetime import datetime
 from typing import Any
 
 from Fast_Swarm.Patterns.Services.pattern_service import (
-    apply_selection_pressure,
+    apply_selection_pressure_dict as apply_selection_pressure,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
     calculate_pattern_fitness,
-    crossover_patterns,
-    is_assignable_to_agent,
-    mutate_condition,
-    mutate_conditions,
-    mutate_pattern,
-    should_cull,
-    should_demote,
-    should_promote,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    crossover_patterns_dict as crossover_patterns,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    is_assignable_to_agent_dict as is_assignable_to_agent,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    mutate_condition_dict as mutate_condition,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    mutate_conditions_dict as mutate_conditions,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    mutate_pattern_dict as mutate_pattern,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    should_cull_dict as should_cull,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    should_demote_dict as should_demote,
+)
+from Fast_Swarm.Patterns.Services.pattern_service import (
+    should_promote_dict as should_promote,
 )
 
 # =============================================================================

@@ -63,22 +63,30 @@ def _make_agent(
     agent_id: str | None = None,
     name: str = "TestAgent",
     status: str = "active",
+    live_status: str = "backtest",
     assigned_patterns: dict | None = None,
     pattern_weights: dict | None = None,
     traits: dict | None = None,
+    kelly_fraction: float | None = None,
 ) -> SimpleNamespace:
     """
     Build a lightweight agent-like object that quacks like Agent.
 
     Uses SimpleNamespace so we don't need actual SQLModel imports or a DB.
+    Mirrors the real Agent SQLModel surface: top-level kelly_fraction
+    field (defaults None) plus traits["kelly_fraction"] fallback that
+    AgentPaperTradingService._open_position consults when top-level is None.
     """
     return SimpleNamespace(
         agent_id=agent_id or f"agent-{uuid.uuid4().hex[:8]}",
         name=name,
         status=status,
+        live_status=live_status,
         assigned_patterns=assigned_patterns or {},
         pattern_weights=pattern_weights or {},
         traits=traits or {"kelly_fraction": 0.1},
+        kelly_fraction=kelly_fraction,
+        overall_fitness=50.0,  # satisfies crucible graduation gate (threshold=40.0)
     )
 
 

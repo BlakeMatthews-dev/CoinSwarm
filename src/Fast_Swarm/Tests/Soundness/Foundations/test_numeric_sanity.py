@@ -182,7 +182,8 @@ class TestRatioValidation:
         ]
         for trades in scenarios:
             sortino = calculate_sortino(trades)
-            assert sortino >= 0, f"Sortino ({sortino}) should be >= 0"
+            # Sortino is bounded [-4, 4]; negative for losing portfolios (by design)
+            assert -4 <= sortino <= 4, f"Sortino ({sortino}) out of bounds [-4, 4]"
 
     def test_profit_factor_non_negative(self):
         """CONTRACT: Profit factor >= 0."""

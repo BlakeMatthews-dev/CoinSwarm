@@ -45,8 +45,8 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
         pattern = await create_pattern(
             session=db_session,
             name=f"Smoke Pattern {i}",
-            entry_conditions=[{"indicator": "rsi_14", "min": 15 + i * 5, "max": 35 + i * 5}],
-            exit_conditions=[{"indicator": "rsi_14", "min": 65 + i * 3, "max": 85 + i * 3}],
+            entry_conditions=[{"indicator": "rsi", "min": 15 + i * 5, "max": 35 + i * 5}],
+            exit_conditions=[{"indicator": "rsi", "min": 65 + i * 3, "max": 85 + i * 3}],
             origin="technical",
         )
         patterns.append(pattern)
@@ -92,16 +92,25 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
     all_agents = await ranking_svc.get_all_agents_ranked(session=db_session)
     assert len(all_agents) >= 20
 
-    # Assign varying fitness to simulate backtest results
-    for i, agent in enumerate(all_agents):
+    # Assign varying fitness ONLY to our spawned agents
+    result = await db_session.execute(select(Agent).where(Agent.agent_id.in_(agent_ids)))
+    our_agents = result.scalars().all()
+    assert len(our_agents) == 20
+
+    for i, agent in enumerate(our_agents):
         agent.fitness_score = float(i * 5)
         agent.backtest_count = 5
+        agent.sortino_ratio = float(i) * 0.1
+        agent.calmar_ratio = float(i) * 0.05
         db_session.add(agent)
-    await db_session.flush()
+    await db_session.commit()
 
     # ====================================================================
     # Step 4: Rank agents
     # ====================================================================
+    # Re-stamp pareto_rank now that sortino/calmar are set (first call in step 3
+    # ran before those values existed, so all agents were rank 0).
+    await ranking_svc.get_all_agents_ranked(session=db_session)
     rankings = await ranking_svc.rank_agents(session=db_session)
     assert len(rankings) >= 20
 
@@ -116,13 +125,15 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
     # ====================================================================
     # Step 5: Evolution cycle (cull bottom 30% + spawn replacements)
     # ====================================================================
+    # Use min_population well below total to guarantee cull triggers.
+    # We need evaluated agents (backtest_count >= 3) to exist.
     cull_svc = AgentCullService()
     cull_result = await cull_svc.cull_agents(
         session=db_session,
         cull_percentile=0.3,
-        min_population=10,
+        min_population=1,
     )
-    assert cull_result["culled_count"] > 0
+    assert cull_result["culled_count"] > 0, f"Cull returned 0: {cull_result.get('message', '')}"
     assert cull_result["remaining_count"] >= 10
 
     # Spawn replacements
@@ -151,6 +162,7 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
         agent_id=top_agent.agent_id,
         symbols=["BTC-USDT"],
         initial_balance=10000.0,
+        bypass_crucible_check=True,
     )
     assert start_result["status"] == "started"
 
@@ -163,7 +175,7 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
         symbol="BTC-USDT",
         side="long",
         price=50000.0,
-        candle_data={"rsi_14": 25, "ema_21": 49000, "close": 50000},
+        candle_data={"rsi": 25, "ema_21": 49000, "close": 50000},
         regime="bull",
     )
     assert open_result["action"] == "open"
@@ -175,8 +187,8 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
         agent=top_agent,
         symbol="BTC-USDT",
         price=51000.0,
-        candle_data={"rsi_14": 72, "ema_21": 50500, "close": 51000},
-        regime="bull",
+        candle_data={"rsi": 72, "ema_21": 50500, "close": 51000},
+        reason="take_profit",
     )
     assert close_result["action"] == "close"
     assert close_result["pnl_pct"] > 0
@@ -184,7 +196,7 @@ async def test_full_pipeline_smoke(db_session: AsyncSession, sample_traits):
     # ====================================================================
     # Step 8: Stop trading
     # ====================================================================
-    stop_result = await trading_svc.stop_paper_trading(top_agent.agent_id)
+    stop_result = await trading_svc.stop_paper_trading(db_session, top_agent.agent_id)
     assert stop_result["status"] == "stopped"
     assert stop_result["trades_count"] == 1
     assert stop_result["total_pnl"] > 0

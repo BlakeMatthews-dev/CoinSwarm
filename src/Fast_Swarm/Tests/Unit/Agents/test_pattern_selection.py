@@ -21,7 +21,7 @@ from Fast_Swarm.Agents.Services.pattern_selection_service import (
     _affinity_narrow,
     _interleave_dedupe_trim,
     _pattern_weight,
-    fetch_pattern_leaderboard,  # noqa: F401  (imported to confirm symbol exists)
+    fetch_pattern_leaderboard,
     formula,
     select_patterns_for_child,
     select_patterns_for_levelup,

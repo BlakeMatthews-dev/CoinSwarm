@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..Models.exchange_models import Trade
@@ -54,13 +54,9 @@ class DataCollectorService:
 
     async def _check_asset_gaps(self, exchange: str, asset: str):
         """Check for gaps in the last 24h for a specific asset."""
-        # Simple implementation: check if we have any data in the last 1h.
-        # DR 2026-04-08: candle.timestamp is in MS now, so compare in MS.
-        now_ms = int(datetime.utcnow().timestamp() * 1000)
-        one_hour_ms = 3600 * 1000
         async with self.session_factory() as session:
             latest = await self.market_service.get_recent_candles(session, asset, "1m", limit=1)
-            if not latest or latest[0].timestamp < now_ms - one_hour_ms:
+            if not latest or latest[0].time.replace(tzinfo=UTC) < datetime.now(UTC) - timedelta(hours=1):
                 logger.warning(f"Gap detected for {exchange}:{asset}. Triggering backfill...")
                 await self._trigger_backfill(exchange, asset, "1m")
 
@@ -94,7 +90,7 @@ class DataCollectorService:
 
         # Check if we need to flush tick batch
         if len(self._write_queue_ticks) >= self._tick_batch_size:
-            asyncio.create_task(self._flush_tick_batch())  # noqa: RUF006
+            asyncio.create_task(self._flush_tick_batch())
 
         # 2. Build 1-minute candle from ticks
         key = f"{trade_data.exchange}:{trade_data.symbol}"
@@ -180,7 +176,7 @@ class DataCollectorService:
         )
 
         # Trigger aggregation to higher timeframes
-        asyncio.create_task(self._aggregate_to_higher_timeframes(finished_candle))  # noqa: RUF006
+        asyncio.create_task(self._aggregate_to_higher_timeframes(finished_candle))
 
         # DR 2026-04-07: also trigger a flush from this path. Previously the
         # only flush trigger was in handle_live_kline (line ~236), so when the
@@ -191,7 +187,7 @@ class DataCollectorService:
         # because both queue into _write_queue_candles and only the kline
         # path was triggering flushes.
         if len(self._write_queue_candles) >= self._batch_size:
-            asyncio.create_task(self._flush_batches())  # noqa: RUF006
+            asyncio.create_task(self._flush_batches())
 
     async def _flush_tick_batch(self):
         """Flush queued ticks to database."""
@@ -249,11 +245,11 @@ class DataCollectorService:
 
             # Trigger aggregation to higher timeframes for 1m candles
             if kline_data.timeframe == "1m":
-                asyncio.create_task(self._aggregate_to_higher_timeframes(candle))  # noqa: RUF006
+                asyncio.create_task(self._aggregate_to_higher_timeframes(candle))
 
             # Check if we need to flush
             if len(self._write_queue_candles) >= self._batch_size:
-                asyncio.create_task(self._flush_batches())  # noqa: RUF006
+                asyncio.create_task(self._flush_batches())
 
             logger.debug(
                 f"Closed kline: {kline_data.symbol} {kline_data.timeframe} "
@@ -293,7 +289,7 @@ class DataCollectorService:
 
         # Flush if batch full
         if len(self._write_queue_orderbooks) >= self._batch_size:
-            asyncio.create_task(self._flush_orderbook_batch())  # noqa: RUF006
+            asyncio.create_task(self._flush_orderbook_batch())
 
     async def _flush_orderbook_batch(self):
         """Flush queued order book snapshots to database."""

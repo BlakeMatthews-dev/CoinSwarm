@@ -376,11 +376,11 @@ class TestVectorizedEnrich:
         assert (result["high_volume"] == 1).all()
 
     def test_bollinger_band_lower_touch(self):
-        """Price at lower BB (within 2%) should produce price_at_bb_lower=1."""
+        """Price at or below lower BB should produce price_at_bb_lower=1."""
         df = _make_ohlcv_df(rows=50, include_indicators=True)
         df["bb_lower"] = 49000.0
         df["bb_upper"] = 51000.0
-        df["close"] = 49000.0 * 1.01  # Within 2% of lower band
+        df["close"] = 49000.0 * 0.99  # Below lower band (condition: close <= bb_lower)
 
         result = _vectorized_enrich(df)
         assert (result["price_at_bb_lower"] == 1).all()

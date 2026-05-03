@@ -599,6 +599,8 @@ class TrioBacktestEngine:
             return amount * sol_btc
         elif asset == "USD":
             btc_usd = bundle.btc_usd["close"]
+            if btc_usd == 0:
+                return float("inf")
             return amount / btc_usd
 
         return 0.0
