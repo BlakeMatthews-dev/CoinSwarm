@@ -101,9 +101,7 @@ class TestModuleConstants:
         assert MAJORS == ["BTC", "ETH", "SOL", "ADA", "XRP", "DOGE", "BNB", "LTC"]
 
     def test_regime_keys(self):
-        assert set(REGIME_KEYS) == {
-            "crash", "blowoff", "recovery", "bull", "bear", "sideways", "volatile", "random"
-        }
+        assert set(REGIME_KEYS) == {"crash", "blowoff", "recovery", "bull", "bear", "sideways", "volatile", "random"}
         assert len(REGIME_KEYS) == 8
 
 
@@ -169,7 +167,13 @@ class TestRunCrucibleTest:
         mock_metrics.return_value = {"total_roi_pct": 0.0}
 
         service = CrucibleTestService()
-        with patch.object(service, "_auto_graduate", new=AsyncMock(return_value=False)):
+        with (
+            patch.object(service, "_graduate_template", new=AsyncMock(return_value=False)),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
         assert result["status"] == "completed"
@@ -210,7 +214,13 @@ class TestRunCrucibleTest:
         mock_metrics.return_value = {"total_roi_pct": 0.0}
 
         service = CrucibleTestService()
-        with patch.object(service, "_auto_graduate", new=AsyncMock(return_value=False)):
+        with (
+            patch.object(service, "_graduate_template", new=AsyncMock(return_value=False)),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
         assert result["status"] == "completed"
@@ -235,11 +245,25 @@ class TestRunCrucibleTest:
         mock_metrics.return_value = {"total_roi_pct": 5.0}
 
         service = CrucibleTestService()
-        with patch.object(service, "_auto_graduate", new=AsyncMock(return_value=False)):
+        with (
+            patch.object(service, "_graduate_template", new=AsyncMock(return_value=False)),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
-        for key in ("entry_id", "status", "final_balance", "overall_roi_pct",
-                    "regime_scores", "phase1_trades", "phase2_trades", "graduated_to_paper"):
+        for key in (
+            "entry_id",
+            "status",
+            "final_balance",
+            "overall_roi_pct",
+            "regime_scores",
+            "phase1_trades",
+            "phase2_trades",
+            "graduated_to_paper",
+        ):
             assert key in result, f"Missing key: {key}"
 
 
@@ -263,11 +287,13 @@ class TestBalanceCompounding:
         engine = MagicMock()
         # Phase 1 returns 1 trade, Phase 2 returns 0
         call_count = [0]
+
         def _run(**kwargs):
             call_count[0] += 1
             if call_count[0] <= len(MAJORS):
                 return [MagicMock()]  # Phase 1 trade
             return []  # Phase 2 no trades
+
         engine.run.side_effect = _run
         engine.preloaded_candles = {}
         mock_engine_factory.return_value = engine
@@ -275,7 +301,13 @@ class TestBalanceCompounding:
         mock_metrics.return_value = {"total_roi_pct": 10.0}
 
         service = CrucibleTestService()
-        with patch.object(service, "_auto_graduate", new=AsyncMock(return_value=True)):
+        with (
+            patch.object(service, "_graduate_template", new=AsyncMock(return_value=True)),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
         # final_balance should be > 100k since we had positive ROI
@@ -286,7 +318,7 @@ class TestBalanceCompounding:
     @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch("Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics")
     async def test_regime_scores_populated_for_active_regime(self, mock_metrics, mock_engine_factory):
-        """Trades in the 'bull' canonical period → regime_scores['bull'] != 0."""
+        """Trades in the 'bull' canonical period -> regime_scores['bull'] != 0."""
         entry = _make_entry()
         session = _mock_session(entry)
 
@@ -297,7 +329,13 @@ class TestBalanceCompounding:
         mock_metrics.return_value = {"total_roi_pct": 5.0}
 
         service = CrucibleTestService()
-        with patch.object(service, "_auto_graduate", new=AsyncMock(return_value=False)):
+        with (
+            patch.object(service, "_graduate_template", new=AsyncMock(return_value=False)),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
         # _ONE_PERIOD has a "bull" period, so bull should be non-zero
@@ -320,7 +358,13 @@ class TestBalanceCompounding:
         mock_metrics.return_value = {"total_roi_pct": 0.0}
 
         service = CrucibleTestService()
-        with patch.object(service, "_auto_graduate", new=AsyncMock(return_value=False)):
+        with (
+            patch.object(service, "_graduate_template", new=AsyncMock(return_value=False)),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
         scores = result["regime_scores"]
@@ -344,7 +388,13 @@ class TestBalanceCompounding:
         mock_metrics.return_value = {"total_roi_pct": 0.0}
 
         service = CrucibleTestService()
-        with patch.object(service, "_auto_graduate", new=AsyncMock(return_value=False)):
+        with (
+            patch.object(service, "_graduate_template", new=AsyncMock(return_value=False)),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             await service.run_crucible_test(session, entry_id=1)
 
         cache.clear.assert_called_once()
@@ -356,14 +406,14 @@ class TestBalanceCompounding:
 
 
 class TestAutoGraduation:
-    """Tests for the auto-graduation gate (positive ROI → paper trading)."""
+    """Tests for the template graduation gate (positive ROI -> template graduated)."""
 
     @pytest.mark.asyncio
     @patch("Fast_Swarm.System.Services.crucible_test_service.CANONICAL_PERIODS", _ONE_PERIOD)
     @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch("Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics")
     async def test_positive_roi_triggers_graduation(self, mock_metrics, mock_engine_factory):
-        """ROI >= 0 triggers _auto_graduate."""
+        """ROI >= 0 triggers _graduate_template."""
         entry = _make_entry()
         session = _mock_session(entry)
 
@@ -375,7 +425,13 @@ class TestAutoGraduation:
 
         service = CrucibleTestService()
         mock_grad = AsyncMock(return_value=True)
-        with patch.object(service, "_auto_graduate", new=mock_grad):
+        with (
+            patch.object(service, "_graduate_template", new=mock_grad),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
         mock_grad.assert_awaited_once()
@@ -386,7 +442,7 @@ class TestAutoGraduation:
     @patch("Fast_Swarm.System.Services.crucible_test_service.create_backtest_engine")
     @patch("Fast_Swarm.System.Services.crucible_test_service.calculate_backtest_metrics")
     async def test_negative_roi_skips_graduation(self, mock_metrics, mock_engine_factory):
-        """ROI < 0 does NOT call _auto_graduate."""
+        """ROI < 0 calls _fail_template instead of _graduate_template."""
         entry = _make_entry()
         session = _mock_session(entry)
 
@@ -397,11 +453,20 @@ class TestAutoGraduation:
         mock_metrics.return_value = {"total_roi_pct": -10.0}
 
         service = CrucibleTestService()
-        mock_grad = AsyncMock(return_value=False)
-        with patch.object(service, "_auto_graduate", new=mock_grad):
+        mock_grad = AsyncMock(return_value=True)
+        mock_fail = AsyncMock(return_value=True)
+        with (
+            patch.object(service, "_graduate_template", new=mock_grad),
+            patch.object(service, "_fail_template", new=mock_fail),
+            patch(
+                "Fast_Swarm.System.Services.crucible_test_service._spawn_children_for_agent",
+                new=AsyncMock(return_value=0),
+            ),
+        ):
             result = await service.run_crucible_test(session, entry_id=1)
 
         mock_grad.assert_not_awaited()
+        mock_fail.assert_awaited_once()
         assert result["graduated_to_paper"] is False
 
 

@@ -1287,3 +1287,45 @@ body {
 .metrics-row.four-col {
     grid-template-columns: repeat(4, 1fr);
 }
+
+/* Pagination */
+.pagination-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 12px 0;
+    margin-top: 8px;
+    border-top: 1px solid var(--border-dark);
+}
+
+.pagination-info {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--text-dim);
+}
+
+.pagination-bar .action-btn {
+    font-size: 0.8em;
+    padding: 4px 12px;
+}
+
+.pagination-bar .action-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+/* Sortable table headers */
+th.sortable {
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.2s;
+}
+
+th.sortable:hover {
+    color: var(--neon-cyan);
+}
+
+th.sort-active {
+    color: var(--neon-cyan);
+}

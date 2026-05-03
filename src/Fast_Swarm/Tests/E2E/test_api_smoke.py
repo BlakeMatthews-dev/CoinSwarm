@@ -44,14 +44,42 @@ async def client(mock_lifespan):
         patch("Fast_Swarm.Main.reset_evolution_flag"),
         patch("Fast_Swarm.Main.init_window_pool", new_callable=AsyncMock),
     ):
+        from unittest.mock import MagicMock
+
+        from Fast_Swarm.Database import get_session
+        from Fast_Swarm.Dependencies.auth import verify_api_key
         from Fast_Swarm.Main import app
 
-        # Override lifespan
+        # Build a reusable mock session whose exec() returns empty results
+        def _mock_result():
+            r = MagicMock()
+            r.all.return_value = []
+            r.first.return_value = None
+            scalars = MagicMock()
+            scalars.all.return_value = []
+            scalars.first.return_value = None
+            r.scalars.return_value = scalars
+            r.__iter__ = lambda self: iter([])
+            return r
+
+        async def mock_get_session():
+            session = AsyncMock()
+            session.exec = AsyncMock(return_value=_mock_result())
+            session.execute = AsyncMock(return_value=_mock_result())
+            session.scalars = AsyncMock(return_value=_mock_result())
+            session.get = AsyncMock(return_value=None)
+            yield session
+
+        # Override lifespan, auth, and DB session — no real DB needed
         app.router.lifespan_context = mock_lifespan
+        app.dependency_overrides[verify_api_key] = lambda: "test-key"
+        app.dependency_overrides[get_session] = mock_get_session
 
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
+        app.dependency_overrides.pop(verify_api_key, None)
+        app.dependency_overrides.pop(get_session, None)
 
 
 # ============================================================================

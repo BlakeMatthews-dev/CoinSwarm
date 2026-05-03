@@ -11,6 +11,8 @@ Supports:
 - Rate limiting to avoid API bans
 """
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from dataclasses import dataclass

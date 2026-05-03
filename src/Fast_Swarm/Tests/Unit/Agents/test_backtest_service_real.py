@@ -386,7 +386,11 @@ async def test_backtest_agents_updates_agent_stats(db_session: AsyncSession):
     assert agent.backtest_count == 0
 
     # Mock the engine and data loading
-    fake_trades = [_FakeTrade(pnl_pct=p, agent_id=aid, pattern_id="pat-bt-test") for p in [3.0, -1.0, 2.5, 1.0, -0.5]]
+    # Need >= 10 trades to clear MINIMUM_TRADE_COUNT gate in calculate_fitness
+    fake_trades = [
+        _FakeTrade(pnl_pct=p, agent_id=aid, pattern_id="pat-bt-test")
+        for p in [3.0, -1.0, 2.5, 1.0, -0.5, 2.0, 1.5, -0.8, 1.2, 0.9]
+    ]
 
     with (
         patch.object(AgentBacktestService, "_get_all_test_windows", new_callable=AsyncMock) as mock_windows,

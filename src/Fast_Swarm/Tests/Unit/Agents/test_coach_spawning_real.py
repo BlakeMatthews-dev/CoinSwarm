@@ -20,6 +20,7 @@ from Fast_Swarm.Agents.Hivemind.Models.coach_models import (
     COACH_POPULATION_TARGET,
     COACH_STARTING_ELO,
     COACH_TRAIT_CONFIGS,
+    SHORT_TERM_TRAIT_CONFIGS,
     AgentInstance,
     AgentTemplate,
     Coach,
@@ -69,6 +70,7 @@ async def _create_template(
         template_id=str(uuid.uuid4()),
         origin_type="crucible",
         name=name,
+        status="graduated",
         traits={"risk_tolerance": 0.5, "momentum_vs_reversion": 0.6},
         assigned_patterns=["pat-001", "pat-002"],
         pattern_weights={"pat-001": 0.7, "pat-002": 0.3},
@@ -228,7 +230,7 @@ class TestSpawnCoach:
     async def test_spawn_generates_traits_if_none(self, db_session: AsyncSession):
         coach = await spawn_coach(db_session, name="No Traits")
         assert coach.traits is not None
-        assert len(coach.traits) == len(COACH_TRAIT_CONFIGS)
+        assert len(coach.traits) == len(SHORT_TERM_TRAIT_CONFIGS)
 
     @pytest.mark.asyncio
     async def test_spawn_records_elo_transfer(self, db_session: AsyncSession):
@@ -654,36 +656,50 @@ class TestMaintainPopulation:
 
 
 class TestBootstrapPopulation:
-    """Tests for genesis bootstrap."""
+    """Tests for genesis bootstrap.
+
+    NOTE: These tests run against a shared DB with pre-existing coaches.
+    Each test must account for the baseline coach count.
+    """
 
     @pytest.mark.asyncio
-    async def test_bootstrap_small_count(self, db_session: AsyncSession):
+    async def test_bootstrap_creates_coaches(self, db_session: AsyncSession):
+        from sqlalchemy import func as sa_func
+
         for i in range(3):
             await _create_template(db_session, f"Boot T{i}", fitness=25.0)
 
-        spawned = await bootstrap_coach_population(db_session, count=3)
+        baseline = (await db_session.exec(select(sa_func.count(Coach.id)).where(Coach.status == "active"))).one()
+
+        spawned = await bootstrap_coach_population(db_session, count=baseline + 3)
         assert len(spawned) == 3
 
     @pytest.mark.asyncio
     async def test_bootstrap_skips_if_enough_exist(self, db_session: AsyncSession):
+        from sqlalchemy import func as sa_func
+
         for i in range(3):
             await _create_template(db_session, f"Skip T{i}", fitness=25.0)
 
-        # Pre-create coaches
         for _ in range(5):
             await _create_coach(db_session)
 
-        spawned = await bootstrap_coach_population(db_session, count=5)
+        baseline = (await db_session.exec(select(sa_func.count(Coach.id)).where(Coach.status == "active"))).one()
+
+        spawned = await bootstrap_coach_population(db_session, count=baseline)
         assert len(spawned) == 0
 
     @pytest.mark.asyncio
     async def test_bootstrap_fills_partial_gap(self, db_session: AsyncSession):
+        from sqlalchemy import func as sa_func
+
         for i in range(3):
             await _create_template(db_session, f"Part T{i}", fitness=25.0)
 
-        # Pre-create 2 coaches, request 5
         for _ in range(2):
             await _create_coach(db_session)
 
-        spawned = await bootstrap_coach_population(db_session, count=5)
+        baseline = (await db_session.exec(select(sa_func.count(Coach.id)).where(Coach.status == "active"))).one()
+
+        spawned = await bootstrap_coach_population(db_session, count=baseline + 3)
         assert len(spawned) == 3

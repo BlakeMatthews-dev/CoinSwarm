@@ -189,8 +189,8 @@ async def select_templates_weighted(
     Returns:
         List of selected AgentTemplate objects
     """
-    # Get all templates
-    result = await session.exec(select(AgentTemplate))
+    # Get only graduated templates (crucible-tested and verified)
+    result = await session.exec(select(AgentTemplate).where(AgentTemplate.status == "graduated"))
     templates = list(result.all())
 
     if not templates:
@@ -668,7 +668,10 @@ async def bootstrap_coach_population(
     Returns:
         List of newly spawned coaches (empty if population already at target).
     """
-    target = max(COACH_POPULATION_MIN, min(COACH_POPULATION_MAX, count or COACH_POPULATION_TARGET))
+    if count is None:
+        target = max(COACH_POPULATION_MIN, min(COACH_POPULATION_MAX, COACH_POPULATION_TARGET))
+    else:
+        target = count
 
     # Check if coaches already exist
     existing_result = await session.exec(select(func.count(Coach.id)).where(Coach.status == "active"))
@@ -716,7 +719,7 @@ async def seed_release_templates(
 
     Idempotent (skips agents that already have a release template).
     Skips agents with empty traits or empty assigned_patterns.
-    Converts Agent.assigned_patterns (dict) -> list[str] (sorted keys).
+    Converts Agent.assigned_patterns (dict/list) -> deep copy of full pattern data.
     """
     # 1. Fetch top-N active agents ordered by fitness descending
     active_result = await session.exec(
@@ -751,7 +754,9 @@ async def seed_release_templates(
         if not agent.traits or not agent.assigned_patterns:
             continue
 
-        pattern_list: list[str] = sorted(str(k) for k in agent.assigned_patterns)
+        import copy
+
+        pattern_data = copy.deepcopy(agent.assigned_patterns)
         regime_scores = _extract_regime_scores(agent.fitness_by_regime or {})
         name = f"{agent.name} (Release)" if agent.name else f"{agent.agent_id[:8]} (Release)"
 
@@ -761,10 +766,11 @@ async def seed_release_templates(
             source_agent_id=agent.agent_id,
             name=name,
             traits=dict(agent.traits),
-            assigned_patterns=pattern_list,
+            assigned_patterns=pattern_data,
             pattern_weights=dict(agent.pattern_weights or {}),
             overall_fitness=Decimal(str(agent.fitness_score or 0)),
             regime_scores=regime_scores,
+            status="graduated",
             times_copied=0,
             created_at=datetime.utcnow(),
         )

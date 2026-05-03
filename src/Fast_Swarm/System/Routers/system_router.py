@@ -280,11 +280,27 @@ async def get_system_health():
     except Exception as e:
         streams_status = {"error": str(e)}
 
+    import os
+    import socket
+
+    pg_host = os.environ.get("POSTGRES_HOST", "localhost")
+    pg_port = int(os.environ.get("POSTGRES_PORT", "5440"))
+    try:
+        with socket.create_connection((pg_host, pg_port), timeout=1.0):
+            db_reachable = True
+    except OSError:
+        db_reachable = False
+
     return {
         "streams": streams_status,
         "robustness": {
             "is_running": robustness_service._running,
             "nightly_hours": list(robustness_service._nightly_hours),  # Convert range to list
+        },
+        "database": {
+            "host": pg_host,
+            "port": pg_port,
+            "reachable": db_reachable,
         },
     }
 

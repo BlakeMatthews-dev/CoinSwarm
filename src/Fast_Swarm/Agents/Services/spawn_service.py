@@ -736,7 +736,9 @@ async def spawn_child_and_persist(
         raise SpawningValidationError(f"Invalid crossover child: {error_msg}")
 
     # Validate generation increment
-    is_gen_valid, gen_error = validate_generation_tracking(child.generation, parent_a.generation)
+    is_gen_valid, gen_error = validate_generation_tracking(
+        child.generation, parent_a.generation, parent_b.generation
+    )
     if not is_gen_valid:
         raise SpawningValidationError(f"Invalid generation tracking: {gen_error}")
 

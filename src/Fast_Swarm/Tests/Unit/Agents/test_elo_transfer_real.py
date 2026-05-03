@@ -403,9 +403,9 @@ class TestCalculateTrioTransfers:
         for outcome in result.outcomes:
             assert outcome.was_correct is True
             assert outcome.reason == "correct_trade"
-            # Base ELO before tax: K_BASE * sqrt(4) * 0.8 * 2.0 (entry weight) = 32*2*0.8*2 = 102.4
-            # After tax: 102.4 - (5/3) = 102.4 - 1.667 ~ 100.73
-            assert outcome.elo_change > 0  # Still positive after tax
+            # Pairwise zero-sum: when all 3 coaches score equally, mean-centering
+            # zeros the base delta. Only the flat tax remains: -BACKTEST_ELO_TAX/3
+            assert outcome.elo_change == pytest.approx(-BACKTEST_ELO_TAX / 3.0, abs=0.01)
 
     @pytest.mark.requires_db
     @pytest.mark.asyncio
@@ -537,10 +537,11 @@ class TestCalculateTrioTransfers:
                 leg_type=leg_type,
             )
 
-            # 2x weight: K_BASE * sqrt(1) * 1.0 * 2.0 = 64
-            expected_base = ELO_K_BASE * 1.0 * 1.0 * 2.0
-            tax_per_coach = BACKTEST_ELO_TAX / 3.0
-            assert result.outcomes[0].elo_change == pytest.approx(expected_base - tax_per_coach, abs=0.01)
+            # Pairwise ELO with 1 voter: K*0.5 - full tax
+            # K = ELO_K_BASE * 2.0 = 64, expected=0.5, score=1.0 => raw=32
+            # tax = BACKTEST_ELO_TAX (all applied to 1 voter)
+            expected_change = ELO_K_BASE * 2.0 * 0.5 - BACKTEST_ELO_TAX
+            assert result.outcomes[0].elo_change == pytest.approx(expected_change, abs=0.01)
 
     @pytest.mark.requires_db
     @pytest.mark.asyncio
@@ -572,10 +573,11 @@ class TestCalculateTrioTransfers:
                 leg_type=leg_type,
             )
 
-            # 1x weight: K_BASE * sqrt(1) * 1.0 * 1.0 = 32
-            expected_base = ELO_K_BASE * 1.0 * 1.0 * 1.0
-            tax_per_coach = BACKTEST_ELO_TAX / 3.0
-            assert result.outcomes[0].elo_change == pytest.approx(expected_base - tax_per_coach, abs=0.01)
+            # Pairwise ELO with 1 voter: K*0.5 - full tax
+            # K = ELO_K_BASE * 1.0 = 32, expected=0.5, score=1.0 => raw=16
+            # tax = BACKTEST_ELO_TAX (all applied to 1 voter)
+            expected_change = ELO_K_BASE * 1.0 * 0.5 - BACKTEST_ELO_TAX
+            assert result.outcomes[0].elo_change == pytest.approx(expected_change, abs=0.01)
 
 
 # ============================================================================

@@ -924,6 +924,13 @@ def compute_derived_for_candle(candle: dict) -> dict:
             derived["is_london_session"] = 1 if 8 <= hour < 16 else 0
             derived["is_us_session"] = 1 if 13 <= hour < 21 else 0
             derived["is_us_market_hours"] = 1 if 14 <= hour < 21 else 0
+            derived["hour_of_day"] = hour
+            if hasattr(timestamp, "weekday"):
+                derived["day_of_week"] = timestamp.weekday()
+                derived["is_weekend"] = 1 if timestamp.weekday() >= 5 else 0
+            elif hasattr(dt, "weekday"):
+                derived["day_of_week"] = dt.weekday()
+                derived["is_weekend"] = 1 if dt.weekday() >= 5 else 0
         except Exception:
             pass
 

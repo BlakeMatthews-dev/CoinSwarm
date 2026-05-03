@@ -27,7 +27,10 @@ from ..Services.agent_live_trading_service import (
     AgentLiveTradingService,
     get_live_trading_service,
 )
-from ..Services.agent_paper_trading_service import AgentPaperTradingService
+from ..Services.agent_paper_trading_service import (
+    AgentPaperTradingService,
+    paper_trading_service as _module_paper_trading_service,
+)
 from ..Services.approval_queue_service import (
     ApprovalQueueService,
     get_approval_queue_service,
@@ -39,16 +42,10 @@ from ..Services.live_execution_service import (
 
 router = APIRouter(prefix="/trading", tags=["Trading"])
 
-# Singleton service instance
-_paper_trading_service: AgentPaperTradingService | None = None
-
 
 def get_paper_trading_service() -> AgentPaperTradingService:
-    """Get singleton AgentPaperTradingService instance."""
-    global _paper_trading_service
-    if _paper_trading_service is None:
-        _paper_trading_service = AgentPaperTradingService()
-    return _paper_trading_service
+    """Get the shared AgentPaperTradingService singleton (same instance used by background loop)."""
+    return _module_paper_trading_service
 
 
 # =============================================================================

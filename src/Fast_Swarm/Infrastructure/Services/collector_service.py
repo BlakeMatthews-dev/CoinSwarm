@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..Models.exchange_models import Trade
@@ -54,13 +54,9 @@ class DataCollectorService:
 
     async def _check_asset_gaps(self, exchange: str, asset: str):
         """Check for gaps in the last 24h for a specific asset."""
-        # Simple implementation: check if we have any data in the last 1h.
-        # DR 2026-04-08: candle.timestamp is in MS now, so compare in MS.
-        now_ms = int(datetime.utcnow().timestamp() * 1000)
-        one_hour_ms = 3600 * 1000
         async with self.session_factory() as session:
             latest = await self.market_service.get_recent_candles(session, asset, "1m", limit=1)
-            if not latest or latest[0].timestamp < now_ms - one_hour_ms:
+            if not latest or latest[0].time.replace(tzinfo=UTC) < datetime.now(UTC) - timedelta(hours=1):
                 logger.warning(f"Gap detected for {exchange}:{asset}. Triggering backfill...")
                 await self._trigger_backfill(exchange, asset, "1m")
 

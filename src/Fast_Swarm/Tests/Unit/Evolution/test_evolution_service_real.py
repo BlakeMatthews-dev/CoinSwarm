@@ -449,23 +449,17 @@ class TestBatchCloneAgents:
 
         call_count = 0
 
-        def _spawn_with_failure(**kwargs):
+        async def _async_spawn_with_failure(session, parent_id, mutation_rate=0.1):
             nonlocal call_count
             call_count += 1
             if call_count == 2:
                 raise RuntimeError("Simulated failure")
-            return _fake_spawn_agent(**kwargs)
+            # Return a fake agent_id string (spawn_clone returns str)
+            return f"clone-{parent_id[:8]}-{call_count}"
 
         service = AgentEvolutionService()
-        with (
-            patch(
-                "Fast_Swarm.local_agents.core.genesis.spawn_agent",
-                side_effect=_spawn_with_failure,
-            ),
-            patch(
-                "Fast_Swarm.local_agents.core.state.AgentDatabase",
-                return_value=MagicMock(),
-            ),
+        with patch.object(
+            service.spawn_service, "spawn_clone", side_effect=_async_spawn_with_failure
         ):
             cloned_ids, failures = await service.batch_clone_agents(db_session, parents)
 

@@ -179,7 +179,10 @@ class AgentCullService:
         # Sort by CULL SCORE: regime fitness x OOS multiplier
         # Protects specialists AND penalizes overfit agents
         evaluated_agents.sort(key=lambda a: get_cull_score(a))
-        agents_to_cull = evaluated_agents[:cull_count]
+        # Pareto-front agents (rank 0) are never removed in a routine cull cycle.
+        # pareto_rank is stamped by get_all_agents_ranked; default 999 if missing.
+        eligible_to_cull = [a for a in evaluated_agents if getattr(a, "pareto_rank", 999) != 0]
+        agents_to_cull = eligible_to_cull[:cull_count]
 
         # Log OOS-aware culling
         if agents_to_cull:

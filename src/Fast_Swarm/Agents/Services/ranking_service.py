@@ -10,6 +10,63 @@ from sqlmodel import func, select
 from ..Models.agent_models import Agent
 
 
+def _dominates(a: dict, b: dict) -> bool:
+    """True if a weakly beats b on both objectives and strictly beats on at least one.
+
+    Uses sortino_ratio (path efficiency) and calmar_ratio (catastrophic-loss resilience).
+    None values are treated as 0.0 so that unscored agents lose to scored ones.
+    """
+    sa = a.get("sortino_ratio") or 0.0
+    ca = a.get("calmar_ratio") or 0.0
+    sb = b.get("sortino_ratio") or 0.0
+    cb = b.get("calmar_ratio") or 0.0
+    return (sa >= sb and ca >= cb) and (sa > sb or ca > cb)
+
+
+def pareto_rank(agents: list[dict]) -> list[dict]:
+    """Fast non-dominated sort (NSGA-II, Deb et al. 2002).
+
+    Assigns 'pareto_rank' key to each dict in-place.
+    Rank 0 = Pareto front (non-dominated).
+    Rank k = dominated only by agents of rank < k.
+    O(N^2) for M=2 objectives — sufficient for N <= 5000.
+    """
+    n = len(agents)
+    if n == 0:
+        return agents
+
+    dominated_by_count = [0] * n
+    i_dominates: list[list[int]] = [[] for _ in range(n)]
+    front_0: list[int] = []
+
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            if _dominates(agents[i], agents[j]):
+                i_dominates[i].append(j)
+            elif _dominates(agents[j], agents[i]):
+                dominated_by_count[i] += 1
+        if dominated_by_count[i] == 0:
+            agents[i]["pareto_rank"] = 0
+            front_0.append(i)
+
+    current_front = front_0
+    rank = 0
+    while current_front:
+        next_front: list[int] = []
+        for i in current_front:
+            for j in i_dominates[i]:
+                dominated_by_count[j] -= 1
+                if dominated_by_count[j] == 0:
+                    agents[j]["pareto_rank"] = rank + 1
+                    next_front.append(j)
+        rank += 1
+        current_front = next_front
+
+    return agents
+
+
 def _effective_fitness(agent: Agent) -> float:
     """Compute effective fitness penalizing overfitting via OOS ratio.
 
@@ -105,6 +162,18 @@ class AgentRankingService:
         result = await session.execute(query)
         agents = list(result.scalars().all())
         agents.sort(key=_effective_fitness, reverse=True)
+
+        # Stamp pareto_rank in-memory (not persisted to DB).
+        # Converts to dicts for the pure pareto_rank function, then maps back.
+        agent_dicts = [
+            {"agent_id": a.agent_id, "sortino_ratio": a.sortino_ratio, "calmar_ratio": a.calmar_ratio}
+            for a in agents
+        ]
+        pareto_rank(agent_dicts)
+        rank_map = {d["agent_id"]: d["pareto_rank"] for d in agent_dicts}
+        for a in agents:
+            a.__dict__["pareto_rank"] = rank_map.get(a.agent_id, 999)
+
         return agents
 
     async def get_top_agents(

@@ -184,6 +184,168 @@ async def window_pool_refresh_loop():
             await asyncio.sleep(3600)  # Retry in 1 hour
 
 
+async def enrichment_loop():
+    """
+    Background loop that continuously enriches new candles with indicators.
+
+    Runs every 5 minutes. Picks up candles where derived_computed_at IS NULL
+    and computes RSI, MACD, Bollinger Bands, etc. using calculate_indicators_fast().
+
+    This bridges the gap between the backfill service (which writes raw OHLCV)
+    and paper trading (which needs enriched indicators).
+    """
+    import logging
+
+    logger = logging.getLogger(__name__)
+    logger.info("[Enrichment] Starting continuous enrichment loop...")
+
+    await asyncio.sleep(120)  # Wait 2 min for system to stabilize
+
+    while True:
+        try:
+            from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import run_enrichment
+
+            await run_enrichment(
+                skip_symbols=set(),
+                batch_size=1000,
+                batch_delay=0.1,
+                pair_delay=0.5,
+            )
+        except Exception as e:
+            logger.error("[Enrichment] Loop error: %s", e)
+
+        await asyncio.sleep(300)  # Run every 5 minutes
+
+
+async def candle_poll_loop():
+    """
+    Poll REST API for recent candles when WebSocket is not delivering data.
+
+    Binance US WebSocket accepts subscriptions but delivers no data (as of
+    2026-05). This loop fetches the latest 1m candles via REST every 60s
+    and writes them to enhanced_candles so paper trading always has fresh data.
+    """
+    import logging
+    import time as _time
+
+    logger = logging.getLogger(__name__)
+    logger.info("[CandlePoll] Starting REST candle polling loop...")
+
+    await asyncio.sleep(60)
+
+    while True:
+        try:
+            from Fast_Swarm.Infrastructure.Services.backfill_service import (
+                BackfillService,
+                BackfillTask,
+                BackfillPriority,
+            )
+            from Fast_Swarm.Database import async_session_maker
+
+            svc = BackfillService()
+
+            symbols_to_poll = ["BTC", "ETH", "SOL"]
+
+            async with async_session_maker() as poll_session:
+                from sqlalchemy import text as _text
+                import json as _json
+
+                result = await poll_session.execute(
+                    _text("""
+                        SELECT DISTINCT symbols FROM paper_trading_sessions
+                        WHERE NOT paused
+                    """)
+                )
+                for row in result.fetchall():
+                    raw = row[0]
+                    try:
+                        syms = _json.loads(raw) if isinstance(raw, str) else (raw if isinstance(raw, list) else [raw])
+                    except (ValueError, TypeError):
+                        syms = [raw] if raw else []
+                    for s in syms:
+                        base = str(s).replace("-USDT", "").replace("-USD", "").replace("USDT", "")
+                        if base and base not in symbols_to_poll:
+                            symbols_to_poll.append(base)
+
+            now_ms = int(_time.time() * 1000)
+            for sym in symbols_to_poll:
+                for tf in ["1m", "5m", "15m", "1h"]:
+                    tf_ms = {"1m": 60000, "5m": 300000, "15m": 900000, "1h": 3600000}
+                    lookback = max(10, 2) * tf_ms[tf]  # last 10 candles
+                    task = BackfillTask(
+                        symbol=sym,
+                        timeframe=tf,
+                        exchange="binance",
+                        start_ts=now_ms - lookback,
+                        end_ts=now_ms,
+                        priority=BackfillPriority.CRITICAL,
+                    )
+                    try:
+                        candles = await svc.fetch_ohlcv(task)
+                        if candles:
+                            inserted, _ = await svc.store_candles_batch(candles)
+                            if inserted > 0:
+                                logger.debug("[CandlePoll] %s %s: +%d", sym, tf, inserted)
+                    except Exception:
+                        pass
+
+        except Exception as e:
+            logger.error("[CandlePoll] Loop error: %s", e)
+
+        await asyncio.sleep(60)
+
+    while True:
+        try:
+            from Fast_Swarm.Infrastructure.Services.backfill_service import BackfillService
+            from Fast_Swarm.Database import async_session_maker
+
+            svc = BackfillService()
+
+            symbols_to_poll = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
+
+            async with async_session_maker() as session:
+                result = await session.execute(
+                    text("""
+                        SELECT DISTINCT symbols FROM paper_trading_sessions
+                        WHERE status = 'active'
+                    """)
+                )
+                for row in result.fetchall():
+                    for s in row[0] if isinstance(row[0], list) else []:
+                        base = s.replace("-USDT", "").replace("-USD", "").replace("USDT", "")
+                        ccxt_sym = f"{base}USDT" if base != s else s
+                        if ccxt_sym not in symbols_to_poll:
+                            symbols_to_poll.append(ccxt_sym)
+
+            for sym in symbols_to_poll:
+                try:
+                    candles = await svc.fetch_ohlcv(
+                        type("T", (), {"symbol": sym, "timeframe": "1m", "exchange": "binance"})()
+                    )
+                    if candles:
+                        inserted, _ = await svc.store_candles_batch(candles)
+                        if inserted > 0:
+                            logger.debug("[CandlePoll] %s 1m: +%d candles", sym, inserted)
+                except Exception:
+                    pass
+
+            for sym in symbols_to_poll:
+                for tf in ["5m", "15m", "1h"]:
+                    try:
+                        candles = await svc.fetch_ohlcv(
+                            type("T", (), {"symbol": sym, "timeframe": tf, "exchange": "binance"})()
+                        )
+                        if candles:
+                            await svc.store_candles_batch(candles)
+                    except Exception:
+                        pass
+
+        except Exception as e:
+            logger.error("[CandlePoll] Loop error: %s", e)
+
+        await asyncio.sleep(60)
+
+
 async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h") -> dict | None:
     """
     Fetch the most recent candle with all indicators computed.
@@ -224,6 +386,15 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
         return None
 
     candle = dict(row)
+
+    # Decimal/float coercion: PostgreSQL numeric columns come back as
+    # Decimal but all downstream consumers (paper trading, pattern matching)
+    # expect float.  Convert once at the source so callers never see Decimal.
+    from decimal import Decimal as _Dec
+
+    for _ck, _cv in candle.items():
+        if isinstance(_cv, _Dec):
+            candle[_ck] = float(_cv)
 
     # DR 2026-04-06: freshness guard. Without this, paper trading happily reads
     # 4-day-old candles when enrichment is broken (the 2026-04-02 incident).
@@ -315,6 +486,13 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
             "VHF_28": "vhf_28",
             "TRIX_14": "trix",
             "CMO_14": "cmo_14",
+            "FISHERTs_9_1": "fisher_signal",
+            "FISHERT_9_1": "fisher",
+            "UO_7_14_28": "uo",
+            "SUPERTd_7_3.0": "supertrend_direction",
+            "TSI_25_13": "tsi",
+            "SMI_13_25_13": "smi",
+            "MOM_10": "mom_10",
         }
         df.columns = [c.lower() if c not in col_renames else c for c in df.columns]
         df.rename(columns={k: v for k, v in col_renames.items() if k in df.columns}, inplace=True)
@@ -342,6 +520,100 @@ async def get_latest_enriched_candle(session, symbol: str, timeframe: str = "1h"
 
         derived = compute_derived_for_candle(enriched)
         enriched.update(derived)
+
+        # Persist the on-the-fly computed indicators back to DB so the
+        # enrichment loop doesn't have to redo them. Best-effort: if the
+        # write fails, we still return the enriched dict for immediate use.
+        try:
+            import math as _math
+            from datetime import datetime as _dt
+            from decimal import Decimal as _Decimal
+
+            persist_cols = {}
+            skip_keys = {
+                "time",
+                "exchange",
+                "symbol",
+                "timeframe",
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume",
+                "enriched_at",
+                "derived_computed_at",
+            }
+            try:
+                _VALID_COLS = get_latest_enriched_candle._VALID_COLS
+            except AttributeError:
+                from sqlalchemy import text as _col_text
+
+                _col_result = await session.execute(
+                    _col_text(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = 'enhanced_candles'"
+                    )
+                )
+                get_latest_enriched_candle._VALID_COLS = {r[0] for r in _col_result.fetchall()}
+                _VALID_COLS = get_latest_enriched_candle._VALID_COLS
+            for k, v in enriched.items():
+                if k in skip_keys:
+                    continue
+                if k not in _VALID_COLS:
+                    continue
+                if v is None:
+                    continue
+                try:
+                    if _math.isnan(float(v)):
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                try:
+                    persist_cols[k] = float(v)
+                except (TypeError, ValueError):
+                    if isinstance(v, str):
+                        persist_cols[k] = v
+            if persist_cols:
+                import logging as _pl
+
+                _pl.getLogger(__name__).info(
+                    "[OnTheFly] Persisting %d indicators for %s %s",
+                    len(persist_cols),
+                    candle.get("symbol"),
+                    candle.get("timeframe"),
+                )
+                set_parts = [f'"{k}" = :v_{k.replace(".", "_")}' for k in persist_cols]
+                set_parts.append("enriched_at = NOW()")
+                set_parts.append("derived_computed_at = NOW()")
+                params = {f"v_{k.replace('.', '_')}": v for k, v in persist_cols.items()}
+                params["p_time"] = candle.get("time")
+                params["p_exchange"] = candle.get("exchange")
+                params["p_symbol"] = candle.get("symbol")
+                params["p_timeframe"] = candle.get("timeframe")
+                _pl.getLogger(__name__).info(
+                    "[OnTheFly] WHERE time=%s exchange=%s symbol=%s tf=%s",
+                    params["p_time"],
+                    params["p_exchange"],
+                    params["p_symbol"],
+                    params["p_timeframe"],
+                )
+                update_sql = text(f"""
+                    UPDATE enhanced_candles
+                    SET {", ".join(set_parts)}
+                    WHERE time = :p_time
+                      AND exchange = :p_exchange
+                      AND symbol = :p_symbol
+                      AND timeframe = :p_timeframe
+                      AND enriched_at IS NULL
+                """)
+                result = await session.execute(update_sql, params)
+                _pl.getLogger(__name__).info(
+                    "[OnTheFly] Updated %d rows", result.rowcount if hasattr(result, "rowcount") else "?"
+                )
+                await session.commit()
+        except Exception as _persist_err:
+            import logging as _persist_log
+
+            _persist_log.getLogger(__name__).warning("[OnTheFly] Persist failed: %s", _persist_err)
 
         return enriched
 
@@ -668,7 +940,12 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(f"Window pool initialization failed: {e}") from e
 
     # 2. Configure symbols
-    symbols = {"binance": ["BTCUSDT", "ETHUSDT", "SOLUSDT"], "coinbase": ["BTC-USD", "ETH-USD"]}
+    symbols = {
+        "binance": ["BTCUSDT", "ETHUSDT", "SOLUSDT"],
+        "coinbase": ["BTC-USD", "ETH-USD"],
+        "dydx": ["BTC-USD", "ETH-USD", "SOL-USD"],
+        "hyperliquid": ["BTC", "ETH", "SOL"],
+    }
 
     # 3. Start Data Collection
     # Link events to collector
@@ -685,6 +962,13 @@ async def lifespan(app: FastAPI):
     # Third: Start historical OHLCV backfill in background
     # This fills gaps in BTC/ETH/SOL data for backtesting
     asyncio.create_task(startup_backfill())
+
+    # 3.5: Start indicator enrichment for unenriched candles
+    # Processes candles that have OHLCV but no computed indicators (rsi, macd, etc.)
+    print("[Startup] Starting indicator enrichment for pending candles...")
+    from Fast_Swarm.Infrastructure.Services.indicator_enrichment_service import startup_enrichment
+
+    await startup_enrichment(background=True)
 
     # 4. Robustness Chaos Loop (disabled - runs random EDD tests periodically)
     # robustness_service.register_test(data_collector._flush_batches)
@@ -742,6 +1026,14 @@ async def lifespan(app: FastAPI):
     # 8. Start Paper Trading Loop (evaluates agents every 15s)
     print("[Startup] Starting paper trading loop...")
     background_tasks.append(asyncio.create_task(paper_trading_loop()))
+
+    # 7.5. Continuous enrichment loop (enriches new candles every 5 minutes)
+    print("[Startup] Starting continuous enrichment loop...")
+    background_tasks.append(asyncio.create_task(enrichment_loop()))
+
+    # 7.6. REST candle polling (fallback for dead Binance US WebSocket)
+    print("[Startup] Starting REST candle polling loop...")
+    background_tasks.append(asyncio.create_task(candle_poll_loop()))
 
     # 8.5. Restore live trading sessions from DB
     try:

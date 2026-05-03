@@ -79,12 +79,14 @@ def validate_conditions(conditions: list[dict]) -> tuple[bool, str]:
     """
     Validate condition structure.
 
-    Each condition must have 'indicator' and optionally 'min'/'max'.
+    Each condition must have 'indicator' and optionally 'min'/'max' or
+    'operator'/'value'.  The indicator name is NOT validated against a fixed
+    allowlist -- the pattern matcher handles unknown indicators gracefully
+    (they simply won't match).  This avoids breaking when new indicators are
+    added to the system.
     """
     if not isinstance(conditions, list):
         return False, "Conditions must be a list"
-
-    from .pattern_matching_service import INDICATORS
 
     for i, cond in enumerate(conditions):
         if not isinstance(cond, dict):
@@ -93,9 +95,6 @@ def validate_conditions(conditions: list[dict]) -> tuple[bool, str]:
         indicator = cond.get("indicator")
         if not indicator:
             return False, f"Condition {i} missing 'indicator'"
-
-        if indicator not in INDICATORS:
-            return False, f"Condition {i} has unknown indicator: {indicator}"
 
         min_val = cond.get("min")
         max_val = cond.get("max")

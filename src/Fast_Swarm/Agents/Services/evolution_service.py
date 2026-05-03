@@ -306,14 +306,8 @@ class AgentEvolutionService:
         if child is None:
             raise ValueError(f"Clone failed for parent {parent_id}")
 
-        parent_result = await session.exec(select(Agent).where(Agent.agent_id == parent_id))
-        parent = parent_result.first()
-        if parent:
-            parent.level = (parent.level or 0) + 1
-            session.add(parent)
-
         await session.commit()
-        return child.agent_id
+        return child
 
     async def batch_clone_agents(
         self,
@@ -338,8 +332,7 @@ class AgentEvolutionService:
                     mutation_rate=mutation_rate,
                 )
                 if child:
-                    cloned_ids.append(child.agent_id)
-                    parent.level = (parent.level or 0) + 1
+                    cloned_ids.append(child)
                 else:
                     failures.append({"parent_id": parent.agent_id, "error": "spawn_clone returned None"})
             except Exception as e:
@@ -388,13 +381,8 @@ class AgentEvolutionService:
         if child is None:
             raise ValueError(f"Crossover failed for {parent_a.agent_id} x {parent_b.agent_id}")
 
-        parent_a.level = (parent_a.level or 0) + 1
-        parent_b.level = (parent_b.level or 0) + 1
-        session.add(parent_a)
-        session.add(parent_b)
-
         await session.commit()
-        return child.agent_id
+        return child
 
     def _are_same_lineage(self, agent_a: Agent, agent_b: Agent) -> bool:
         """Check if two agents share the same lineage (direct parent-child or shared parent)."""

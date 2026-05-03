@@ -21,6 +21,7 @@ class PatternSummary(SQLModel):
     fitness_score: float | None = None
     total_roi_pct: float | None = None
     sharpe_ratio: float | None = None
+    sortino_ratio: float | None = None
     win_rate: float | None = None
     profit_factor: float | None = None
     max_drawdown_pct: float | None = None
@@ -36,6 +37,7 @@ class PatternLeaderboardResponse(SQLModel):
     """Response model for /patterns/leaderboard endpoint."""
 
     count: int
+    total_count: int
     sort_by: str
     order: str
     patterns: list[PatternSummary]

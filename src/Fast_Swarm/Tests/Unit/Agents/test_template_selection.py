@@ -298,8 +298,9 @@ class TestSeedReleaseTemplatesConversions:
         await seed_release_templates(session, count=1)
 
         added = session.add.call_args_list[0].args[0]
-        assert sorted(added.assigned_patterns) == sorted(["pat_Z", "pat_A", "pat_M"])
-        assert isinstance(added.assigned_patterns, list)
+        assert isinstance(added.assigned_patterns, dict)
+        assert sorted(added.assigned_patterns.keys()) == ["pat_A", "pat_M", "pat_Z"]
+        assert added.assigned_patterns["pat_Z"]["weight"] == 0.8
 
     @pytest.mark.asyncio
     async def test_fitness_by_regime_nested_dict_flattened(self) -> None:

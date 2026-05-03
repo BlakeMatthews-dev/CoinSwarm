@@ -30,7 +30,7 @@ _backtest_status = {
 }
 
 # AI-powered agent spawning via Ollama
-from Fast_Swarm.llm_service import ollama_call_sync
+from Fast_Swarm.llm_service import check_ollama_available, ollama_call_sync
 
 # Ensure local_agents is reachable
 project_root = Path(__file__).resolve().parent.parent.parent.parent
@@ -101,6 +101,9 @@ async def spawn_agents(count: int):
     """
     from Fast_Swarm.Agents.Services.spawn_service import AgentSpawnService
     from Fast_Swarm.Database import async_session_maker
+
+    if not await check_ollama_available():
+        raise ValueError("LLM is REQUIRED for agent spawning but Ollama is not available.")
 
     all_patterns = await db.get_active_patterns()
     if not all_patterns:
@@ -258,6 +261,9 @@ async def spawn_exit_strategy_comparison():
     from Fast_Swarm.Agents.Models.agent_models import Agent as AgentModel
     from Fast_Swarm.Database import async_session_maker
     from Fast_Swarm.local_agents.core.traits import derive_dependent_traits, generate_traits
+
+    if not await check_ollama_available():
+        raise ValueError("LLM is REQUIRED for agent spawning but Ollama is not available.")
 
     all_patterns = await db.get_active_patterns()
     if not all_patterns:

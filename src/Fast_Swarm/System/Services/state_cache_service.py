@@ -178,4 +178,8 @@ class StateCacheService:
             "agent_index_age_seconds": _age(self._agent_index_loaded_at),
             "agent_index_expired": self._agent_index_expired(),
             "ttl_seconds": self._ttl_seconds,
+            # 0 until get_all_agents_ranked has been called this session.
+            "pareto_front_size": sum(
+                1 for a in self.agent_index.values() if a.get("pareto_rank") == 0
+            ),
         }

@@ -324,6 +324,10 @@ class EvolutionCycleService:
         # before they pass genes to children.
         MIN_BACKTESTS_FOR_BREEDING = 30
         breeding_candidates = [a for a in all_agents_ranked if (a.backtest_count or 0) >= MIN_BACKTESTS_FOR_BREEDING]
+        # Pareto-front agents breed first; within a rank, scalar fitness breaks ties.
+        breeding_candidates.sort(
+            key=lambda a: (getattr(a, "pareto_rank", 999), -(float(a.fitness_score or 0)))
+        )
         breeding_agents = breeding_candidates[: min(breeding_count, len(breeding_candidates))]
         children_spawned = []
 

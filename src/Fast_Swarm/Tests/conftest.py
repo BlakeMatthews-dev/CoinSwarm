@@ -27,7 +27,7 @@ import os
 # wrong DB into the test process. To target a different DB (e.g. CI), set
 # FAST_SWARM_TEST_DB explicitly before invoking pytest.
 os.environ.setdefault("POSTGRES_HOST", "localhost")
-os.environ.setdefault("POSTGRES_PORT", "5432")
+os.environ.setdefault("POSTGRES_PORT", "5440")  # Docker host port (maps to 5432 inside container)
 os.environ.setdefault("POSTGRES_USER", "coinswarm")
 os.environ.setdefault("POSTGRES_PASSWORD", "coinswarm_dev_2024")
 os.environ["POSTGRES_DB"] = os.environ.get("FAST_SWARM_TEST_DB", "coinswarm_test")
@@ -51,6 +51,40 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
+
+# ============================================================================
+# MODEL IMPORTS — ensure all SQLModel table classes are registered in metadata
+# before create_all() resolves FK references.
+# ============================================================================
+# fmt: off
+from Fast_Swarm.Agents.Models.agent_models import Agent  # noqa: F401
+from Fast_Swarm.Agents.Models.memory_models import AgentMemory  # noqa: F401
+from Fast_Swarm.Agents.Hivemind.Models.coach_models import (  # noqa: F401
+    AgentInstance, AgentTemplate, Coach, ELOTransfer,
+    HivemindTrader, HivemindVote, TradeLeg, Trio,
+)
+from Fast_Swarm.Agents.Hivemind.Models.governance_models import (  # noqa: F401
+    Committee, CommitteeDecision, CommitteeVote,
+)
+from Fast_Swarm.Evolution.Models.evolution_models import EvolutionCycle, EvolutionEvent  # noqa: F401
+from Fast_Swarm.Infrastructure.Models.exchange_models import (  # noqa: F401
+    AgentTrade, ExchangeState, LiveTradeUnified,
+    Trade as ExchangeTrade,
+)
+from Fast_Swarm.Infrastructure.Models.market_data_models import (  # noqa: F401
+    BacktestWindow, Candle, EnhancedCandle, ExchangeTick,
+    OrderBookSnapshot, PaperTrade, Ticker,
+)
+from Fast_Swarm.Infrastructure.Models.sentiment_models import (  # noqa: F401
+    BtcDominance, FearGreedIndex, FundingRate, MarketSentiment,
+)
+from Fast_Swarm.Patterns.Models.pattern_models import Pattern  # noqa: F401
+from Fast_Swarm.System.Models.crucible_models import CrucibleEntry, Wisdom  # noqa: F401
+from Fast_Swarm.Trades.Models.trade_models import BacktestTrade  # noqa: F401
+from Fast_Swarm.Trading.Models.trading_models import (  # noqa: F401
+    LiveTradingSession, PaperTradingSession, PendingTradeDB,
+)
+# fmt: on
 
 # ============================================================================
 # DATABASE FIXTURES - PostgreSQL with Transaction Rollback

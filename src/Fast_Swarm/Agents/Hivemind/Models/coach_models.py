@@ -153,12 +153,25 @@ class AgentTemplate(SQLModel, table=True):
     # Frozen agent state (copied when template created)
     name: str
     traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
-    assigned_patterns: list[str] = Field(default=[], sa_column=Column(JSONB))
+    assigned_patterns: list[dict] | dict = Field(default=[], sa_column=Column(JSONB))
     pattern_weights: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
 
     # Fitness scores for catalog queries
     overall_fitness: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(18, 8)))
     regime_scores: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
+
+    # Role derived from Phase 1 Crucible regime scores at graduation.
+    # offensive | defensive | generalist | regime_specialist
+    dominant_role: str = Field(default="generalist")
+    # Set only when dominant_role == "regime_specialist" (e.g. "sideways").
+    specialist_regime: str | None = Field(default=None)
+
+    # Graduation status: testing -> graduated | failed
+    # Only "graduated" templates are visible to coaches.
+    # "testing" = created but crucible test not yet complete
+    # "failed" = crucible test failed, coaches skip
+    # "archived" = deprecated, coaches skip
+    status: str = Field(default="testing")
 
     # Metadata
     times_copied: int = Field(default=0)  # Popularity tracking
@@ -306,7 +319,7 @@ class AgentInstance(SQLModel, table=True):
     # Instance-specific state (can mutate from template)
     name: str
     traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
-    assigned_patterns: list[str] = Field(default=[], sa_column=Column(JSONB))
+    assigned_patterns: list[dict] | dict = Field(default=[], sa_column=Column(JSONB))
     pattern_weights: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
 
     # Instance ELO (separate from template fitness)

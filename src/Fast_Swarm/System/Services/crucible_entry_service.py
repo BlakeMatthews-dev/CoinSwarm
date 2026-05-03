@@ -28,11 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from ...Agents.Hivemind.Models.coach_models import AgentTemplate
-from ...Agents.Models.agent_models import Agent, AgentLiveStatus
-from ...Agents.Services.regime_ranking_service import get_regime_ranking
+from ...Agents.Models.agent_models import Agent
 from ...Validation.promotion_validator import (
     validate_agent_template,
-    validate_promotion_eligibility,
 )
 from ..Models.crucible_models import CrucibleEntry
 
@@ -124,10 +122,9 @@ class CrucibleEntryService:
         """
         Check if an agent is eligible for Crucible and create an entry if so.
 
-        First entry eligibility (MUST satisfy ALL criteria):
-        - Generation % 5 == 0 (every 5th generation)
-        - Top quintile in 2 regimes (top 20% fitness)
-        - >= 3 backtest windows of history
+        First entry eligibility (EITHER condition satisfies):
+        - generation >= 3 (established evolutionary lineage), OR
+        - level >= dynamic_threshold (earned progression; threshold starts at 5)
 
         Subsequent entries: Every 5 levels after last entry.
         """
@@ -139,33 +136,6 @@ class CrucibleEntryService:
 
         level = agent.level or 1
         generation = agent.generation or 1
-
-        # Get regime rankings for validation
-        regime_ranking_service = get_regime_ranking()
-        regime_rankings = await regime_ranking_service.rank_agents_by_regime(session)
-
-        # Get overall ranking for validation
-        overall_ranking_result = await session.execute(
-            select(Agent).where(Agent.is_active).order_by(Agent.fitness_score.desc())
-        )
-        overall_ranking = overall_ranking_result.scalars().all()
-
-        # Validate promotion eligibility (quintile + generation + backtest windows)
-        is_valid, error_msg = validate_promotion_eligibility(
-            agent=agent.model_dump(),
-            ranking=[a.model_dump() for a in overall_ranking],
-            regime_rankings={regime: [a.model_dump() for a in agents] for regime, agents in regime_rankings.items()},
-        )
-
-        if not is_valid:
-            print(f"[Crucible] Agent {agent_id[:8]} not eligible: {error_msg}")
-            return None
-
-        # 4-condition graduation gate (docs/CRUCIBLE.md:91-106)
-        gate_ok, gate_reason = meets_graduation_gate(agent)
-        if not gate_ok:
-            print(f"[Crucible] Agent {agent_id[:8]} failed graduation gate: {gate_reason}")
-            return None
 
         # Check if already in queue (subsequent entries)
         entry_result = await session.exec(
@@ -180,6 +150,15 @@ class CrucibleEntryService:
             last_entry_level = existing_entries[0].level_at_entry
             if level < last_entry_level + 5:
                 print(f"[Crucible] Agent {agent_id[:8]} needs level {last_entry_level + 5}, current {level}")
+                return None
+        else:
+            # First entry: generation >= 3 OR level >= dynamic threshold
+            dynamic_threshold = await self._get_dynamic_threshold(session)
+            if generation < 3 and level < dynamic_threshold:
+                print(
+                    f"[Crucible] Agent {agent_id[:8]} not eligible: "
+                    f"gen {generation} < 3 and level {level} < {dynamic_threshold}"
+                )
                 return None
 
         # Extract full pattern dicts from assigned_patterns["base"] for frozen snapshot.
@@ -199,15 +178,15 @@ class CrucibleEntryService:
             traits=agent.traits,
             assigned_patterns=base_patterns,
             pattern_weights=agent.pattern_weights or {},
-            starting_balance=100000.0,
-            current_balance=100000.0,
+            starting_balance=50000.0,
+            current_balance=50000.0,
             status="pending",
             created_at=datetime.now(UTC),
         )
 
-        # PROMO-1: record that this agent is now in the Crucible queue.
-        agent.live_status = AgentLiveStatus.IN_CRUCIBLE
-        session.add(agent)
+        # Agent stays in BACKTEST -- it keeps evolving.
+        # The TEMPLATE enters crucible testing, not the agent.
+        # AgentLiveStatus.IN_CRUCIBLE is NOT set on the agent.
 
         session.add(entry)
         await session.flush()  # Get entry ID before creating template
@@ -220,10 +199,11 @@ class CrucibleEntryService:
             source_crucible_entry_id=entry.id,
             name=f"{agent.name or agent.agent_id[:8]} (Crucible L{level})",
             traits=agent.traits.copy() if agent.traits else {},
-            assigned_patterns=agent.assigned_patterns.copy() if agent.assigned_patterns else [],
+            assigned_patterns=base_patterns,
             pattern_weights=agent.pattern_weights.copy() if agent.pattern_weights else {},
             overall_fitness=Decimal(str(agent.fitness_score or 0)),
             regime_scores=agent.fitness_by_regime.copy() if agent.fitness_by_regime else {},
+            status="testing",
             times_copied=0,
             created_at=datetime.now(UTC),
         )
@@ -244,11 +224,11 @@ class CrucibleEntryService:
         await session.commit()
         await session.refresh(entry)
 
-        # Retirement + child spawn is DEFERRED to CrucibleTestService so that
-        # run_crucible_test can start paper trading while the agent is still
-        # active.  If the test fails the agent is retired there; if it succeeds
-        # the agent transitions to PAPER_TRADING and only children (not
-        # retirement) are needed.  See docs/CRUCIBLE.md:149-173.
+        # The agent stays in BACKTEST and keeps evolving.
+        # The template goes through crucible testing.
+        # On success: template.status = "graduated" (coaches can select it).
+        # On failure: template.status = "failed" (coaches skip it).
+        # Children are spawned regardless for continued evolution.
 
         print(
             f"[Crucible] Agent {agent_id[:8]} entered Crucible (gen {generation}) "
@@ -256,50 +236,6 @@ class CrucibleEntryService:
             f"awaiting test (agent still active)"
         )
         return entry
-
-    async def _retire_and_spawn_children(
-        self,
-        session: AsyncSession,
-        agent: "Agent",
-        entry_id: int,
-        count: int = GRADUATION_CHILD_COUNT,
-    ) -> int:
-        """
-        Soft-retire a graduating BacktestAgent and spawn count children from it.
-
-        Children inherit traits + patterns with GRADUATION_MUTATION_RATE noise.
-        Returns the number of children actually created.
-        """
-        # Soft-retire the original — PROMO-1 also marks live_status as retired
-        # so both status axes agree and the agent cannot re-enter the promotion
-        # queue without explicit reset.
-        agent.status = "retired"
-        agent.is_active = False
-        agent.live_status = AgentLiveStatus.RETIRED
-        session.add(agent)
-
-        now = datetime.now(UTC)
-        created = 0
-        for i in range(count):
-            mutated_traits = apply_trait_mutation(agent.traits or {})
-            child = Agent(
-                agent_id=str(uuid.uuid4()),
-                name=f"{agent.name or 'Agent'}-G{(agent.generation or 1) + 1}-{i + 1}",
-                level=1,
-                generation=(agent.generation or 1) + 1,
-                status="active",
-                traits=mutated_traits,
-                assigned_patterns=agent.assigned_patterns.copy() if agent.assigned_patterns else {},
-                pattern_weights=agent.pattern_weights.copy() if agent.pattern_weights else {},
-                parent_a_id=agent.agent_id,
-                created_at=now,
-                updated_at=now,
-            )
-            session.add(child)
-            created += 1
-
-        await session.commit()
-        return created
 
     async def get_pending_entries(self, session: AsyncSession) -> list[CrucibleEntry]:
         """Get all entries waiting to be tested."""

@@ -30,8 +30,13 @@ async def spawn_agents(count: int = 10) -> SpawnAgentsResponse:
     Raises:
         HTTPException 503: If Ollama is not available (AI is required)
     """
-    result = await action_service.spawn_agents(count)
-    return SpawnAgentsResponse(**result)
+    try:
+        result = await action_service.spawn_agents(count)
+        return SpawnAgentsResponse(**result)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/spawn/exit-comparison")
@@ -81,6 +86,8 @@ async def cull_agents(
             ],
         )
     result = await action_service.cull_agents(session, survival_rate)
+    if "message" in result:
+        return CullAgentsResponse(culled=0, survived=0)
     return CullAgentsResponse(**result)
 
 

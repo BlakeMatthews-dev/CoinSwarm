@@ -12,7 +12,12 @@ let currentPage = 'overview';
 let agentsData = [];
 let patternsData = [];
 let tradesData = [];
-let currentSort = { agents: 'fitness_score', patterns: 'fitness_score' };
+let currentSort = { agents: 'fitness_score', agents_dir: 'desc', patterns: 'fitness_score', patterns_dir: 'desc' };
+let currentFilters = {
+    agents: { live_status: 'backtest', min_generation: null, min_level: null, min_fitness: null, min_backtests: null },
+    patterns: { origin: null, timeframe: null, min_trades: null }
+};
+let pagination = { agents: { page: 0, total: 0, perPage: 50 }, patterns: { page: 0, total: 0, perPage: 50 } };
 let throughputHistory = [];
 let eventSource = null;
 
@@ -177,10 +182,18 @@ function initControls() {
 
     document.querySelectorAll('#page-patterns .sort-btn').forEach(function(btn) {
         btn.addEventListener('click', function() {
+            var key = btn.dataset.sort;
+            if (currentSort.patterns === key) {
+                currentSort.patterns_dir = currentSort.patterns_dir === 'desc' ? 'asc' : 'desc';
+            } else {
+                currentSort.patterns = key;
+                currentSort.patterns_dir = 'desc';
+            }
             document.querySelectorAll('#page-patterns .sort-btn').forEach(function(b) { b.classList.remove('active'); });
             btn.classList.add('active');
-            currentSort.patterns = btn.dataset.sort;
-            renderPatternsTable();
+            pagination.patterns.page = 0;
+            invalidateCache('/patterns');
+            fetchPatternsData();
         });
     });
     document.querySelectorAll('#page-agents .sort-btn').forEach(function(btn) {
@@ -188,14 +201,68 @@ function initControls() {
             document.querySelectorAll('#page-agents .sort-btn').forEach(function(b) { b.classList.remove('active'); });
             btn.classList.add('active');
             currentSort.agents = btn.dataset.sort;
-            renderAgentsTable();
+            currentSort.agents_dir = 'desc';
+            pagination.agents.page = 0;
+            invalidateCache('/agents');
+            fetchAgentsData();
         });
+    });
+
+    // Agent filter controls
+    var agentStatusFilter = document.getElementById('filter-agent-status');
+    if (agentStatusFilter) agentStatusFilter.addEventListener('change', function() {
+        currentFilters.agents.live_status = this.value || null;
+        pagination.agents.page = 0;
+        invalidateCache('/agents');
+        fetchAgentsData();
+    });
+    var agentGenFilter = document.getElementById('filter-agent-gen');
+    if (agentGenFilter) agentGenFilter.addEventListener('change', function() {
+        currentFilters.agents.min_generation = this.value ? parseInt(this.value) : null;
+        pagination.agents.page = 0;
+        invalidateCache('/agents');
+        fetchAgentsData();
+    });
+    var agentLevelFilter = document.getElementById('filter-agent-level');
+    if (agentLevelFilter) agentLevelFilter.addEventListener('change', function() {
+        currentFilters.agents.min_level = this.value ? parseInt(this.value) : null;
+        pagination.agents.page = 0;
+        invalidateCache('/agents');
+        fetchAgentsData();
+    });
+
+    // Pattern filter controls
+    var patternOriginFilter = document.getElementById('filter-pattern-origin');
+    if (patternOriginFilter) patternOriginFilter.addEventListener('change', function() {
+        currentFilters.patterns.origin = this.value || null;
+        pagination.patterns.page = 0;
+        invalidateCache('/patterns');
+        fetchPatternsData();
+    });
+    var patternTfFilter = document.getElementById('filter-pattern-tf');
+    if (patternTfFilter) patternTfFilter.addEventListener('change', function() {
+        currentFilters.patterns.timeframe = this.value || null;
+        pagination.patterns.page = 0;
+        invalidateCache('/patterns');
+        fetchPatternsData();
+    });
+    var patternTradesFilter = document.getElementById('filter-pattern-trades');
+    if (patternTradesFilter) patternTradesFilter.addEventListener('change', function() {
+        currentFilters.patterns.min_trades = parseInt(this.value) || null;
+        pagination.patterns.page = 0;
+        invalidateCache('/patterns');
+        fetchPatternsData();
     });
 }
 
 function bindBtn(id, fn) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('click', fn);
+}
+
+function toggleDetails(id) {
+    var el = document.getElementById(id);
+    if (el) el.classList.toggle('show');
 }
 
 async function triggerAction(endpoint, method, msg) {
@@ -912,13 +979,29 @@ async function fetchFundingRates() {
 
 async function fetchPatternsData() {
     try {
+        var p = pagination.patterns;
+        var f = currentFilters.patterns;
+        var params = new URLSearchParams({
+            sort_by: currentSort.patterns,
+            order: currentSort.patterns_dir,
+            limit: String(p.perPage),
+            offset: String(p.page * p.perPage)
+        });
+        if (f.origin) params.set('origin', f.origin);
+        if (f.timeframe) params.set('timeframe', f.timeframe);
+        if (f.min_trades) params.set('min_trades', String(f.min_trades));
+
+        var lbUrl = API_URL + '/patterns/leaderboard?' + params.toString();
         var results = await Promise.allSettled([
-            fetch(API_URL + '/patterns?limit=100'),
+            fetch(lbUrl),
             fetch(API_URL + '/patterns/stats/average')
         ]);
         if (results[0].status === 'fulfilled' && results[0].value.ok) {
-            patternsData = await results[0].value.json();
+            var lb = await results[0].value.json();
+            patternsData = lb.patterns || [];
+            pagination.patterns.total = lb.total_count || patternsData.length;
             renderPatternsTable();
+            renderPatternsPagination();
         }
         if (results[1].status === 'fulfilled' && results[1].value.ok) {
             var s = await results[1].value.json();
@@ -935,11 +1018,28 @@ async function fetchPatternsData() {
 function renderPatternsTable() {
     var container = document.getElementById('patterns-table');
     if (!container || patternsData.length === 0) { if (container) container.innerHTML = '<div class="table-loading">No patterns</div>'; return; }
-    var tested = patternsData.filter(function(p) { return p.fitness_score && parseFloat(p.fitness_score) > 0; });
-    if (tested.length === 0) { container.innerHTML = '<div class="table-loading">No tested patterns yet</div>'; return; }
-    var sorted = tested.slice().sort(function(a, b) { return (parseFloat(b[currentSort.patterns]) || 0) - (parseFloat(a[currentSort.patterns]) || 0); });
-    var html = '<table><thead><tr><th>RANK</th><th>PATTERN</th><th>FITNESS</th><th>ROI%</th><th>SORTINO</th><th>WIN%</th><th>MAX DD</th></tr></thead><tbody>';
-    sorted.forEach(function(p, i) {
+    var cols = [
+        {key:'rank',label:'RANK'},
+        {key:'name',label:'PATTERN'},
+        {key:'fitness_score',label:'FITNESS'},
+        {key:'total_roi_pct',label:'ROI%'},
+        {key:'sortino_ratio',label:'SORTINO'},
+        {key:'win_rate',label:'WIN%'},
+        {key:'max_drawdown_pct',label:'MAX DD'}
+    ];
+    var html = '<table><thead><tr>';
+    cols.forEach(function(c) {
+        var isSort = c.key === currentSort.patterns;
+        var arrow = isSort ? (currentSort.patterns_dir === 'desc' ? ' &#9660;' : ' &#9650;') : '';
+        var cl = isSort ? ' sort-active' : '';
+        if (c.key === 'rank' || c.key === 'name') {
+            html += '<th>' + c.label + '</th>';
+        } else {
+            html += '<th class="sortable' + cl + '" data-sort="' + c.key + '">' + c.label + arrow + '</th>';
+        }
+    });
+    html += '</tr></thead><tbody>';
+    patternsData.forEach(function(p, i) {
         var f = parseFloat(p.fitness_score) || 0;
         var roi = parseFloat(p.total_roi_pct) || 0;
         var so = parseFloat(p.sortino_ratio) || 0;
@@ -961,9 +1061,23 @@ function renderPatternsTable() {
     });
     html += '</tbody></table>';
     container.innerHTML = html;
-}
 
-function toggleDetails(id) { var el = document.getElementById(id); if (el) el.classList.toggle('show'); }
+    // Bind column header clicks
+    container.querySelectorAll('th.sortable').forEach(function(th) {
+        th.addEventListener('click', function() {
+            var key = th.dataset.sort;
+            if (currentSort.patterns === key) {
+                currentSort.patterns_dir = currentSort.patterns_dir === 'desc' ? 'asc' : 'desc';
+            } else {
+                currentSort.patterns = key;
+                currentSort.patterns_dir = 'desc';
+            }
+            pagination.patterns.page = 0;
+            invalidateCache('/patterns');
+            fetchPatternsData();
+        });
+    });
+}
 
 // ============================================
 // AGENTS PAGE
@@ -971,26 +1085,44 @@ function toggleDetails(id) { var el = document.getElementById(id); if (el) el.cl
 
 async function fetchAgentsData() {
     try {
+        var f = currentFilters.agents;
+        var p = pagination.agents;
+        var params = new URLSearchParams({
+            limit: String(p.perPage),
+            skip: String(p.page * p.perPage),
+            sort_by: currentSort.agents,
+            sort_dir: currentSort.agents_dir
+        });
+        if (f.live_status) params.set('live_status', f.live_status);
+        if (f.min_generation) params.set('min_generation', String(f.min_generation));
+        if (f.min_level) params.set('min_level', String(f.min_level));
+        if (f.min_fitness) params.set('min_fitness', String(f.min_fitness));
+        if (f.min_backtests) params.set('min_backtests', String(f.min_backtests));
+
         var results = await Promise.all([
-            fetch(API_URL + '/agents?limit=100'),
-            fetch(API_URL + '/agents/stats/average')
+            fetchWithCache(API_URL + '/agents?' + params.toString(), 5000),
+            fetch(API_URL + '/agents/count?' + (f.live_status ? 'live_status=' + f.live_status : ''))
         ]);
-        if (results[0].ok) {
-            agentsData = await results[0].json();
-            renderAgentsTable();
-            renderDistributions();
-        }
+        agentsData = results[0] || [];
         if (results[1].ok) {
-            var s = await results[1].json();
+            var cd = await results[1].json();
+            pagination.agents.total = cd.count || 0;
+        }
+        renderAgentsTable();
+        renderAgentsPagination();
+        renderDistributions();
+
+        if (results[1] && results[1].ok) {
+            var s = await (await fetch(API_URL + '/agents/stats/average')).json();
             setText('stat-agent-active', s.count || agentsData.length);
             setText('stat-agent-fitness', s.average_fitness ? parseFloat(s.average_fitness).toFixed(1) : '--');
-            var tElo = 0, tSort = 0, eC = 0, sC = 0;
+            var tGen = 0, tSort = 0, gC = 0, sC = 0;
             agentsData.forEach(function(a) {
-                var e = parseFloat(a.elo_rating), so = parseFloat(a.sortino_ratio);
-                if (e) { tElo += e; eC++; }
+                var g = parseInt(a.generation), so = parseFloat(a.sortino_ratio);
+                if (g) { tGen += g; gC++; }
                 if (so) { tSort += so; sC++; }
             });
-            setText('stat-agent-elo', eC > 0 ? (tElo/eC).toFixed(0) : '--');
+            setText('stat-agent-gen-avg', gC > 0 ? (tGen/gC).toFixed(1) : '--');
             setText('stat-agent-sortino', sC > 0 ? (tSort/sC).toFixed(2) : '--');
         }
         updateLastRefresh();
@@ -1000,29 +1132,48 @@ async function fetchAgentsData() {
 function renderAgentsTable() {
     var container = document.getElementById('agents-table');
     if (!container || agentsData.length === 0) { if (container) container.innerHTML = '<div class="table-loading">No agents</div>'; return; }
-    var sorted = agentsData.slice().sort(function(a, b) { return (parseFloat(b[currentSort.agents]) || 0) - (parseFloat(a[currentSort.agents]) || 0); });
-    var html = '<table><thead><tr><th>RANK</th><th>AGENT</th><th>STATUS</th><th>GEN</th><th>FITNESS</th><th>ELO</th><th>ROI%</th><th>SORTINO</th></tr></thead><tbody>';
+    var sorted = agentsData;
+    var cols = [
+        {key:'rank',label:'RANK'},
+        {key:'name',label:'AGENT'},
+        {key:'live_status',label:'STATUS'},
+        {key:'generation',label:'GEN'},
+        {key:'level',label:'LVL'},
+        {key:'fitness_score',label:'FITNESS'},
+        {key:'sortino_ratio',label:'SORTINO'},
+        {key:'annualized_roi_pct',label:'ROI%'},
+        {key:'backtest_count',label:'TESTS'}
+    ];
+    var html = '<table><thead><tr>';
+    cols.forEach(function(c) {
+        var isSort = c.key === currentSort.agents;
+        var arrow = isSort ? (currentSort.agents_dir === 'desc' ? ' &#9660;' : ' &#9650;') : '';
+        var cl = isSort ? ' sort-active' : '';
+        html += '<th class="sortable' + cl + '" data-sort="' + c.key + '">' + c.label + arrow + '</th>';
+    });
+    html += '</tr></thead><tbody>';
     sorted.forEach(function(agent, i) {
         var f = parseFloat(agent.fitness_score) || 0;
-        var elo = parseFloat(agent.elo_rating) || 1500;
-        var roi = parseFloat(agent.annualized_roi_pct) || 0;
         var so = parseFloat(agent.sortino_ratio) || 0;
+        var roi = parseFloat(agent.annualized_roi_pct) || 0;
+        var bt = agent.backtest_count || 0;
+        var ls = agent.live_status || 'backtest';
+        var lsColor = ls === 'paper_trading' ? 'var(--neon-green)' : ls === 'in_crucible' ? 'var(--neon-yellow)' : 'var(--text-dim)';
         var traits = agent.traits || {};
         html += '<tr onclick="toggleDetails(\'adetails-' + i + '\')">';
         html += '<td class="rank' + (i < 3 ? ' rank-' + (i+1) : '') + '">' + (i+1) + '</td>';
         html += '<td style="font-family:var(--font-mono);font-size:0.85em">' + esc(agent.name || ('Agent #' + agent.agent_id.slice(-6))) + '</td>';
-        html += '<td style="color:' + (agent.is_active ? 'var(--neon-green)' : 'var(--text-dim)') + '">' + (agent.is_active ? 'ACTIVE' : 'OFF') + '</td>';
+        html += '<td style="color:' + lsColor + ';font-size:0.85em">' + ls.replace('_',' ').toUpperCase() + '</td>';
         html += '<td>G' + (agent.generation || 1) + '</td>';
+        html += '<td>L' + (agent.level || 1) + '</td>';
         html += '<td class="metric positive">' + f.toFixed(1) + '</td>';
-        html += '<td class="metric" style="color:var(--neon-magenta)">' + elo.toFixed(0) + '</td>';
-        html += '<td class="metric ' + (roi >= 15 ? 'positive' : roi < 0 ? 'negative' : 'neutral') + '">' + roi.toFixed(1) + '%</td>';
         html += '<td class="metric ' + (so >= 1.5 ? 'positive' : so < 0.5 ? 'negative' : 'neutral') + '">' + so.toFixed(2) + '</td>';
+        html += '<td class="metric ' + (roi >= 15 ? 'positive' : roi < 0 ? 'negative' : 'neutral') + '">' + roi.toFixed(1) + '%</td>';
+        html += '<td class="metric">' + bt + '</td>';
         html += '</tr>';
-        html += '<tr class="details-row" id="adetails-' + i + '"><td colspan="8"><div class="details-grid">';
+        html += '<tr class="details-row" id="adetails-' + i + '"><td colspan="9"><div class="details-grid">';
         var details = [
-            ['Trades', agent.total_trades || 0],
             ['Win Rate', ((parseFloat(agent.win_rate) || 0) * 100).toFixed(1) + '%'],
-            ['Sortino', so.toFixed(2)],
             ['Max DD', (parseFloat(agent.max_drawdown_pct) || 0).toFixed(1) + '%'],
             ['Risk Tol.', ((parseFloat(traits.risk_tolerance) || 0) * 100).toFixed(0) + '%'],
             ['Entry Agg.', ((parseFloat(traits.entry_aggression) || 0) * 100).toFixed(0) + '%'],
@@ -1034,11 +1185,62 @@ function renderAgentsTable() {
     });
     html += '</tbody></table>';
     container.innerHTML = html;
+
+    // Bind column header clicks
+    container.querySelectorAll('th.sortable').forEach(function(th) {
+        th.addEventListener('click', function() {
+            var key = th.dataset.sort;
+            if (currentSort.agents === key) {
+                currentSort.agents_dir = currentSort.agents_dir === 'desc' ? 'asc' : 'desc';
+            } else {
+                currentSort.agents = key;
+                currentSort.agents_dir = 'desc';
+            }
+            invalidateCache('/agents');
+            fetchAgentsData();
+        });
+    });
 }
 
 function renderDistributions() {
-    renderDistribution('elo-distribution', agentsData.map(function(a) { return parseFloat(a.elo_rating) || 1500; }), [1000, 1250, 1500, 1750, 2000], '#ff00ff');
+    renderDistribution('elo-distribution', agentsData.map(function(a) { return a.generation || 1; }), [1, 2, 3, 4, 5, 7, 10], '#ff00ff');
     renderDistribution('fitness-distribution', agentsData.map(function(a) { return parseFloat(a.fitness_score) || 0; }), [0, 20, 40, 60, 80], '#00ff88');
+}
+
+function renderAgentsPagination() {
+    var p = pagination.agents;
+    var totalPages = Math.ceil(p.total / p.perPage) || 1;
+    var currentPage = p.page + 1;
+    var container = document.getElementById('agents-pagination');
+    if (!container) return;
+    var html = '<div class="pagination-bar">';
+    html += '<button class="action-btn" id="agents-prev"' + (currentPage <= 1 ? ' disabled' : '') + '>PREV</button>';
+    html += '<span class="pagination-info">Page ' + currentPage + ' of ' + totalPages + ' (' + p.total + ' agents)</span>';
+    html += '<button class="action-btn" id="agents-next"' + (currentPage >= totalPages ? ' disabled' : '') + '>NEXT</button>';
+    html += '</div>';
+    container.innerHTML = html;
+    var prevBtn = document.getElementById('agents-prev');
+    var nextBtn = document.getElementById('agents-next');
+    if (prevBtn) prevBtn.addEventListener('click', function() { if (p.page > 0) { p.page--; invalidateCache('/agents'); fetchAgentsData(); } });
+    if (nextBtn) nextBtn.addEventListener('click', function() { if (p.page < totalPages - 1) { p.page++; invalidateCache('/agents'); fetchAgentsData(); } });
+}
+
+function renderPatternsPagination() {
+    var p = pagination.patterns;
+    var totalPages = Math.ceil(p.total / p.perPage) || 1;
+    var currentPage = p.page + 1;
+    var container = document.getElementById('patterns-pagination');
+    if (!container) return;
+    var html = '<div class="pagination-bar">';
+    html += '<button class="action-btn" id="patterns-prev"' + (currentPage <= 1 ? ' disabled' : '') + '>PREV</button>';
+    html += '<span class="pagination-info">Page ' + currentPage + ' of ' + totalPages + ' (' + p.total + ' patterns)</span>';
+    html += '<button class="action-btn" id="patterns-next"' + (currentPage >= totalPages ? ' disabled' : '') + '>NEXT</button>';
+    html += '</div>';
+    container.innerHTML = html;
+    var prevBtn = document.getElementById('patterns-prev');
+    var nextBtn = document.getElementById('patterns-next');
+    if (prevBtn) prevBtn.addEventListener('click', function() { if (p.page > 0) { p.page--; invalidateCache('/patterns'); fetchPatternsData(); } });
+    if (nextBtn) nextBtn.addEventListener('click', function() { if (p.page < totalPages - 1) { p.page++; invalidateCache('/patterns'); fetchPatternsData(); } });
 }
 
 function renderDistribution(canvasId, values, buckets, color) {

@@ -530,10 +530,37 @@
                     <h2>PATTERN LEADERBOARD</h2>
                     <div class="sort-controls">
                         <button class="sort-btn active" data-sort="fitness_score">FITNESS</button>
-                        <button class="sort-btn" data-sort="annualized_roi_pct">ROI</button>
+                        <button class="sort-btn" data-sort="total_roi_pct">ROI</button>
                         <button class="sort-btn" data-sort="sortino_ratio">SORTINO</button>
                         <button class="sort-btn" data-sort="win_rate">WIN RATE</button>
                     </div>
+                </div>
+                <div class="filter-controls" id="patterns-filters" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <select id="filter-pattern-origin" style="background:#0a0a1a;color:#00ff88;border:1px solid #00ff88;padding:4px 8px;font-family:var(--font-mono);font-size:0.85em">
+                        <option value="">ALL ORIGINS</option>
+                        <option value="ml_discovery">ML DISCOVERY</option>
+                        <option value="automated_discovery">LLM DISCOVERY</option>
+                        <option value="chaos">CHAOS</option>
+                        <option value="academic">ACADEMIC</option>
+                        <option value="web_scrape">WEB SCRAPE</option>
+                        <option value="technical">TECHNICAL</option>
+                    </select>
+                    <select id="filter-pattern-tf" style="background:#0a0a1a;color:#00ff88;border:1px solid #00ff88;padding:4px 8px;font-family:var(--font-mono);font-size:0.85em">
+                        <option value="">ALL TIMEFRAMES</option>
+                        <option value="1m">1m</option>
+                        <option value="5m">5m</option>
+                        <option value="15m">15m</option>
+                        <option value="1h">1h</option>
+                        <option value="4h">4h</option>
+                        <option value="1d">1d</option>
+                    </select>
+                    <select id="filter-pattern-trades" style="background:#0a0a1a;color:#00ff88;border:1px solid #00ff88;padding:4px 8px;font-family:var(--font-mono);font-size:0.85em">
+                        <option value="0">ALL TRADES</option>
+                        <option value="100">100+ trades</option>
+                        <option value="500">500+ trades</option>
+                        <option value="1000">1k+ trades</option>
+                        <option value="5000">5k+ trades</option>
+                    </select>
                 </div>
                 <div class="stats-bar">
                     <div class="stat-card"><div class="stat-value" id="stat-pattern-total">--</div><div class="stat-label">TOTAL</div></div>
@@ -542,6 +569,7 @@
                     <div class="stat-card"><div class="stat-value yellow" id="stat-pattern-roi">--</div><div class="stat-label">AVG ROI</div></div>
                 </div>
                 <div class="leaderboard-table" id="patterns-table"><div class="table-loading">Loading patterns...</div></div>
+                <div id="patterns-pagination"></div>
             </section>
 
             <!-- ===== AGENTS ===== -->
@@ -550,22 +578,45 @@
                     <h2>AGENT LEADERBOARD</h2>
                     <div class="sort-controls">
                         <button class="sort-btn active" data-sort="fitness_score">FITNESS</button>
-                        <button class="sort-btn" data-sort="elo_rating">ELO</button>
-                        <button class="sort-btn" data-sort="annualized_roi_pct">ROI</button>
                         <button class="sort-btn" data-sort="sortino_ratio">SORTINO</button>
+                        <button class="sort-btn" data-sort="annualized_roi_pct">ROI</button>
+                        <button class="sort-btn" data-sort="backtest_count">BACKTESTS</button>
                     </div>
+                </div>
+                <div class="filter-controls" id="agents-filters" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <select id="filter-agent-status" style="background:#0a0a1a;color:#00ff88;border:1px solid #00ff88;padding:4px 8px;font-family:var(--font-mono);font-size:0.85em">
+                        <option value="backtest" selected>BACKTEST</option>
+                        <option value="">ALL STATUS</option>
+                        <option value="in_crucible">IN CRUCIBLE</option>
+                        <option value="paper_trading">PAPER TRADING</option>
+                        <option value="retired">RETIRED</option>
+                    </select>
+                    <select id="filter-agent-gen" style="background:#0a0a1a;color:#00ff88;border:1px solid #00ff88;padding:4px 8px;font-family:var(--font-mono);font-size:0.85em">
+                        <option value="">ALL GEN</option>
+                        <option value="1">Gen 1+</option>
+                        <option value="2">Gen 2+</option>
+                        <option value="3">Gen 3+</option>
+                        <option value="5">Gen 5+</option>
+                    </select>
+                    <select id="filter-agent-level" style="background:#0a0a1a;color:#00ff88;border:1px solid #00ff88;padding:4px 8px;font-family:var(--font-mono);font-size:0.85em">
+                        <option value="">ALL LEVELS</option>
+                        <option value="3">Level 3+</option>
+                        <option value="5">Level 5+</option>
+                        <option value="7">Level 7+</option>
+                    </select>
                 </div>
                 <div class="stats-bar">
                     <div class="stat-card"><div class="stat-value" id="stat-agent-active">--</div><div class="stat-label">ACTIVE</div></div>
                     <div class="stat-card"><div class="stat-value green" id="stat-agent-fitness">--</div><div class="stat-label">AVG FITNESS</div></div>
-                    <div class="stat-card"><div class="stat-value magenta" id="stat-agent-elo">--</div><div class="stat-label">AVG ELO</div></div>
-                    <div class="stat-card"><div class="stat-value cyan" id="stat-agent-sortino">--</div><div class="stat-label">AVG SORTINO</div></div>
+                    <div class="stat-card"><div class="stat-value cyan" id="stat-agent-gen-avg">--</div><div class="stat-label">AVG GEN</div></div>
+                    <div class="stat-card"><div class="stat-value magenta" id="stat-agent-sortino">--</div><div class="stat-label">AVG SORTINO</div></div>
                 </div>
                 <div class="distribution-row">
-                    <div class="distribution-card"><div class="panel-header">ELO DISTRIBUTION</div><canvas id="elo-distribution" width="300" height="100"></canvas></div>
+                    <div class="distribution-card"><div class="panel-header">GENERATION DISTRIBUTION</div><canvas id="elo-distribution" width="300" height="100"></canvas></div>
                     <div class="distribution-card"><div class="panel-header">FITNESS DISTRIBUTION</div><canvas id="fitness-distribution" width="300" height="100"></canvas></div>
                 </div>
                 <div class="leaderboard-table" id="agents-table"><div class="table-loading">Loading agents...</div></div>
+                <div id="agents-pagination"></div>
             </section>
 
             <!-- ===== TRADES ===== -->

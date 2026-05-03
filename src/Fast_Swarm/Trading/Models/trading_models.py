@@ -140,6 +140,26 @@ class LiveTradingSession(SQLModel, table=True):
     )
 
 
+class PaperTradingSession(SQLModel, table=True):
+    """Persists paper trading session state across restarts."""
+
+    __tablename__ = "paper_trading_sessions"
+    __table_args__ = ({"extend_existing": True},)
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: str = Field(unique=True, index=True)
+    agent_name: str = ""
+    initial_balance: float = 10000.0
+    current_balance: float = 10000.0
+    symbols: str = "[]"  # JSON list
+    trades_count: int = 0
+    total_pnl: float = 0.0
+    paused: bool = False
+    peak_balance: float | None = None
+    started_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+    updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+
+
 class PendingTradeDB(SQLModel, table=True):
     """Persists pending trades to database for crash recovery."""
 

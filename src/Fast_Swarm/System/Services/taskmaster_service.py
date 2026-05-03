@@ -50,9 +50,9 @@ class ComponentHealth:
 
     @property
     def time_since_active(self) -> float:
-        """Seconds since last activity."""
+        """Seconds since last activity. Returns 0.0 for brand-new (never-active) components."""
         if not self.last_active_at:
-            return float("inf")
+            return 0.0
         return (datetime.utcnow() - self.last_active_at).total_seconds()
 
 

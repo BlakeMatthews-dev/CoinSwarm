@@ -42,6 +42,7 @@ from Fast_Swarm.local_agents.core.canonical_periods import CANONICAL_PERIODS
 from Fast_Swarm.local_agents.core.state import AgentRecord
 
 from ..Models.crucible_models import CrucibleEntry
+from .crucible_entry_service import GRADUATION_CHILD_COUNT
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +51,85 @@ MAJORS: list[str] = ["BTC", "ETH", "SOL", "ADA", "XRP", "DOGE", "BNB", "LTC"]
 TIMEFRAME: str = "1h"
 
 # The 8 regime dimensions tracked on the leaderboard (overall is the 9th).
-REGIME_KEYS: list[str] = [
-    "crash", "blowoff", "recovery", "bull", "bear", "sideways", "volatile", "random"
-]
+REGIME_KEYS: list[str] = ["crash", "blowoff", "recovery", "bull", "bear", "sideways", "volatile", "random"]
+
+# Role derivation constants
+ROLE_THRESHOLD: float = 1.5  # one axis must score 50% higher than its opposite
+_OFFENSIVE_REGIMES = ("bull", "blowoff")         # trending-up conditions
+_DEFENSIVE_REGIMES = ("bear", "crash")           # capital-preservation conditions
+_SPECIALIST_REGIMES = ("sideways", "volatile", "recovery", "random")
+
+
+def _regime_best(regime_scores: dict[str, float], keys: tuple[str, ...]) -> float:
+    """Return the highest score among the given regime keys (0.0 if all absent/None)."""
+    vals = [float(regime_scores[k]) for k in keys if k in regime_scores and regime_scores[k] is not None]
+    return max(vals) if vals else 0.0
+
+
+def derive_dominant_role(
+    regime_scores: dict[str, float],
+) -> tuple[str, str | None]:
+    """Classify an agent's role from Phase 1 Crucible regime scores.
+
+    Returns (dominant_role, specialist_regime | None).
+    dominant_role in: offensive | defensive | generalist | regime_specialist
+
+    Regime axis mapping:
+      offensive  : bull, blowoff
+      defensive  : bear, crash
+      specialist : sideways, volatile, recovery, random
+    """
+    if not regime_scores:
+        return "generalist", None
+
+    offensive = _regime_best(regime_scores, _OFFENSIVE_REGIMES)
+    defensive = _regime_best(regime_scores, _DEFENSIVE_REGIMES)
+
+    # Unconditional: one axis positive, other non-positive
+    if defensive > 0 and offensive <= 0:
+        return "defensive", None
+    if offensive > 0 and defensive <= 0:
+        return "offensive", None
+
+    # Specialist: a non-primary regime dwarfs both primary axes
+    primary = max(offensive, defensive)
+    for name in _SPECIALIST_REGIMES:
+        if name not in regime_scores or regime_scores[name] is None:
+            continue
+        score = float(regime_scores[name])
+        if score > 0 and (primary <= 0 or score > primary * ROLE_THRESHOLD):
+            return "regime_specialist", name
+
+    # Both positive: threshold comparison
+    if offensive > 0 and offensive > defensive * ROLE_THRESHOLD:
+        return "offensive", None
+    if defensive > 0 and defensive > offensive * ROLE_THRESHOLD:
+        return "defensive", None
+
+    # All non-positive: all-negative edge case only.
+    # Both positive but below threshold lands here too — that is generalist.
+    if offensive <= 0 and defensive <= 0:
+        has_nonzero = any(
+            regime_scores.get(k) not in (0, 0.0, None)
+            for k in _OFFENSIVE_REGIMES + _DEFENSIVE_REGIMES
+        )
+        if has_nonzero:
+            return "defensive", None
+
+    return "generalist", None
+
+
+def _aggregate_regime_scores(regime_trades: dict[str, list]) -> dict[str, float]:
+    """Compute per-regime ROI% from a {regime_key: [trade]} mapping."""
+    scores: dict[str, float] = {}
+    for rk in REGIME_KEYS:
+        trades = regime_trades.get(rk, [])
+        if trades:
+            metrics = calculate_backtest_metrics(trades)
+            scores[rk] = round(metrics.get("total_roi_pct", 0.0) or 0.0, 4)
+        else:
+            scores[rk] = 0.0
+    return scores
 
 
 async def _spawn_children_for_agent(
@@ -94,11 +171,7 @@ async def _spawn_children_for_agent(
             generation=(agent.generation or 1) + 1,
             status="active",
             traits=mutated,
-            assigned_patterns=(
-                agent.assigned_patterns.copy()
-                if isinstance(agent.assigned_patterns, dict)
-                else {}
-            ),
+            assigned_patterns=(agent.assigned_patterns.copy() if isinstance(agent.assigned_patterns, dict) else {}),
             pattern_weights=agent.pattern_weights.copy() if agent.pattern_weights else {},
             parent_a_id=agent.agent_id,
             created_at=now,
@@ -113,6 +186,27 @@ async def _spawn_children_for_agent(
 
 class CrucibleTestService:
     """Run the Crucible gauntlet for a frozen agent snapshot."""
+
+    def _calculate_crucible_metrics(self, trades: list) -> dict:
+        """Compute overall_fitness and per-regime scores from a flat trade list."""
+        zero_regimes = dict.fromkeys(REGIME_KEYS, 0.0)
+        if not trades:
+            return {"overall_fitness": 0.0, "total_pnl_pct": 0.0, "regime_scores": zero_regimes}
+
+        regime_trades: dict[str, list] = {}
+        for t in trades:
+            regime = getattr(t, "regime", "random") or "random"
+            regime_trades.setdefault(regime, []).append(t)
+
+        regime_scores = _aggregate_regime_scores(regime_trades)
+        # Fill missing keys with 0.0
+        for k in REGIME_KEYS:
+            regime_scores.setdefault(k, 0.0)
+
+        total_pnl_pct = sum(getattr(t, "pnl_pct", 0.0) or 0.0 for t in trades)
+        n = len(trades)
+        overall_fitness = total_pnl_pct / n if n > 0 else 0.0
+        return {"overall_fitness": overall_fitness, "total_pnl_pct": total_pnl_pct, "regime_scores": regime_scores}
 
     async def run_crucible_test(
         self,
@@ -141,10 +235,7 @@ class CrucibleTestService:
             else:
                 base_patterns = [p for p in raw if isinstance(p, dict)]
 
-            valid_patterns = [
-                p for p in base_patterns
-                if p.get("entry_conditions") and p.get("pattern_id")
-            ]
+            valid_patterns = [p for p in base_patterns if p.get("entry_conditions") and p.get("pattern_id")]
 
             if not valid_patterns:
                 raise ValueError(
@@ -205,18 +296,14 @@ class CrucibleTestService:
                     except Exception as exc:
                         logger.warning(
                             "[Crucible %d] Phase 1 %s/%s skipped: %s",
-                            entry_id, period_name, asset, exc,
+                            entry_id,
+                            period_name,
+                            asset,
+                            exc,
                         )
 
             # Per-regime ROI% from Phase 1 canonical period trades
-            regime_scores: dict[str, float] = {}
-            for rk in REGIME_KEYS:
-                rt = phase1_regime_trades.get(rk, [])
-                if rt:
-                    rm = calculate_backtest_metrics(rt)
-                    regime_scores[rk] = round(rm.get("total_roi_pct", 0.0) or 0.0, 4)
-                else:
-                    regime_scores[rk] = 0.0
+            regime_scores = _aggregate_regime_scores(phase1_regime_trades)
 
             # Apply Phase 1 PnL to balance (compound from starting_balance)
             if phase1_all_trades:
@@ -229,7 +316,10 @@ class CrucibleTestService:
 
             logger.info(
                 "[Crucible %d] Phase 1 done: %d trades roi=%.2f%% balance=$%.0f",
-                entry_id, len(phase1_all_trades), phase1_roi, balance,
+                entry_id,
+                len(phase1_all_trades),
+                phase1_roi,
+                balance,
             )
 
             # =================================================================
@@ -242,7 +332,8 @@ class CrucibleTestService:
 
             logger.info(
                 "[Crucible %d] Phase 2 starting (full history, %d majors)",
-                entry_id, len(MAJORS),
+                entry_id,
+                len(MAJORS),
             )
 
             for asset in MAJORS:
@@ -257,14 +348,15 @@ class CrucibleTestService:
                         phase2_all_trades.extend(trades)
                         logger.info(
                             "[Crucible %d] Phase 2 %s: %d trades roi=%.2f%%",
-                            entry_id, asset, len(trades), asset_roi,
+                            entry_id,
+                            asset,
+                            len(trades),
+                            asset_roi,
                         )
                     else:
                         logger.info("[Crucible %d] Phase 2 %s: 0 trades", entry_id, asset)
                 except Exception as exc:
-                    logger.warning(
-                        "[Crucible %d] Phase 2 %s skipped: %s", entry_id, asset, exc
-                    )
+                    logger.warning("[Crucible %d] Phase 2 %s skipped: %s", entry_id, asset, exc)
 
             # Compound Phase 2 PnL on Phase 1 balance
             if phase2_all_trades:
@@ -290,13 +382,24 @@ class CrucibleTestService:
 
             logger.info(
                 "[Crucible %d] COMPLETE -- agent=%s final_balance=$%.0f roi=%.2f%%",
-                entry_id, entry.agent_id[:8], final_balance, overall_roi_pct,
+                entry_id,
+                entry.agent_id[:8],
+                final_balance,
+                overall_roi_pct,
             )
 
-            # Auto-graduate: any positive ROI after the full gauntlet earns paper trading.
+            # Update template status based on crucible result.
+            # The agent stays in backtesting. The template gets graduated or failed.
             graduated = False
             if overall_roi_pct >= 0.0:
-                graduated = await self._auto_graduate(session, entry)
+                graduated = await self._graduate_template(session, entry)
+                # Spawn children for continued evolution regardless
+                await _spawn_children_for_agent(session, entry.agent_id, GRADUATION_CHILD_COUNT)
+                await session.commit()
+            else:
+                await self._fail_template(session, entry)
+                await _spawn_children_for_agent(session, entry.agent_id, GRADUATION_CHILD_COUNT)
+                await session.commit()
 
             return {
                 "entry_id": entry_id,
@@ -316,28 +419,55 @@ class CrucibleTestService:
             await session.commit()
             return {"status": "failed", "error": str(exc)}
 
-    async def _auto_graduate(self, session: AsyncSession, entry: CrucibleEntry) -> bool:
-        """Start paper trading for an agent that survived the full gauntlet with positive ROI."""
+    async def _graduate_template(self, session: AsyncSession, entry: CrucibleEntry) -> bool:
+        """
+        Mark the template as 'graduated' so coaches can select it.
+        The original agent stays in backtesting and keeps evolving.
+        """
         try:
-            from ...Trading.Services.agent_paper_trading_service import AgentPaperTradingService
+            from Fast_Swarm.Agents.Hivemind.Models.coach_models import AgentTemplate
 
-            svc = AgentPaperTradingService()
-            result = await svc.start_paper_trading(
-                session=session,
-                agent_id=entry.agent_id,
-                symbols=["BTC/USDT", "ETH/USDT", "SOL/USDT"],
-                initial_balance=float(entry.current_balance),
-                bypass_crucible_check=True,
-            )
-            ok = "error" not in result
-            if ok:
+            result = await session.exec(select(AgentTemplate).where(AgentTemplate.source_crucible_entry_id == entry.id))
+            template = result.first()
+            if template:
+                template.status = "graduated"
+                dominant_role, specialist_regime = derive_dominant_role(entry.regime_scores or {})
+                template.dominant_role = dominant_role
+                template.specialist_regime = specialist_regime
+                session.add(template)
                 logger.info(
-                    "[Crucible] GRADUATED: %s -> paper trading roi=%.2f%%",
-                    entry.agent_id[:8], float(entry.overall_fitness),
+                    "[Crucible] TEMPLATE GRADUATED: %s (from agent %s, roi=%.2f%% role=%s)",
+                    template.template_id[:8],
+                    entry.agent_id[:8],
+                    float(entry.overall_fitness),
+                    dominant_role,
                 )
+                return True
             else:
-                logger.warning("[Crucible] Paper start failed: %s", result)
-            return ok
+                logger.warning("[Crucible] No template found for entry %d", entry.id)
+                return False
         except Exception as exc:
-            logger.warning("[Crucible] Auto-graduate failed: %s", exc)
+            logger.warning("[Crucible] Graduate template failed: %s", exc)
+            return False
+
+    async def _fail_template(self, session: AsyncSession, entry: CrucibleEntry) -> bool:
+        """Mark the template as 'failed' so coaches skip it."""
+        try:
+            from Fast_Swarm.Agents.Hivemind.Models.coach_models import AgentTemplate
+
+            result = await session.exec(select(AgentTemplate).where(AgentTemplate.source_crucible_entry_id == entry.id))
+            template = result.first()
+            if template:
+                template.status = "failed"
+                session.add(template)
+                logger.info(
+                    "[Crucible] TEMPLATE FAILED: %s (from agent %s, roi=%.2f%%)",
+                    template.template_id[:8],
+                    entry.agent_id[:8],
+                    float(entry.overall_fitness),
+                )
+                return True
+            return False
+        except Exception as exc:
+            logger.warning("[Crucible] Fail template error: %s", exc)
             return False

@@ -192,8 +192,8 @@ class TestEvaluateReturnsEarlyWhenHalted:
 
         set_halted("test")
 
-        svc = AgentPaperTradingService.__new__(AgentPaperTradingService)
-        svc.active_positions = {"agent-1": {}}
+        svc = AgentPaperTradingService()
+        svc.active_positions["agent-1"] = {}
 
         mock_session = MagicMock()
         result = await svc.evaluate_and_trade(

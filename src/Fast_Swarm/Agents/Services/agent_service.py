@@ -170,31 +170,75 @@ def get_trading_parameters(traits: dict[str, Any]) -> dict[str, float]:
 # =============================================================================
 
 
+SORT_COLUMNS = {
+    "fitness_score": Agent.fitness_score,
+    "sortino_ratio": Agent.sortino_ratio,
+    "annualized_roi_pct": Agent.annualized_roi_pct,
+    "backtest_count": Agent.backtest_count,
+    "generation": Agent.generation,
+    "level": Agent.level,
+    "max_drawdown_pct": Agent.max_drawdown_pct,
+    "win_rate": Agent.win_rate,
+    "created_at": Agent.created_at,
+}
+
+
 async def get_all_agents(
     session: AsyncSession,
     limit: int = 100,
     offset: int = 0,
     include_inactive: bool = False,
-) -> list[Agent]:
+    sort_by: str = "fitness_score",
+    sort_dir: str = "desc",
+    live_status: str | None = None,
+    min_generation: int | None = None,
+    min_level: int | None = None,
+    min_fitness: float | None = None,
+    min_backtests: int | None = None,
+) -> dict:
     """
-    Fetch all agents with optional filtering.
+    Fetch agents with sorting, filtering, and pagination.
 
-    Args:
-        session: Database session
-        limit: Maximum results
-        offset: Pagination offset
-        include_inactive: Whether to include inactive/culled agents
-
-    Returns:
-        List of Agent instances
+    Returns dict with 'agents' list, 'total_count', 'offset', 'limit'.
     """
-    statement = select(Agent)
+    base = select(Agent)
     if not include_inactive:
-        statement = statement.where(Agent.status == "active")
-    statement = statement.offset(offset).limit(limit)
+        base = base.where(Agent.status == "active")
+
+    if live_status:
+        base = base.where(Agent.live_status == live_status)
+
+    if min_generation is not None:
+        base = base.where(Agent.generation >= min_generation)
+
+    if min_level is not None:
+        base = base.where(Agent.level >= min_level)
+
+    if min_fitness is not None:
+        base = base.where(Agent.fitness_score >= min_fitness)
+
+    if min_backtests is not None:
+        base = base.where(Agent.backtest_count >= min_backtests)
+
+    from sqlalchemy import func as sa_func
+
+    count_stmt = select(sa_func.count()).select_from(base.subquery())
+    count_result = await session.exec(count_stmt)
+    total_count = count_result.one()
+
+    col = SORT_COLUMNS.get(sort_by, Agent.fitness_score)
+    order_col = col.desc() if sort_dir == "desc" else col.asc()
+    statement = base.order_by(order_col).offset(offset).limit(limit)
 
     result = await session.exec(statement)
-    return list(result.all())
+    agents = list(result.all())
+
+    return {
+        "agents": agents,
+        "total_count": total_count,
+        "offset": offset,
+        "limit": limit,
+    }
 
 
 async def get_agent_by_id(

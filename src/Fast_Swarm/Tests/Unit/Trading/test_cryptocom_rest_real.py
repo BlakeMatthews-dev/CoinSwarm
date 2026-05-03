@@ -13,12 +13,13 @@ Tests:
 
 import hashlib
 import hmac
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 
-from Fast_Swarm.exchanges.cryptocom_rest import CryptoComRESTClient
+from Fast_Swarm.exchanges.cryptocom_rest import CryptoComRESTClient, OrderRejectedError
 
 # ============================================================================
 # FIXTURES
@@ -278,7 +279,7 @@ class TestErrorHandling:
 
     @pytest.mark.asyncio
     async def test_api_level_error(self, client):
-        """API returns code != 0 (e.g., rate limit or invalid params)."""
+        """API returns code != 0 (e.g., rate limit or invalid params) -> OrderRejectedError."""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.raise_for_status = MagicMock()
@@ -292,11 +293,15 @@ class TestErrorHandling:
         client._client = AsyncMock()
         client._client.post = AsyncMock(return_value=mock_response)
 
-        result = await client.place_market_order("BTCUSD-PERP", "buy", 0.01)
+        # _signed_request_with_retry raises OrderRejectedError for numeric error codes.
+        # Patch quantize_order so we reach the HTTP call.
+        client.quantize_order = MagicMock(return_value=(Decimal("0.01"), Decimal("0")))
+        client._validate_min_order = MagicMock()
 
-        assert "error" in result
-        assert result["error"] == "10004"
-        assert result["message"] == "INVALID_NONCE"
+        with pytest.raises(OrderRejectedError) as exc_info:
+            await client.place_market_order("BTCUSD-PERP", "buy", 0.01, "test_oid_001")
+
+        assert exc_info.value.code == 10004
 
     @pytest.mark.asyncio
     async def test_http_status_error(self, client):
@@ -408,8 +413,12 @@ class TestOrderRequestFormat:
 
         client._client = AsyncMock()
         client._client.post = AsyncMock(side_effect=capture_post)
+        # Bypass instrument-metadata guard for unit test
+        client.quantize_order = MagicMock(return_value=(Decimal("0.01"), Decimal("0")))
+        client._validate_min_order = MagicMock()
+        client._assert_client_oid_echo = MagicMock()
 
-        result = await client.place_market_order("BTCUSD-PERP", "buy", 0.01)
+        result = await client.place_market_order("BTCUSD-PERP", "buy", 0.01, "test_oid_002")
 
         # Verify the request body
         body = captured_kwargs["json"]
@@ -445,8 +454,12 @@ class TestOrderRequestFormat:
 
         client._client = AsyncMock()
         client._client.post = AsyncMock(side_effect=capture_post)
+        # Bypass instrument-metadata guard for unit test
+        client.quantize_order = MagicMock(return_value=(Decimal("1.0"), Decimal("2200.0")))
+        client._validate_min_order = MagicMock()
+        client._assert_client_oid_echo = MagicMock()
 
-        await client.place_limit_order("ETHUSD-PERP", "sell", 1.0, 2200.0, "IOC")
+        await client.place_limit_order("ETHUSD-PERP", "sell", 1.0, 2200.0, "test_oid_003", "IOC")
 
         body = captured_kwargs["json"]
         assert body["params"]["type"] == "LIMIT"
