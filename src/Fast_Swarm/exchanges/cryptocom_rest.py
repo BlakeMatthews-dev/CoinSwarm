@@ -324,7 +324,11 @@ class CryptoComRESTClient:
         Returns:
             Dict mapping asset symbol to available balance
         """
-        result = await self._signed_request_with_retry("private/user-balance")
+        try:
+            result = await self._signed_request_with_retry("private/user-balance")
+        except OrderRejectedError as e:
+            logger.error("Failed to get balance: %s", e)
+            return {}
 
         if "error" in result:
             logger.error("Failed to get balance: %s", result.get("message"))
@@ -631,7 +635,11 @@ class CryptoComRESTClient:
             True if cancelled successfully
         """
         params = {"order_id": order_id}
-        result = await self._signed_request_with_retry("private/cancel-order", params)
+        try:
+            result = await self._signed_request_with_retry("private/cancel-order", params)
+        except OrderRejectedError as e:
+            logger.error("Failed to cancel order %s: %s", order_id, e)
+            return False
 
         if "error" in result:
             logger.error("Failed to cancel order %s: %s", order_id, result.get("message"))

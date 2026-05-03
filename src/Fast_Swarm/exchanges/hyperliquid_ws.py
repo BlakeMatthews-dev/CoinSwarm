@@ -48,7 +48,7 @@ class HyperliquidWebSocket(BaseWebSocketClient):
     EXCHANGE_NAME = "hyperliquid"
     WS_URL = "wss://api.hyperliquid.xyz/ws"
     REST_URL = "https://api.hyperliquid.xyz/info"
-    PING_INTERVAL = 30.0
+    PING_INTERVAL = None
 
     def __init__(self):
         super().__init__()
@@ -203,8 +203,10 @@ class HyperliquidWebSocket(BaseWebSocketClient):
             extra=ctx(LogContext.WS_CONNECTED, exchange="hyperliquid", channels=["l2Book"], symbols=symbols),
         )
 
-    def _parse_message(self, data: dict) -> Any | None:
+    def _parse_message(self, data: dict | list) -> Any | None:
         """Parse Hyperliquid WebSocket message."""
+        if isinstance(data, list):
+            return None
         channel = data.get("channel")
 
         if channel == "trades":

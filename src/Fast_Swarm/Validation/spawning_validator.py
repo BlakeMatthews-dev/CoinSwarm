@@ -147,11 +147,15 @@ def validate_spawned_agent(agent_dict: dict[str, Any]) -> tuple[bool, str]:
     Validate a spawned agent has all required fields.
 
     Args:
-        agent_dict: Agent dictionary
+        agent_dict: Agent dictionary or SpawnedAgent dataclass
 
     Returns:
         Tuple of (is_valid, error_message)
     """
+    # Support both dict and dataclass (SpawnedAgent)
+    if hasattr(agent_dict, "__dict__") and not isinstance(agent_dict, dict):
+        agent_dict = {k: v for k, v in agent_dict.__dict__.items() if not k.startswith("_")}
+
     # Check required fields
     required_fields = ["agent_id", "name", "generation", "traits", "assigned_patterns", "trading_philosophy"]
     for field in required_fields:

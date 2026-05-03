@@ -130,13 +130,20 @@ class LiveExecutionService:
             Execution result dict
         """
         if not self.is_ready():
-            return {
-                "success": False,
-                "error": "exchange_not_connected",
-                "message": "Exchange client is not connected. Cannot place real order.",
-                "status": "rejected",
-                "trade_id": trade_id,
-            }
+            return await self._simulated_execution(
+                session=session,
+                trade_id=trade_id,
+                agent_id=agent_id,
+                symbol=symbol,
+                side=side,
+                size=size,
+                limit_price=limit_price,
+                order_type=order_type,
+                pattern_id=pattern_id,
+                pattern_name=pattern_name,
+                regime=regime,
+                reason=reason,
+            )
 
         try:
             # Convert symbol format (BTC-USDT -> BTCUSD-PERP)

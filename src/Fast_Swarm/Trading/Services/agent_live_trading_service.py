@@ -661,11 +661,20 @@ class AgentLiveTradingService:
 
         return None
 
-    async def _evaluate_patterns(self, agent: Agent, candle_data: dict) -> str:
+    async def _evaluate_patterns(
+        self,
+        agent: Agent,
+        candle_data: dict,
+        has_position: bool = True,
+    ) -> str:
         """
         Evaluate agent's patterns against current market data.
 
-        Identical logic to AgentPaperTradingService._evaluate_patterns().
+        Aligned with AgentPaperTradingService._evaluate_patterns():
+        - Handles 3 pattern formats (dict, nested dict, flat list)
+        - Multi-TF confidence (htf_bias)
+        - has_position guard for exit conditions
+        - Uses default match_threshold=1.0 (stricter than paper trading's 0.6)
         """
         if not agent.assigned_patterns:
             return "hold"
@@ -680,8 +689,58 @@ class AgentLiveTradingService:
         sell_votes = 0.0
         close_votes = 0.0
 
-        for pattern_id, pattern_data in agent.assigned_patterns.items():
-            weight = (agent.pattern_weights or {}).get(pattern_id, 1.0)
+        TF_SUFFIXES = ["_1m", "_5m", "_15m", "_1h", "_4h", "_1d"]
+        tf_agreement = {}
+        for key, val in candle_data.items():
+            if any(key.endswith(s) for s in TF_SUFFIXES):
+                continue
+            if key in ("time", "exchange", "symbol", "timeframe", "open", "high", "low", "close", "volume"):
+                continue
+            if val is None:
+                continue
+            agree = 0
+            total_tf = 0
+            for suffix in TF_SUFFIXES:
+                tf_val = candle_data.get(f"{key}{suffix}")
+                if tf_val is not None:
+                    total_tf += 1
+                    try:
+                        if (
+                            (float(val) > 0 and float(tf_val) > 0)
+                            or (float(val) < 0 and float(tf_val) < 0)
+                            or (float(val) == 0 and float(tf_val) == 0)
+                        ):
+                            agree += 1
+                    except (ValueError, TypeError):
+                        pass
+            if total_tf > 0:
+                tf_agreement[key] = agree / total_tf
+
+        if tf_agreement:
+            avg_agreement = sum(tf_agreement.values()) / len(tf_agreement)
+            htf_bias = 0.5 + avg_agreement
+        else:
+            htf_bias = 1.0
+
+        patterns_flat = []
+        ap = agent.assigned_patterns
+        if isinstance(ap, list):
+            for p in ap:
+                if isinstance(p, dict):
+                    patterns_flat.append(p)
+        elif isinstance(ap, dict):
+            for key, value in ap.items():
+                if isinstance(value, list):
+                    for p in value:
+                        if isinstance(p, dict):
+                            patterns_flat.append(p)
+                elif isinstance(value, dict):
+                    value["_pattern_id"] = key
+                    patterns_flat.append(value)
+
+        for pattern_data in patterns_flat:
+            pattern_id = pattern_data.get("pattern_id", pattern_data.get("_pattern_id", "unknown"))
+            weight = pattern_data.get("weight", (agent.pattern_weights or {}).get(pattern_id, 1.0))
 
             entry_conditions = pattern_data.get("entry_conditions", {})
             exit_conditions = pattern_data.get("exit_conditions", {})
@@ -692,13 +751,13 @@ class AgentLiveTradingService:
                     entry_result = evaluate_conditions(entry_conditions, candle_data)
                     if entry_result.matched:
                         if direction == "long":
-                            buy_votes += weight * entry_result.confidence
+                            buy_votes += weight * entry_result.confidence * htf_bias
                         else:
-                            sell_votes += weight * entry_result.confidence
+                            sell_votes += weight * entry_result.confidence * htf_bias
                 except Exception as e:
                     logger.debug("Entry eval error for pattern %s: %s", pattern_id, e)
 
-            if exit_conditions:
+            if exit_conditions and has_position:
                 try:
                     exit_result = evaluate_conditions(exit_conditions, candle_data)
                     if exit_result.matched:
@@ -1120,8 +1179,9 @@ class AgentLiveTradingService:
             }
 
         # Calculate P&L
-        fill_price = order_result.get("price", price)
-        entry_price = position["entry_price"]
+        fill_price = float(order_result.get("price", price))
+        entry_price = float(position["entry_price"])
+        size_usd = float(position["size_usd"])
         if entry_price > 0:
             if side == "long":
                 pnl_pct = (fill_price - entry_price) / entry_price
@@ -1377,7 +1437,8 @@ class AgentLiveTradingService:
                 except Exception as e:
                     logger.warning("Stop cancel raised on exit for %s: %s", stop_order_id, e)
 
-            entry_price = position["entry_price"]
+            entry_price = float(position["entry_price"])
+            size_usd = float(position["size_usd"])
             side = position["side"]
 
             if entry_price > 0:
@@ -1388,7 +1449,7 @@ class AgentLiveTradingService:
             else:
                 pnl_pct = 0.0
 
-            pnl_usd = position["size_usd"] * pnl_pct
+            pnl_usd = size_usd * pnl_pct
 
             # Update DB record
             result = await session.exec(select(LiveTradeUnified).where(LiveTradeUnified.trade_id == trade_id))

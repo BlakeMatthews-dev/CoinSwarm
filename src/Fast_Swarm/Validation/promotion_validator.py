@@ -218,8 +218,12 @@ def validate_agent_template(
         return False, "Template traits != original traits (copy fidelity failed)"
 
     orig_patterns = original.get("assigned_patterns")
-    if orig_patterns is not None and assigned_patterns != orig_patterns:
-        return False, "Template assigned_patterns != original assigned_patterns (copy fidelity failed)"
+    if orig_patterns is not None:
+        # Agent stores {"base": [...]}; template stores the flat list — normalise before comparing.
+        if isinstance(orig_patterns, dict):
+            orig_patterns = orig_patterns.get("base", [])
+        if assigned_patterns != orig_patterns:
+            return False, "Template assigned_patterns != original assigned_patterns (copy fidelity failed)"
 
     return True, ""
 

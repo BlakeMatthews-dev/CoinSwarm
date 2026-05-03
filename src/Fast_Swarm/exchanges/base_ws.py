@@ -148,7 +148,7 @@ class BaseWebSocketClient(ABC):
     # Override in subclasses
     EXCHANGE_NAME: str = "unknown"
     WS_URL: str = ""
-    PING_INTERVAL: float = 30.0
+    PING_INTERVAL: float | None = 30.0
     RECONNECT_DELAY: float = 5.0
     MAX_RECONNECT_ATTEMPTS: int = 10
     COOLDOWN_AFTER_MAX_RETRIES: float = 300.0  # 5 min before retrying after exhausting attempts
@@ -379,9 +379,7 @@ class BaseWebSocketClient(ABC):
                                 except Exception as e:
                                     logger.error(
                                         "Trade callback error",
-                                        extra=ctx_exception(
-                                            e, function_name="callback", operation="trade_callback"
-                                        ),
+                                        extra=ctx_exception(e, function_name="callback", operation="trade_callback"),
                                         exc_info=True,
                                     )
 

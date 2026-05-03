@@ -846,12 +846,18 @@ def compute_derived_indicator(
     # Time/Session indicators (require timestamp)
     # ==========================================================================
     timestamp = indicators.get("timestamp")
+    _ts_is_datetime = False
+    if timestamp is None:
+        timestamp = indicators.get("time")
+        _ts_is_datetime = True
     if timestamp is not None:
         from datetime import datetime
 
         try:
-            # Convert timestamp (ms) to datetime
-            dt = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
+            if _ts_is_datetime and hasattr(timestamp, "hour"):
+                dt = timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=UTC)
+            else:
+                dt = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
             hour = dt.hour
             weekday = dt.weekday()  # 0=Monday, 6=Sunday
 
@@ -1102,6 +1108,7 @@ def resolve_indicator(name: str, available: set[str]) -> str | None:
     period_match = re.match(r"([a-z_]+)(\d+)", snake_name)
     if period_match:
         base, period = period_match.groups()
+        base = base.rstrip("_")
         period = int(period)
         # Try nearby periods
         for try_period in [period, period + 1, period - 1]:
@@ -1486,6 +1493,13 @@ class PatternMatcher:
     ) -> tuple[bool, str, float]:
         """
         Check if we should exit a trade.
+
+        NOTE: This method is NOT used by the backtest engine (engine.py has its
+        own _check_intra_bar_exit / _check_exit) or by paper trading
+        (agent_paper_trading_service.py has independent fallback exits).
+        It is kept for backwards compatibility with legacy test fixtures and
+        standalone scripts. The SL/TP defaults here (10%/25%) do NOT reflect
+        current paper trading defaults (3%/5% for non-BTC assets).
 
         Returns:
             Tuple of (should_exit, reason, confidence).

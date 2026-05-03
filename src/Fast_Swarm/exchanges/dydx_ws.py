@@ -48,7 +48,7 @@ class DydxWebSocket(BaseWebSocketClient):
     EXCHANGE_NAME = "dydx"
     WS_URL = "wss://indexer.dydx.trade/v4/ws"
     REST_URL = "https://indexer.dydx.trade/v4"
-    PING_INTERVAL = 30.0
+    PING_INTERVAL = None
 
     def __init__(self):
         super().__init__()
@@ -198,8 +198,10 @@ class DydxWebSocket(BaseWebSocketClient):
             extra=ctx(LogContext.WS_CONNECTED, exchange="dydx", channels=["v4_orderbook"], symbols=symbols),
         )
 
-    def _parse_message(self, data: dict) -> Any | None:
+    def _parse_message(self, data: dict | list) -> Any | None:
         """Parse dYdX WebSocket message."""
+        if isinstance(data, list):
+            return None
         msg_type = data.get("type")
         channel = data.get("channel")
 
@@ -257,11 +259,17 @@ class DydxWebSocket(BaseWebSocketClient):
 
         bids = []
         for level in contents.get("bids", []):
-            bids.append((float(level.get("price", 0)), float(level.get("size", 0))))
+            if isinstance(level, (list, tuple)):
+                bids.append((float(level[0]), float(level[1])))
+            elif isinstance(level, dict):
+                bids.append((float(level.get("price", 0)), float(level.get("size", 0))))
 
         asks = []
         for level in contents.get("asks", []):
-            asks.append((float(level.get("price", 0)), float(level.get("size", 0))))
+            if isinstance(level, (list, tuple)):
+                asks.append((float(level[0]), float(level[1])))
+            elif isinstance(level, dict):
+                asks.append((float(level.get("price", 0)), float(level.get("size", 0))))
 
         bids.sort(key=lambda x: x[0], reverse=True)
         asks.sort(key=lambda x: x[0])
