@@ -60,16 +60,22 @@ except ImportError:
 # -------------------------------------------------------------------------
 
 ASSETS = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD"}
+# Primary window: recent 6 months (current market regime)
 TF_CONFIG = {
     "1d":  ("1d",  "6mo"),
     "1h":  ("1h",  "6mo"),
     "30m": ("30m", "60d"),
     "15m": ("15m", "60d"),
 }
+# Extended window: 2 years of daily + 1 year of 1h (different market regimes)
+TF_CONFIG_LONG = {
+    "1d": ("1d", "2y"),
+    "1h": ("1h", "1y"),
+}
 TF_MINUTES = {"15m": 15, "30m": 30, "1h": 60, "1d": 1440}
 DETECTION_WINDOW = 3
 TARGET_DAYS = 100.0
-TOP_N = 20      # show top N indicators in each section
+TOP_N = 99      # show all indicators -- ruled-out ones visible too
 MIN_N_EXTREMA = 15  # skip analysis if fewer extrema in group
 
 # -------------------------------------------------------------------------
@@ -332,14 +338,23 @@ def detect_extrema(df: pd.DataFrame, tf: str) -> pd.DataFrame:
     rows = []
     ts_list = df["ts"].tolist()
     for ex in raw:
-        loe = ex.run_before  # lookahead-safe: run_before only; run_after fills in retrospectively
+        loe = ex.run_before  # new: lookahead-safe (run_before only)
+        # old formula used min(run_before, run_after) -- biased toward confirmed exits
+        loe_old = (
+            min(ex.run_before, ex.run_after)
+            if ex.run_after is not None
+            else ex.run_before
+        )
         rows.append({
-            "ts":   ts_list[ex.index],
-            "idx":  ex.index,
-            "kind": ex.kind,
-            "loe":  loe,
+            "ts":      ts_list[ex.index],
+            "idx":     ex.index,
+            "kind":    ex.kind,
+            "loe":     loe,
+            "loe_old": loe_old,
         })
-    return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["ts", "idx", "kind", "loe"])
+    return pd.DataFrame(rows) if rows else pd.DataFrame(
+        columns=["ts", "idx", "kind", "loe", "loe_old"]
+    )
 
 
 # -------------------------------------------------------------------------
@@ -355,9 +370,10 @@ def build_feature_matrix(
     Returns df with added columns: is_max, is_min, loe.
     """
     df = df_with_indicators.copy()
-    df["is_max"] = False
+    df["is_max"]  = False
     df["is_min"]  = False
     df["loe"]     = 0
+    df["loe_old"] = 0
 
     if extrema_df.empty:
         return df
@@ -371,7 +387,8 @@ def build_feature_matrix(
             df.at[idx, "is_max"] = True
         else:
             df.at[idx, "is_min"] = True
-        df.at[idx, "loe"] = int(row["loe"])
+        df.at[idx, "loe"]     = int(row["loe"])
+        df.at[idx, "loe_old"] = int(row.get("loe_old", row["loe"]))
 
     return df
 
@@ -400,17 +417,19 @@ def analyze(
     pooled: pd.DataFrame,
     kind: str,
     min_loe: int = 0,
+    loe_col: str = "loe",
 ) -> list[IndicatorResult]:
     """
     pooled: all (asset, tf) rows concatenated, with 'pct_rank_<col>' columns.
     kind: 'max' or 'min'
+    loe_col: which LoE column to filter on ('loe' = run_before, 'loe_old' = min formula)
     """
     global INDICATOR_COLS
 
     if kind == "max":
-        extrema_mask = pooled["is_max"] & (pooled["loe"] >= min_loe)
+        extrema_mask = pooled["is_max"] & (pooled[loe_col] >= min_loe)
     else:
-        extrema_mask = pooled["is_min"] & (pooled["loe"] >= min_loe)
+        extrema_mask = pooled["is_min"] & (pooled[loe_col] >= min_loe)
 
     results: list[IndicatorResult] = []
 
@@ -495,11 +514,14 @@ def print_loe_scaling(
     top_indicators: list[str],
     kind: str,
     tiers: list[int],
+    loe_col: str = "loe",
+    label: str = "",
 ) -> None:
     """Show how effect size grows with LoE for the top indicators."""
     sep = "=" * 90
+    tag = f" [{label}]" if label else ""
     print(f"\n{sep}")
-    print(f"  EFFECT SIZE BY LOE TIER -- {kind.upper()} -- top indicators")
+    print(f"  EFFECT SIZE BY LOE TIER -- {kind.upper()}{tag} -- top indicators")
     print(sep)
 
     header = f"  {'Indicator':<22}"
@@ -517,9 +539,9 @@ def print_loe_scaling(
         prev_r = None
         for t in tiers:
             if kind == "max":
-                mask = pooled["is_max"] & (pooled["loe"] >= t)
+                mask = pooled["is_max"] & (pooled[loe_col] >= t)
             else:
-                mask = pooled["is_min"] & (pooled["loe"] >= t)
+                mask = pooled["is_min"] & (pooled[loe_col] >= t)
             rest_mask = ~mask
             valid = pooled[pct_col].notna()
             ext = pooled.loc[mask & valid, pct_col].values
@@ -541,16 +563,91 @@ def print_loe_scaling(
 
 
 def print_noise_floor(results: list[IndicatorResult], kind: str) -> None:
-    """Show bottom-ranked indicators -- these are NOT predictive."""
-    print(f"\n  Bottom 10 (lowest effect -- least predictive of {kind} reversals):")
-    print(f"  {'Indicator':<22} {'Effect':>7} {'p-value':>8}")
-    for r in results[-10:]:
-        print(f"  {r.indicator:<22} {r.effect:>+7.3f} {_pval_str(r.p_value):>8}")
+    """Show all low-ranked indicators sorted ascending by |effect|."""
+    # Show everything below the top-30 that has p >= 0.05 (noise)
+    noise = [r for r in results if r.p_value >= 0.05]
+    sig_weak = [r for r in results if r.p_value < 0.05 and r.abs_effect < 0.10]
+    print(f"\n  Previously-ruled-out indicators -- correlation against {kind} reversals:")
+    print(f"  Significant-but-weak (p<0.05, |r|<0.10): {len(sig_weak)}")
+    print(f"  Noise (p>=0.05): {len(noise)}")
+    print(f"  {'Indicator':<22} {'Effect':>7} {'p-value':>8}  status")
+    combined = sorted(sig_weak + noise, key=lambda x: x.abs_effect, reverse=True)
+    for r in combined:
+        status = "weak-sig" if r.p_value < 0.05 else "NOISE"
+        print(f"  {r.indicator:<22} {r.effect:>+7.3f} {_pval_str(r.p_value):>8}  {status}")
 
 
 # -------------------------------------------------------------------------
 # Main
 # -------------------------------------------------------------------------
+
+
+def print_loe_comparison(
+    pooled: pd.DataFrame,
+    top_indicators: list[str],
+    kind: str,
+    tiers: list[int],
+) -> None:
+    """
+    Side-by-side LoE tier scaling: old min(before,after) vs new run_before.
+    Key question: was the velocity-falloff pattern an artifact of min() deflation?
+    """
+    sep = "=" * 110
+    print(f"\n{sep}")
+    print(f"  LOE FORMULA COMPARISON -- {kind.upper()} -- old=min(before,after)  new=run_before")
+    print(sep)
+
+    tier_hdr = "  ".join([f">={t}(r)" for t in tiers])
+    print(f"  {'Indicator':<22}  OLD: {tier_hdr}  |  NEW: {tier_hdr}")
+    print(f"  {'-'*22}  {'  '.join(['-'*7]*len(tiers))}     {'  '.join(['-'*7]*len(tiers))}")
+
+    for col in top_indicators:
+        pct_col = f"pct_{col}"
+        if pct_col not in pooled.columns:
+            continue
+        old_rs, new_rs = [], []
+        for t in tiers:
+            for loe_col, out in [("loe_old", old_rs), ("loe", new_rs)]:
+                if kind == "max":
+                    mask = pooled["is_max"] & (pooled[loe_col] >= t)
+                else:
+                    mask = pooled["is_min"] & (pooled[loe_col] >= t)
+                rest_mask = ~mask
+                valid = pooled[pct_col].notna()
+                ext = pooled.loc[mask & valid, pct_col].values
+                rst = pooled.loc[rest_mask & valid, pct_col].values
+                if len(ext) < MIN_N_EXTREMA:
+                    out.append(float("nan"))
+                    continue
+                try:
+                    U, _ = mannwhitneyu(ext, rst, alternative="two-sided")
+                    out.append(rank_biserial(U, len(ext), len(rst)))
+                except Exception:
+                    out.append(float("nan"))
+
+        def _fmt(r):
+            return f"{r:>+7.3f}" if not (r != r) else f"  {'n/a':>5}"
+
+        def _trend(rs):
+            arrows = []
+            for i in range(1, len(rs)):
+                if rs[i] != rs[i] or rs[i-1] != rs[i-1]:
+                    arrows.append("  ")
+                elif abs(rs[i]) > abs(rs[i-1]) + 0.02:
+                    arrows.append("^")
+                elif abs(rs[i]) < abs(rs[i-1]) - 0.02:
+                    arrows.append("v")
+                else:
+                    arrows.append(" ")
+            return arrows
+
+        old_arrows = _trend(old_rs)
+        new_arrows = _trend(new_rs)
+
+        old_str = "  ".join(_fmt(r) + (old_arrows[i-1] if i > 0 else "") for i, r in enumerate(old_rs))
+        new_str = "  ".join(_fmt(r) + (new_arrows[i-1] if i > 0 else "") for i, r in enumerate(new_rs))
+        print(f"  {col:<22}  {old_str}  |  {new_str}")
+
 
 def main() -> None:
     sep = "=" * 90
@@ -588,7 +685,7 @@ def main() -> None:
     # Discover all indicator columns from first frame
     global INDICATOR_COLS
     meta_cols = {"open", "high", "low", "close", "volume", "ts",
-                 "is_max", "is_min", "loe", "asset", "tf"}
+                 "is_max", "is_min", "loe", "loe_old", "asset", "tf"}
     INDICATOR_COLS = [c for c in all_frames[0].columns if c not in meta_cols]
     print(f"\nIndicators computed: {len(INDICATOR_COLS)}")
 
@@ -658,11 +755,21 @@ def main() -> None:
     # ------------------------------------------------------------------
     # LoE scaling: does effect size increase with reversal quality?
     # ------------------------------------------------------------------
-    top_max = [r.indicator for r in max_results_loe0[:12]]
-    top_min = [r.indicator for r in min_results_loe0[:12]]
+    # Always include loe_lookback + velocity indicators in the comparison set
+    key_indicators = ["loe_lookback", "roc_3", "stoch_k_5", "close_vel_z",
+                      "close_acc_z", "ema_dist_7", "stoch_d_5", "close_vel_pct",
+                      "adx_vel_z", "close_jerk_z", "cci_14"]
+    top_max = list(dict.fromkeys([r.indicator for r in max_results_loe0[:10]] + key_indicators))[:15]
+    top_min = list(dict.fromkeys([r.indicator for r in min_results_loe0[:10]] + key_indicators))[:15]
 
-    print_loe_scaling(pooled, top_max, "max", tiers=[0, 1, 2, 3])
-    print_loe_scaling(pooled, top_min, "min", tiers=[0, 1, 2, 3])
+    print_loe_scaling(pooled, top_max, "max", tiers=[0, 1, 2, 3], loe_col="loe", label="NEW run_before")
+    print_loe_scaling(pooled, top_max, "max", tiers=[0, 1, 2, 3], loe_col="loe_old", label="OLD min(before,after)")
+    print_loe_scaling(pooled, top_min, "min", tiers=[0, 1, 2, 3], loe_col="loe", label="NEW run_before")
+    print_loe_scaling(pooled, top_min, "min", tiers=[0, 1, 2, 3], loe_col="loe_old", label="OLD min(before,after)")
+
+    # Side-by-side comparison -- did min() deflation create false velocity-falloff?
+    print_loe_comparison(pooled, top_max, "max", tiers=[0, 1, 2, 3])
+    print_loe_comparison(pooled, top_min, "min", tiers=[0, 1, 2, 3])
 
     # ------------------------------------------------------------------
     # Noise floor: what's NOT predictive
@@ -700,6 +807,115 @@ def main() -> None:
         else:
             interp = "complex relationship"
         print(f"  {ind:<22} {sc:>11.3f} {mx_r:>+8.3f} {mn_r:>+8.3f}  {interp}")
+
+    # ------------------------------------------------------------------
+    # Extended period validation (2y daily + 1y hourly)
+    # Different market regimes: does the LoE finding hold out of the
+    # current 6-month window?
+    # ------------------------------------------------------------------
+    print(f"\n{sep}")
+    print("  EXTENDED PERIOD VALIDATION -- 2y daily / 1y hourly (different regimes)")
+    print(sep)
+
+    all_frames_long: list[pd.DataFrame] = []
+    for asset, sym in ASSETS.items():
+        print(f"  Fetching {asset} extended...")
+        ohlcv_long: dict[str, pd.DataFrame] = {}
+        for tf, (interval, period) in TF_CONFIG_LONG.items():
+            try:
+                hist = yf.Ticker(sym).history(interval=interval, period=period, auto_adjust=True)
+            except Exception as e:
+                print(f"    WARNING {sym} {tf}: {e}")
+                continue
+            if hist.empty:
+                continue
+            hist = hist.dropna(subset=["Close"])
+            ts_list = []
+            for idx_ts in hist.index:
+                dt = idx_ts.to_pydatetime() if hasattr(idx_ts, "to_pydatetime") else datetime.utcfromtimestamp(float(idx_ts))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                ts_list.append(dt)
+            dfx = pd.DataFrame({
+                "open": hist["Open"].values, "high": hist["High"].values,
+                "low": hist["Low"].values, "close": hist["Close"].values,
+                "volume": hist["Volume"].values, "ts": ts_list,
+            })
+            ohlcv_long[tf] = dfx
+            print(f"    {tf}: {len(dfx)} bars  [{ts_list[0].date()} .. {ts_list[-1].date()}]")
+
+        for tf, df in ohlcv_long.items():
+            df = compute_indicators(df)
+            extrema_df = detect_extrema(df, tf)
+            df = build_feature_matrix(df, extrema_df)
+            df["asset"] = asset
+            df["tf"] = tf
+            all_frames_long.append(df)
+
+    if all_frames_long:
+        proc_long: list[pd.DataFrame] = []
+        for df in all_frames_long:
+            grp = df.copy()
+            for col in INDICATOR_COLS:
+                if col not in grp.columns:
+                    continue
+                vals = grp[col]
+                finite = vals.notna() & np.isfinite(vals)
+                pct = pd.Series(np.nan, index=grp.index)
+                if finite.sum() > 1:
+                    ranked = vals[finite].rank(pct=True) * 100.0
+                    pct[finite] = ranked
+                grp[f"pct_{col}"] = pct
+            proc_long.append(grp)
+        pooled_long = pd.concat(proc_long, ignore_index=True)
+        n_mx = pooled_long["is_max"].sum()
+        n_mn = pooled_long["is_min"].sum()
+        print(f"  Extended pool: {len(pooled_long):,} candles  |  {n_mx} MAX  |  {n_mn} MIN")
+
+        # Run comparison on extended period
+        print_loe_comparison(pooled_long, top_max, "max", tiers=[0, 1, 2, 3])
+        print_loe_comparison(pooled_long, top_min, "min", tiers=[0, 1, 2, 3])
+
+    # ------------------------------------------------------------------
+    # Per-asset breakdown: ETH and SOL individually
+    # (confirm the loe_lookback signal is not BTC-driven)
+    # ------------------------------------------------------------------
+    print(f"\n{sep}")
+    print("  PER-ASSET BREAKDOWN -- loe_lookback + top velocity indicators")
+    print(sep)
+    focus_cols = ["loe_lookback", "roc_3", "stoch_k_5", "close_vel_z",
+                  "close_acc_z", "ema_dist_7"]
+    for asset_name in ["BTC", "ETH", "SOL"]:
+        sub = pooled[pooled["asset"] == asset_name].copy()
+        if sub.empty:
+            continue
+        n_mx = sub["is_max"].sum()
+        print(f"\n  {asset_name}  ({n_mx} MAX / {sub['is_min'].sum()} MIN extrema)")
+        print(f"  {'Indicator':<22}  {'MAX r':>7}  {'MIN r':>7}  note")
+        for col in focus_cols:
+            pct_col = f"pct_{col}"
+            if pct_col not in sub.columns:
+                continue
+            valid = sub[pct_col].notna()
+            mx_mask = sub["is_max"] & valid
+            mn_mask = sub["is_min"] & valid
+            rest_v = sub.loc[~sub["is_max"] & ~sub["is_min"] & valid, pct_col].values
+            if len(rest_v) < 50:
+                continue
+            def _r(mask):
+                ext = sub.loc[mask, pct_col].values
+                if len(ext) < MIN_N_EXTREMA:
+                    return float("nan")
+                try:
+                    U, _ = mannwhitneyu(ext, rest_v, alternative="two-sided")
+                    return rank_biserial(U, len(ext), len(rest_v))
+                except Exception:
+                    return float("nan")
+            r_mx = _r(mx_mask)
+            r_mn = _r(mn_mask)
+            mx_s = f"{r_mx:>+7.3f}" if r_mx == r_mx else "    n/a"
+            mn_s = f"{r_mn:>+7.3f}" if r_mn == r_mn else "    n/a"
+            print(f"  {col:<22}  {mx_s}  {mn_s}")
 
     print(f"\n{sep}")
     print("  Done.")
