@@ -1,24 +1,31 @@
 """
-Local extrema detection with ranking metrics.
+Local extrema detection with ranking metrics, single- and multi-timeframe.
 
-find_local_extrema(values, window=5, min_prominence=0.0)
-    Returns a list of Extremum for every local min/max, each carrying metrics
-    that let callers rank extrema by significance and reversal severity:
+Single-TF:
+    find_local_extrema(values, window=5, min_prominence=0.0)
+    Returns list[Extremum], each carrying:
 
     run_before   -- consecutive same-direction closes leading into the pivot
     run_after    -- consecutive reversal closes immediately out of the pivot
     pct_above    -- {lookback: fraction of last-N closes above this value}
     pct_below    -- {lookback: fraction of last-N closes below this value}
-    slope_before -- {window: linear slope of the N candles before the pivot}
-    slope_after  -- {window: linear slope of the N candles after the pivot}
+    slope_before -- {window: normalized linear slope of N candles before}
+    slope_after  -- {window: normalized linear slope of N candles after}
 
-    Slopes are normalized by the extremum value (dimensionless %/candle),
-    making them comparable across assets and price levels.
-    Steep opposing slopes (large |slope_before| + large |slope_after|) indicate
-    a severe, sharp reversal. Shallow slopes indicate a gradual turn.
+    Slopes are normalized by the extremum value (dimensionless %/candle).
+    Steep opposing slopes indicate a sharp reversal; shallow = gradual turn.
 
     Lookback windows for pct_above/pct_below: PERCENTILE_WINDOWS
     Lookback windows for slope_before/slope_after:  SLOPE_WINDOWS
+
+Multi-TF:
+    find_multi_tf_extrema(series_by_tf, window, min_prominence)
+    Runs find_local_extrema on each TF series and returns
+    {tf_label: list[Extremum]}.
+
+    To bundle results for a single temporal position use MultiTFExtremum.
+    Index->timestamp alignment is the caller's responsibility (this utility
+    is pure-Python with no DB access).
 """
 
 import logging
@@ -37,8 +44,15 @@ except ImportError:
     _HAS_NUMPY = False
 
 
+# ---------------------------------------------------------------------------
+# Data structures
+# ---------------------------------------------------------------------------
+
+
 @dataclass
 class Extremum:
+    """A local minimum or maximum on a single timeframe series."""
+
     index: int
     value: float
     kind: str  # 'min' or 'max'
@@ -47,21 +61,57 @@ class Extremum:
     run_before: int = 0
 
     # Consecutive reversal candles immediately after this pivot.
-    # None when too close to the end of the series.
+    # None when too close to the end of the series to measure.
     run_after: int | None = None
 
     # Fraction of last-N closes strictly above / below this value.
-    # Keyed by window from PERCENTILE_WINDOWS.
+    # Keyed by window size from PERCENTILE_WINDOWS.
     pct_above: dict[int, float] = field(default_factory=dict)
     pct_below: dict[int, float] = field(default_factory=dict)
 
     # Linear regression slope of the N candles before / after the pivot,
     # normalized by the extremum value (%/candle).
-    # Keyed by window from SLOPE_WINDOWS.
     # Positive slope_before + negative slope_after => classic MAX reversal.
-    # Large magnitudes at small windows => sharp V-shape reversal.
+    # Large magnitudes at small windows => sharp V-shape.
+    # Keyed by window size from SLOPE_WINDOWS.
     slope_before: dict[int, float] = field(default_factory=dict)
     slope_after: dict[int, float] = field(default_factory=dict)
+
+
+@dataclass
+class MultiTFExtremum:
+    """
+    Ranking context for a single temporal position across multiple timeframes.
+
+    Build by aligning find_multi_tf_extrema results via timestamps:
+
+        results = find_multi_tf_extrema({"1h": h1_closes, "4h": h4_closes, "1d": d1_closes})
+        # ... align by timestamp ...
+        mtf = MultiTFExtremum(
+            kind="min",
+            by_tf={"1h": results["1h"][i], "4h": results["4h"][j], "1d": None},
+        )
+
+    confluence counts how many TFs detected an extremum at this position.
+    Higher confluence => more significant pivot for ranking purposes.
+    """
+
+    kind: str  # 'min' or 'max' (as detected on the primary / base TF)
+
+    # Per-TF Extremum, or None if this position is not an extremum on that TF.
+    by_tf: dict[str, Extremum | None] = field(default_factory=dict)
+
+    # Number of TFs where this position is detected as an extremum.
+    confluence: int = 0
+
+    def __post_init__(self) -> None:
+        if self.confluence == 0:
+            self.confluence = sum(1 for e in self.by_tf.values() if e is not None)
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
 
 
 def find_local_extrema(
@@ -70,17 +120,17 @@ def find_local_extrema(
     min_prominence: float = 0.0,
 ) -> list[Extremum]:
     """
-    Detect local minima and maxima in a numeric series.
+    Detect local minima and maxima in a single timeframe series.
 
     Args:
-        values: Ordered series (oldest first, newest last).
-        window: Number of bars on each side that must be strictly lower (for max)
-                or higher (for min) than the candidate point.
-        min_prominence: Minimum absolute distance between the extremum and the
-                        closest neighbour within the window. Use 0 to disable.
+        values: Ordered closes (oldest first, newest last).
+        window: Bars on each side that must be strictly lower (max) or
+                higher (min) than the candidate point.
+        min_prominence: Minimum absolute gap between the extremum and its
+                        closest neighbour in the window. 0 disables the filter.
 
     Returns:
-        List of Extremum sorted by index, each with ranking metrics populated.
+        List of Extremum sorted by index, each with ranking metrics.
     """
     if window < 1:
         raise ValueError(f"window must be >= 1, got {window}")
@@ -110,6 +160,35 @@ def find_local_maxima(
 ) -> list[Extremum]:
     """Return only local maxima from find_local_extrema."""
     return [e for e in find_local_extrema(values, window, min_prominence) if e.kind == "max"]
+
+
+def find_multi_tf_extrema(
+    series_by_tf: dict[str, list[float]],
+    window: int = 5,
+    min_prominence: float = 0.0,
+) -> dict[str, list[Extremum]]:
+    """
+    Run find_local_extrema independently on each timeframe series.
+
+    Args:
+        series_by_tf: Mapping of TF label to close series, e.g.
+                      {"1h": [...], "4h": [...], "1d": [...]}.
+                      Each series may have a different length.
+        window: Passed through to find_local_extrema for every TF.
+        min_prominence: Passed through to find_local_extrema for every TF.
+
+    Returns:
+        {tf_label: [Extremum, ...]} — one list per timeframe, each Extremum
+        carrying the full ranking metrics (run_before, run_after, pct_above,
+        pct_below, slope_before, slope_after) relative to its own series.
+
+    Index->timestamp alignment across TFs is the caller's responsibility.
+    Use MultiTFExtremum to bundle aligned results for a single temporal position.
+    """
+    return {
+        label: find_local_extrema(values, window, min_prominence)
+        for label, values in series_by_tf.items()
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +259,6 @@ def _pct_bands(
 
 
 def _linslope_pure(segment: list[float]) -> float:
-    """Least-squares slope over a sequence, normalized to %/candle."""
     n = len(segment)
     if n < 2:
         return 0.0
@@ -188,14 +266,14 @@ def _linslope_pure(segment: list[float]) -> float:
     if mean_y == 0.0:
         return 0.0
     mean_x = (n - 1) / 2.0
-    num = sum((i - mean_x) * (y - mean_y) for i, y in enumerate(segment))
-    den = sum((i - mean_x) ** 2 for i in range(n))
+    num = sum((idx - mean_x) * (y - mean_y) for idx, y in enumerate(segment))
+    den = sum((idx - mean_x) ** 2 for idx in range(n))
     raw = num / den if den > 0.0 else 0.0
     return raw / mean_y
 
 
 def _slopes(
-    values: list[float], i: int, v: float
+    values: list[float], i: int
 ) -> tuple[dict[int, float], dict[int, float]]:
     n = len(values)
     slope_before: dict[int, float] = {}
@@ -203,11 +281,8 @@ def _slopes(
     for w in SLOPE_WINDOWS:
         before = [x for x in values[max(0, i - w) : i] if x is not None]
         slope_before[w] = _linslope_pure(before) if before else 0.0
-
-        after_raw = values[i + 1 : min(n, i + 1 + w)]
-        after = [x for x in after_raw if x is not None]
+        after = [x for x in values[i + 1 : min(n, i + 1 + w)] if x is not None]
         slope_after[w] = _linslope_pure(after) if after else 0.0
-
     return slope_before, slope_after
 
 
@@ -230,7 +305,6 @@ def _pct_bands_numpy(
 
 
 def _linslope_numpy(seg: "np.ndarray") -> float:
-    """Least-squares slope normalized to %/candle."""
     seg = seg[np.isfinite(seg)]
     n = len(seg)
     if n < 2:
@@ -292,7 +366,7 @@ def _find_extrema_pure(
             continue
 
         pct_above, pct_below = _pct_bands(values, i, v)
-        slope_before, slope_after = _slopes(values, i, v)
+        slope_before, slope_after = _slopes(values, i)
         results.append(
             Extremum(
                 index=i,
