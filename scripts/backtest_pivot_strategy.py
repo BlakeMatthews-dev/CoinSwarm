@@ -548,5 +548,21 @@ def main() -> None:
         print(sep)
 
 
+
+# ---------------------------------------------------------------------------
+# 3-state regime machine (NEUTRAL | AGGRESSIVE | DEFENSIVE)
+# ---------------------------------------------------------------------------
+# State transitions:
+#   NEUTRAL    + bounce (MIN extremum) -> AGGRESSIVE
+#   NEUTRAL    + defensive_trigger     -> DEFENSIVE  (block harder)
+#   AGGRESSIVE + ATR stop hit          -> NEUTRAL    (step down, re-entry open)
+#   AGGRESSIVE + defensive_trigger     -> DEFENSIVE  (direct, skip NEUTRAL)
+#   DEFENSIVE  + N bars trigger-clear  -> NEUTRAL    (watchful again)
+#
+# Rationale: blowoff top fires DEFENSIVE while AGGRESSIVE -> exits immediately
+# and blocks re-entry (avoids dead-cat-bounce re-entries during crash).
+# ATR stop is the softer exit that only steps down to NEUTRAL.
+DEFENSIVE_CLEAR_BARS: int = 7
+
 if __name__ == "__main__":
     main()
