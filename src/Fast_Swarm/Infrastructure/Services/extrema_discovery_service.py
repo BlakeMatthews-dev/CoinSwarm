@@ -2,7 +2,7 @@
 ExtremaDiscoveryService -- staged local-extrema enrichment pipeline.
 
 Stages (stored in LocalExtremum.enrich_stage):
-  0 -- raw detection: run_before, run_after, level_of_extremity
+  0 -- raw detection: run_before, run_after, level_of_extremity = run_before (lookahead-safe)
   1 -- L1 confluence: largest_tf, l1_confluence (within one asset, cross-TF)
   2 -- slopes, R2, price_distance to next opposite extremum
   3 -- L2 confluence: sum of l1_confluence across all assets at this pivot
@@ -74,7 +74,7 @@ class RichExtremum:
     # Stage 0
     run_before: int = 0
     run_after: int | None = None
-    level_of_extremity: int = 0   # min(run_before, run_after or 0)
+    level_of_extremity: int = 0   # run_before only (lookahead-safe; run_after is hindsight)
 
     # Stage 1 -- L1 confluence
     l1_confluence: int = 0
@@ -224,7 +224,7 @@ class ExtremaDiscoveryService:
             rich: list[RichExtremum] = []
             for ex in raw:
                 ts = ts_list[ex.index] if ex.index < len(ts_list) else datetime.now(tz=timezone.utc)
-                loe = min(ex.run_before, ex.run_after) if ex.run_after is not None else ex.run_before
+                loe = ex.run_before  # lookahead-safe: run_before only; run_after fills in retrospectively
                 rich.append(
                     RichExtremum(
                         asset=asset,

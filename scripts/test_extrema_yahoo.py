@@ -104,7 +104,7 @@ class RichExtremum:
     value: float
     run_before: int = 0
     run_after: int | None = None
-    level_of_extremity: int = 0
+    level_of_extremity: int = 0   # run_before only (lookahead-safe)
 
     # L1 confluence
     l1_confluence: int = 0
@@ -194,7 +194,7 @@ def stage0_detect(data: AssetData) -> dict[str, list[RichExtremum]]:
         rich: list[RichExtremum] = []
         for ex in raw:
             ts = ts_list[ex.index] if ex.index < len(ts_list) else datetime.now(tz=timezone.utc)
-            loe = min(ex.run_before, ex.run_after) if ex.run_after is not None else ex.run_before
+            loe = ex.run_before  # lookahead-safe: run_before only; run_after fills in retrospectively
             rich.append(RichExtremum(
                 asset=data.asset, timeframe=tf, ts=ts, index=ex.index,
                 kind=ex.kind, value=ex.value,

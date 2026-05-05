@@ -313,7 +313,7 @@ def detect_extrema(df: pd.DataFrame, tf: str) -> pd.DataFrame:
     rows = []
     ts_list = df["ts"].tolist()
     for ex in raw:
-        loe = min(ex.run_before, ex.run_after) if ex.run_after is not None else ex.run_before
+        loe = ex.run_before  # lookahead-safe: run_before only; run_after fills in retrospectively
         rows.append({
             "ts":   ts_list[ex.index],
             "idx":  ex.index,

@@ -30,7 +30,7 @@ class LocalExtremum(SQLModel, table=True):
     run_before: int = Field(default=0)
     run_after: int | None = None            # None when too close to series end
 
-    # min(run_before, run_after) — gates deeper enrichment priority.
+    # run_before only (lookahead-safe). run_after fills in retrospectively for analysis.
     level_of_extremity: int | None = None
 
     # Stage 1 — L1 confluence (within a single asset, across timeframes).
