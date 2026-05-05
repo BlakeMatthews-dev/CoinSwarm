@@ -37,7 +37,7 @@ sys.path.insert(0, str(SRC_ROOT))
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-from Fast_Swarm.Database import get_async_engine, get_async_session_maker
+from Fast_Swarm.Database import async_session_maker
 from Fast_Swarm.Agents.Models.agent_models import Agent
 from Fast_Swarm.Agents.Services.backtest_service import AgentBacktestService
 from Fast_Swarm.Agents.Services.spawn_service import (
@@ -275,10 +275,7 @@ async def main() -> None:
     print("SEED PIVOT AGENTS -- 50 hand-built 3-state regime agents")
     print("=" * 72)
 
-    engine = get_async_engine()
-    session_maker = get_async_session_maker(engine)
-
-    async with session_maker() as session:
+    async with async_session_maker() as session:
 
         # 1. Pull top patterns from DB to round out each agent's portfolio
         print("\n[1] Loading top patterns from DB...")
