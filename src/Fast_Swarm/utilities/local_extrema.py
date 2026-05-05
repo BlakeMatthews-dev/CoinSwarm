@@ -1,21 +1,24 @@
 """
-Local extrema detection for price and indicator series.
+Local extrema detection with ranking metrics.
 
 find_local_extrema(values, window=5, min_prominence=0.0)
-    Returns a list of Extremum for every local min/max, each enriched with:
+    Returns a list of Extremum for every local min/max, each carrying metrics
+    that let callers rank extrema by significance and reversal severity:
 
-    run_before  -- consecutive same-direction closes immediately into the pivot
-    run_after   -- consecutive reversal closes immediately out of the pivot
-    pct_above   -- {lookback: fraction of last-N closes strictly above this value}
-    pct_below   -- {lookback: fraction of last-N closes strictly below this value}
+    run_before   -- consecutive same-direction closes leading into the pivot
+    run_after    -- consecutive reversal closes immediately out of the pivot
+    pct_above    -- {lookback: fraction of last-N closes above this value}
+    pct_below    -- {lookback: fraction of last-N closes below this value}
+    slope_before -- {window: linear slope of the N candles before the pivot}
+    slope_after  -- {window: linear slope of the N candles after the pivot}
 
-    Lookback windows for pct_above/pct_below: PERCENTILE_WINDOWS = (5,10,15,20,25,50,100)
+    Slopes are normalized by the extremum value (dimensionless %/candle),
+    making them comparable across assets and price levels.
+    Steep opposing slopes (large |slope_before| + large |slope_after|) indicate
+    a severe, sharp reversal. Shallow slopes indicate a gradual turn.
 
-Typical trading uses:
-    - Support/resistance detection (window=10, min_prominence=0.5%)
-    - Indicator turning points (window=3, min_prominence=0)
-    - Run exhaustion: long run_before + short run_after => weak reversal
-    - Price-level significance: low pct_above at a MAX => historically rare high
+    Lookback windows for pct_above/pct_below: PERCENTILE_WINDOWS
+    Lookback windows for slope_before/slope_after:  SLOPE_WINDOWS
 """
 
 import logging
@@ -24,6 +27,7 @@ from dataclasses import dataclass, field
 logger = logging.getLogger(__name__)
 
 PERCENTILE_WINDOWS = (5, 10, 15, 20, 25, 50, 100)
+SLOPE_WINDOWS = (5, 10, 15, 20, 25, 50, 100, 200)
 
 try:
     import numpy as np
@@ -40,25 +44,24 @@ class Extremum:
     kind: str  # 'min' or 'max'
 
     # Consecutive same-direction close-to-close candles leading into this pivot.
-    # For a MAX: number of up-closes (close[j] > close[j-1]) immediately before index.
-    # For a MIN: number of down-closes immediately before index.
     run_before: int = 0
 
     # Consecutive reversal candles immediately after this pivot.
-    # For a MAX: number of down-closes starting at index+1.
-    # For a MIN: number of up-closes starting at index+1.
-    # None when the extremum is too close to the end of the series.
+    # None when too close to the end of the series.
     run_after: int | None = None
 
-    # Fraction of the last-N closes strictly above this extremum's value,
-    # keyed by lookback window from PERCENTILE_WINDOWS.
-    # Low value at a MAX => historically rare high (strong resistance).
+    # Fraction of last-N closes strictly above / below this value.
+    # Keyed by window from PERCENTILE_WINDOWS.
     pct_above: dict[int, float] = field(default_factory=dict)
-
-    # Fraction of the last-N closes strictly below this extremum's value,
-    # keyed by lookback window from PERCENTILE_WINDOWS.
-    # Low value at a MIN => historically rare low (strong support).
     pct_below: dict[int, float] = field(default_factory=dict)
+
+    # Linear regression slope of the N candles before / after the pivot,
+    # normalized by the extremum value (%/candle).
+    # Keyed by window from SLOPE_WINDOWS.
+    # Positive slope_before + negative slope_after => classic MAX reversal.
+    # Large magnitudes at small windows => sharp V-shape reversal.
+    slope_before: dict[int, float] = field(default_factory=dict)
+    slope_after: dict[int, float] = field(default_factory=dict)
 
 
 def find_local_extrema(
@@ -77,8 +80,7 @@ def find_local_extrema(
                         closest neighbour within the window. Use 0 to disable.
 
     Returns:
-        List of Extremum sorted by index, each with run_before, run_after,
-        pct_above, pct_below populated.
+        List of Extremum sorted by index, each with ranking metrics populated.
     """
     if window < 1:
         raise ValueError(f"window must be >= 1, got {window}")
@@ -111,12 +113,11 @@ def find_local_maxima(
 
 
 # ---------------------------------------------------------------------------
-# Secondary metric helpers
+# Metric helpers
 # ---------------------------------------------------------------------------
 
 
 def _run_before(values: list[float], i: int, kind: str) -> int:
-    """Count consecutive same-direction closes immediately before index i."""
     count = 0
     j = i - 1
     while j >= 1:
@@ -138,7 +139,6 @@ def _run_before(values: list[float], i: int, kind: str) -> int:
 
 
 def _run_after(values: list[float], i: int, kind: str) -> int | None:
-    """Count consecutive reversal closes immediately after index i."""
     n = len(values)
     if i + 1 >= n:
         return None
@@ -165,23 +165,50 @@ def _run_after(values: list[float], i: int, kind: str) -> int | None:
 def _pct_bands(
     values: list[float], i: int, v: float
 ) -> tuple[dict[int, float], dict[int, float]]:
-    """
-    For each window in PERCENTILE_WINDOWS, compute the fraction of the last-N
-    closes (before index i) that are strictly above / strictly below v.
-    """
     pct_above: dict[int, float] = {}
     pct_below: dict[int, float] = {}
     for w in PERCENTILE_WINDOWS:
-        start = max(0, i - w)
-        window_vals = [x for x in values[start:i] if x is not None]
-        n_w = len(window_vals)
+        segment = [x for x in values[max(0, i - w) : i] if x is not None]
+        n_w = len(segment)
         if n_w == 0:
             pct_above[w] = 0.0
             pct_below[w] = 0.0
         else:
-            pct_above[w] = sum(1 for x in window_vals if x > v) / n_w
-            pct_below[w] = sum(1 for x in window_vals if x < v) / n_w
+            pct_above[w] = sum(1 for x in segment if x > v) / n_w
+            pct_below[w] = sum(1 for x in segment if x < v) / n_w
     return pct_above, pct_below
+
+
+def _linslope_pure(segment: list[float]) -> float:
+    """Least-squares slope over a sequence, normalized to %/candle."""
+    n = len(segment)
+    if n < 2:
+        return 0.0
+    mean_y = sum(segment) / n
+    if mean_y == 0.0:
+        return 0.0
+    mean_x = (n - 1) / 2.0
+    num = sum((i - mean_x) * (y - mean_y) for i, y in enumerate(segment))
+    den = sum((i - mean_x) ** 2 for i in range(n))
+    raw = num / den if den > 0.0 else 0.0
+    return raw / mean_y
+
+
+def _slopes(
+    values: list[float], i: int, v: float
+) -> tuple[dict[int, float], dict[int, float]]:
+    n = len(values)
+    slope_before: dict[int, float] = {}
+    slope_after: dict[int, float] = {}
+    for w in SLOPE_WINDOWS:
+        before = [x for x in values[max(0, i - w) : i] if x is not None]
+        slope_before[w] = _linslope_pure(before) if before else 0.0
+
+        after_raw = values[i + 1 : min(n, i + 1 + w)]
+        after = [x for x in after_raw if x is not None]
+        slope_after[w] = _linslope_pure(after) if after else 0.0
+
+    return slope_before, slope_after
 
 
 def _pct_bands_numpy(
@@ -190,17 +217,42 @@ def _pct_bands_numpy(
     pct_above: dict[int, float] = {}
     pct_below: dict[int, float] = {}
     for w in PERCENTILE_WINDOWS:
-        start = max(0, i - w)
-        segment = arr[start:i]
-        segment = segment[np.isfinite(segment)]
-        n_w = len(segment)
+        seg = arr[max(0, i - w) : i]
+        seg = seg[np.isfinite(seg)]
+        n_w = len(seg)
         if n_w == 0:
             pct_above[w] = 0.0
             pct_below[w] = 0.0
         else:
-            pct_above[w] = float(np.sum(segment > v)) / n_w
-            pct_below[w] = float(np.sum(segment < v)) / n_w
+            pct_above[w] = float(np.sum(seg > v)) / n_w
+            pct_below[w] = float(np.sum(seg < v)) / n_w
     return pct_above, pct_below
+
+
+def _linslope_numpy(seg: "np.ndarray") -> float:
+    """Least-squares slope normalized to %/candle."""
+    seg = seg[np.isfinite(seg)]
+    n = len(seg)
+    if n < 2:
+        return 0.0
+    mean_y = seg.mean()
+    if mean_y == 0.0:
+        return 0.0
+    x = np.arange(n, dtype=float)
+    raw = float(np.polyfit(x, seg, 1)[0])
+    return raw / float(mean_y)
+
+
+def _slopes_numpy(
+    arr: "np.ndarray", i: int
+) -> tuple[dict[int, float], dict[int, float]]:
+    n = len(arr)
+    slope_before: dict[int, float] = {}
+    slope_after: dict[int, float] = {}
+    for w in SLOPE_WINDOWS:
+        slope_before[w] = _linslope_numpy(arr[max(0, i - w) : i])
+        slope_after[w] = _linslope_numpy(arr[i + 1 : min(n, i + 1 + w)])
+    return slope_before, slope_after
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +292,7 @@ def _find_extrema_pure(
             continue
 
         pct_above, pct_below = _pct_bands(values, i, v)
+        slope_before, slope_after = _slopes(values, i, v)
         results.append(
             Extremum(
                 index=i,
@@ -249,6 +302,8 @@ def _find_extrema_pure(
                 run_after=_run_after(values, i, kind),
                 pct_above=pct_above,
                 pct_below=pct_below,
+                slope_before=slope_before,
+                slope_after=slope_after,
             )
         )
 
@@ -288,6 +343,7 @@ def _find_extrema_numpy(
 
         fv = float(v)
         pct_above, pct_below = _pct_bands_numpy(arr, i, fv)
+        slope_before, slope_after = _slopes_numpy(arr, i)
         results.append(
             Extremum(
                 index=i,
@@ -297,6 +353,8 @@ def _find_extrema_numpy(
                 run_after=_run_after(values, i, kind),
                 pct_above=pct_above,
                 pct_below=pct_below,
+                slope_before=slope_before,
+                slope_after=slope_after,
             )
         )
 
