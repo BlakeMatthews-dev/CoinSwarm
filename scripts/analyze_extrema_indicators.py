@@ -312,15 +312,25 @@ def detect_extrema(df: pd.DataFrame, tf: str) -> pd.DataFrame:
 
     rows = []
     ts_list = df["ts"].tolist()
+    n_bars = len(df)
     for ex in raw:
         loe = ex.run_before  # lookahead-safe: run_before only; run_after fills in retrospectively
+        # detection_idx: the bar at which we KNOW this is an extremum in real-time.
+        # Two-sided detection requires DETECTION_WINDOW bars after the pivot, so the
+        # signal cannot fire until DETECTION_WINDOW bars later.  Labelling the pivot
+        # bar (idx) in the indicator matrix would read values not yet observable --
+        # the second form of lookahead after run_after.
+        detection_idx = min(ex.index + DETECTION_WINDOW, n_bars - 1)
         rows.append({
-            "ts":   ts_list[ex.index],
-            "idx":  ex.index,
-            "kind": ex.kind,
-            "loe":  loe,
+            "ts":            ts_list[ex.index],
+            "idx":           ex.index,           # actual pivot bar (for reference)
+            "detection_idx": detection_idx,      # bar when signal fires in real-time
+            "kind":          ex.kind,
+            "loe":           loe,
         })
-    return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["ts", "idx", "kind", "loe"])
+    return pd.DataFrame(rows) if rows else pd.DataFrame(
+        columns=["ts", "idx", "detection_idx", "kind", "loe"]
+    )
 
 
 # -------------------------------------------------------------------------
@@ -343,9 +353,11 @@ def build_feature_matrix(
     if extrema_df.empty:
         return df
 
-    # Index-based join (extrema carry the bar index)
+    # Index-based join: use detection_idx (= pivot_idx + DETECTION_WINDOW) so that
+    # the indicator values we measure are what a real-time system would observe at
+    # the moment the extremum is first confirmed -- not the pivot bar itself.
     for _, row in extrema_df.iterrows():
-        idx = int(row["idx"])
+        idx = int(row.get("detection_idx", row["idx"]))
         if idx >= len(df):
             continue
         if row["kind"] == "max":

@@ -182,6 +182,12 @@ def find_local_extrema(
 
     Returns:
         List of Extremum sorted by index.
+
+    Detection lag: two-sided confirmation requires `window` bars on EACH side,
+    so bar i cannot be labelled an extremum until bar i+window closes.
+    The last `window` bars in `values` are never returned.  Callers that map
+    extrema to real-time indicator observations should read the indicator at
+    index i+window (the detection bar), not index i (the pivot bar).
     """
     if window < 1:
         raise ValueError(f"window must be >= 1, got {window}")
