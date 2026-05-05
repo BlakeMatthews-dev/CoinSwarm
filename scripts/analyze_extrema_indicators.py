@@ -214,6 +214,47 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # ---- Rate of change in ATR (volatility expansion/contraction) ----
     df["atr_roc_5"] = df["atr_14_pct"].pct_change(5)
 
+    # ---- Motion derivatives (exact replication of motion_derivative_service.py) ----
+    # velocity = first difference of close (price units per bar)
+    # acceleration = second difference (change in velocity per bar)
+    # jerk = third difference (change in acceleration per bar)
+    # All z-scored against prior 21-bar window (not including current value),
+    # matching compute_zscore(values[:-1], values[-1]) in the service.
+    def _rzsc(s: pd.Series, w: int = 21) -> pd.Series:
+        mu = s.shift(1).rolling(w, min_periods=w).mean()
+        sg = s.shift(1).rolling(w, min_periods=w).std()
+        return (s - mu) / sg.replace(0.0, np.nan)
+
+    close_vel  = c.diff(1)
+    close_acc  = close_vel.diff(1)
+    close_jerk = close_acc.diff(1)
+    df["close_vel_z"]  = _rzsc(close_vel)
+    df["close_acc_z"]  = _rzsc(close_acc)
+    df["close_jerk_z"] = _rzsc(close_jerk)
+
+    # Raw normalized versions (% per bar) -- also interesting
+    df["close_vel_pct"]  = close_vel / c.shift(1).replace(0.0, np.nan)
+    df["close_acc_pct"]  = close_acc / c.shift(2).replace(0.0, np.nan)
+
+    # ADX derivatives -- same pattern applied to ADX(14)
+    adx_vel  = df["adx_14"].diff(1)
+    adx_acc  = adx_vel.diff(1)
+    adx_jerk = adx_acc.diff(1)
+    df["adx_vel_z"]  = _rzsc(adx_vel)
+    df["adx_acc_z"]  = _rzsc(adx_acc)
+    df["adx_jerk_z"] = _rzsc(adx_jerk)
+
+    # Combined regime signals (binary 0/1) -- the actual bear protection triggers
+    acc_z      = df["close_acc_z"]
+    adx_jerk_z = df["adx_jerk_z"]
+    vel_z      = df["close_vel_z"]
+    df["defensive_trigger"] = (
+        (acc_z < -1.5) & (adx_jerk_z < -0.5)
+    ).astype(float)
+    df["aggressive_trigger"] = (
+        (vel_z < -0.5) & (acc_z > 1.5)
+    ).astype(float)
+
     return df
 
 
