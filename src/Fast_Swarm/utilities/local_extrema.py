@@ -2,23 +2,28 @@
 Local extrema detection for price and indicator series.
 
 find_local_extrema(values, window=5, min_prominence=0.0)
-    Returns a list of Extremum(index, value, kind) for every local min/max.
+    Returns a list of Extremum for every local min/max, each enriched with:
 
-A point at index i is a local maximum if it is strictly greater than all
-neighbours within [i-window, i+window] (boundary points are skipped).
-min_prominence filters out shallow peaks/troughs: the extremum must differ
-from the worst neighbour in the window by at least that amount.
+    run_before  -- consecutive same-direction closes immediately into the pivot
+    run_after   -- consecutive reversal closes immediately out of the pivot
+    pct_above   -- {lookback: fraction of last-N closes strictly above this value}
+    pct_below   -- {lookback: fraction of last-N closes strictly below this value}
+
+    Lookback windows for pct_above/pct_below: PERCENTILE_WINDOWS = (5,10,15,20,25,50,100)
 
 Typical trading uses:
     - Support/resistance detection (window=10, min_prominence=0.5%)
     - Indicator turning points (window=3, min_prominence=0)
-    - Multi-window sweep: call with window=3,5,10 and merge results
+    - Run exhaustion: long run_before + short run_after => weak reversal
+    - Price-level significance: low pct_above at a MAX => historically rare high
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
+
+PERCENTILE_WINDOWS = (5, 10, 15, 20, 25, 50, 100)
 
 try:
     import numpy as np
@@ -28,11 +33,32 @@ except ImportError:
     _HAS_NUMPY = False
 
 
-@dataclass(frozen=True)
+@dataclass
 class Extremum:
     index: int
     value: float
     kind: str  # 'min' or 'max'
+
+    # Consecutive same-direction close-to-close candles leading into this pivot.
+    # For a MAX: number of up-closes (close[j] > close[j-1]) immediately before index.
+    # For a MIN: number of down-closes immediately before index.
+    run_before: int = 0
+
+    # Consecutive reversal candles immediately after this pivot.
+    # For a MAX: number of down-closes starting at index+1.
+    # For a MIN: number of up-closes starting at index+1.
+    # None when the extremum is too close to the end of the series.
+    run_after: int | None = None
+
+    # Fraction of the last-N closes strictly above this extremum's value,
+    # keyed by lookback window from PERCENTILE_WINDOWS.
+    # Low value at a MAX => historically rare high (strong resistance).
+    pct_above: dict[int, float] = field(default_factory=dict)
+
+    # Fraction of the last-N closes strictly below this extremum's value,
+    # keyed by lookback window from PERCENTILE_WINDOWS.
+    # Low value at a MIN => historically rare low (strong support).
+    pct_below: dict[int, float] = field(default_factory=dict)
 
 
 def find_local_extrema(
@@ -45,21 +71,20 @@ def find_local_extrema(
 
     Args:
         values: Ordered series (oldest first, newest last).
-        window: Number of bars on each side that must be lower (for max) or
-                higher (for min) than the candidate point.
+        window: Number of bars on each side that must be strictly lower (for max)
+                or higher (for min) than the candidate point.
         min_prominence: Minimum absolute distance between the extremum and the
                         closest neighbour within the window. Use 0 to disable.
 
     Returns:
-        List of Extremum sorted by index.
+        List of Extremum sorted by index, each with run_before, run_after,
+        pct_above, pct_below populated.
     """
     if window < 1:
         raise ValueError(f"window must be >= 1, got {window}")
     if not values:
         return []
-
-    n = len(values)
-    if n < 2 * window + 1:
+    if len(values) < 2 * window + 1:
         return []
 
     if _HAS_NUMPY:
@@ -86,7 +111,100 @@ def find_local_maxima(
 
 
 # ---------------------------------------------------------------------------
-# Internal implementations
+# Secondary metric helpers
+# ---------------------------------------------------------------------------
+
+
+def _run_before(values: list[float], i: int, kind: str) -> int:
+    """Count consecutive same-direction closes immediately before index i."""
+    count = 0
+    j = i - 1
+    while j >= 1:
+        curr, prev = values[j], values[j - 1]
+        if curr is None or prev is None:
+            break
+        if kind == "max":
+            if curr > prev:
+                count += 1
+            else:
+                break
+        else:
+            if curr < prev:
+                count += 1
+            else:
+                break
+        j -= 1
+    return count
+
+
+def _run_after(values: list[float], i: int, kind: str) -> int | None:
+    """Count consecutive reversal closes immediately after index i."""
+    n = len(values)
+    if i + 1 >= n:
+        return None
+    count = 0
+    j = i + 1
+    while j < n:
+        curr, prev = values[j], values[j - 1]
+        if curr is None or prev is None:
+            break
+        if kind == "max":
+            if curr < prev:
+                count += 1
+            else:
+                break
+        else:
+            if curr > prev:
+                count += 1
+            else:
+                break
+        j += 1
+    return count
+
+
+def _pct_bands(
+    values: list[float], i: int, v: float
+) -> tuple[dict[int, float], dict[int, float]]:
+    """
+    For each window in PERCENTILE_WINDOWS, compute the fraction of the last-N
+    closes (before index i) that are strictly above / strictly below v.
+    """
+    pct_above: dict[int, float] = {}
+    pct_below: dict[int, float] = {}
+    for w in PERCENTILE_WINDOWS:
+        start = max(0, i - w)
+        window_vals = [x for x in values[start:i] if x is not None]
+        n_w = len(window_vals)
+        if n_w == 0:
+            pct_above[w] = 0.0
+            pct_below[w] = 0.0
+        else:
+            pct_above[w] = sum(1 for x in window_vals if x > v) / n_w
+            pct_below[w] = sum(1 for x in window_vals if x < v) / n_w
+    return pct_above, pct_below
+
+
+def _pct_bands_numpy(
+    arr: "np.ndarray", i: int, v: float
+) -> tuple[dict[int, float], dict[int, float]]:
+    pct_above: dict[int, float] = {}
+    pct_below: dict[int, float] = {}
+    for w in PERCENTILE_WINDOWS:
+        start = max(0, i - w)
+        segment = arr[start:i]
+        segment = segment[np.isfinite(segment)]
+        n_w = len(segment)
+        if n_w == 0:
+            pct_above[w] = 0.0
+            pct_below[w] = 0.0
+        else:
+            pct_above[w] = float(np.sum(segment > v)) / n_w
+            pct_below[w] = float(np.sum(segment < v)) / n_w
+    return pct_above, pct_below
+
+
+# ---------------------------------------------------------------------------
+# Core implementations
 # ---------------------------------------------------------------------------
 
 
@@ -105,19 +223,34 @@ def _find_extrema_pure(
 
         left = values[i - window : i]
         right = values[i + 1 : i + window + 1]
-        neighbours = left + right
-        neighbours = [x for x in neighbours if x is not None]
+        neighbours = [x for x in left + right if x is not None]
 
         if not neighbours:
             continue
 
+        kind: str | None = None
         if all(v > x for x in neighbours):
             if min_prominence <= 0.0 or (v - max(neighbours)) >= min_prominence:
-                results.append(Extremum(index=i, value=v, kind="max"))
-
+                kind = "max"
         elif all(v < x for x in neighbours):
             if min_prominence <= 0.0 or (min(neighbours) - v) >= min_prominence:
-                results.append(Extremum(index=i, value=v, kind="min"))
+                kind = "min"
+
+        if kind is None:
+            continue
+
+        pct_above, pct_below = _pct_bands(values, i, v)
+        results.append(
+            Extremum(
+                index=i,
+                value=v,
+                kind=kind,
+                run_before=_run_before(values, i, kind),
+                run_after=_run_after(values, i, kind),
+                pct_above=pct_above,
+                pct_below=pct_below,
+            )
+        )
 
     return results
 
@@ -142,12 +275,29 @@ def _find_extrema_numpy(
         if len(neighbourhood) == 0:
             continue
 
+        kind: str | None = None
         if v > neighbourhood.max():
             if min_prominence <= 0.0 or (v - neighbourhood.max()) >= min_prominence:
-                results.append(Extremum(index=i, value=float(v), kind="max"))
-
+                kind = "max"
         elif v < neighbourhood.min():
             if min_prominence <= 0.0 or (neighbourhood.min() - v) >= min_prominence:
-                results.append(Extremum(index=i, value=float(v), kind="min"))
+                kind = "min"
+
+        if kind is None:
+            continue
+
+        fv = float(v)
+        pct_above, pct_below = _pct_bands_numpy(arr, i, fv)
+        results.append(
+            Extremum(
+                index=i,
+                value=fv,
+                kind=kind,
+                run_before=_run_before(values, i, kind),
+                run_after=_run_after(values, i, kind),
+                pct_above=pct_above,
+                pct_below=pct_below,
+            )
+        )
 
     return results
