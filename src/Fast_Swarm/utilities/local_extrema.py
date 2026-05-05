@@ -166,16 +166,24 @@ def find_multi_tf_extrema(
     series_by_tf: dict[str, list[float]],
     window: int = 5,
     min_prominence: float = 0.0,
+    window_by_tf: dict[str, int] | None = None,
 ) -> dict[str, list[Extremum]]:
     """
     Run find_local_extrema independently on each timeframe series.
 
     Args:
         series_by_tf: Mapping of TF label to close series, e.g.
-                      {"1h": [...], "4h": [...], "1d": [...]}.
+                      {"1m": [...], "5m": [...], "15m": [...], "30m": [...],
+                       "1h": [...], "4h": [...], "1d": [...]}.
                       Each series may have a different length.
-        window: Passed through to find_local_extrema for every TF.
+        window: Default window for every TF that is not in window_by_tf.
         min_prominence: Passed through to find_local_extrema for every TF.
+        window_by_tf: Per-TF window overrides. A window=5 on 1m is 5 minutes
+                      of context; the same window=5 on 1d is 5 days — very
+                      different sensitivity. Supply explicit windows for each TF
+                      to control this independently, e.g.
+                      {"1m": 10, "5m": 8, "15m": 6, "30m": 5,
+                       "1h": 5, "4h": 4, "1d": 3}.
 
     Returns:
         {tf_label: [Extremum, ...]} — one list per timeframe, each Extremum
@@ -185,8 +193,9 @@ def find_multi_tf_extrema(
     Index->timestamp alignment across TFs is the caller's responsibility.
     Use MultiTFExtremum to bundle aligned results for a single temporal position.
     """
+    overrides = window_by_tf or {}
     return {
-        label: find_local_extrema(values, window, min_prominence)
+        label: find_local_extrema(values, overrides.get(label, window), min_prominence)
         for label, values in series_by_tf.items()
     }
 
