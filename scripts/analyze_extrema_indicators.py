@@ -214,6 +214,25 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # ---- Rate of change in ATR (volatility expansion/contraction) ----
     df["atr_roc_5"] = df["atr_14_pct"].pct_change(5)
 
+    # ---- LOE lookback (momentum streak, lookahead-free) ----
+    # Signed consecutive same-direction close-to-close run length.
+    # Matches run_before computed by find_local_extrema at the pivot bar.
+    # +N = N ascending closes ending here  -> potential MAX reversal zone
+    # -N = N descending closes ending here -> potential MIN reversal zone
+    # No future bars needed: pure lookback.
+    changes = c.diff().fillna(0.0)
+    sgn = np.sign(changes).astype(int).values
+    _n = len(sgn)
+    streak = np.zeros(_n, dtype=float)
+    for _i in range(1, _n):
+        if sgn[_i] == 0:
+            streak[_i] = 0.0
+        elif sgn[_i] == sgn[_i - 1] and streak[_i - 1] != 0.0:
+            streak[_i] = streak[_i - 1] + sgn[_i]
+        else:
+            streak[_i] = float(sgn[_i])
+    df["loe_lookback"] = streak
+
     # ---- Motion derivatives (exact replication of motion_derivative_service.py) ----
     # velocity = first difference of close (price units per bar)
     # acceleration = second difference (change in velocity per bar)
@@ -312,25 +331,15 @@ def detect_extrema(df: pd.DataFrame, tf: str) -> pd.DataFrame:
 
     rows = []
     ts_list = df["ts"].tolist()
-    n_bars = len(df)
     for ex in raw:
         loe = ex.run_before  # lookahead-safe: run_before only; run_after fills in retrospectively
-        # detection_idx: the bar at which we KNOW this is an extremum in real-time.
-        # Two-sided detection requires DETECTION_WINDOW bars after the pivot, so the
-        # signal cannot fire until DETECTION_WINDOW bars later.  Labelling the pivot
-        # bar (idx) in the indicator matrix would read values not yet observable --
-        # the second form of lookahead after run_after.
-        detection_idx = min(ex.index + DETECTION_WINDOW, n_bars - 1)
         rows.append({
-            "ts":            ts_list[ex.index],
-            "idx":           ex.index,           # actual pivot bar (for reference)
-            "detection_idx": detection_idx,      # bar when signal fires in real-time
-            "kind":          ex.kind,
-            "loe":           loe,
+            "ts":   ts_list[ex.index],
+            "idx":  ex.index,
+            "kind": ex.kind,
+            "loe":  loe,
         })
-    return pd.DataFrame(rows) if rows else pd.DataFrame(
-        columns=["ts", "idx", "detection_idx", "kind", "loe"]
-    )
+    return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["ts", "idx", "kind", "loe"])
 
 
 # -------------------------------------------------------------------------
@@ -353,11 +362,9 @@ def build_feature_matrix(
     if extrema_df.empty:
         return df
 
-    # Index-based join: use detection_idx (= pivot_idx + DETECTION_WINDOW) so that
-    # the indicator values we measure are what a real-time system would observe at
-    # the moment the extremum is first confirmed -- not the pivot bar itself.
+    # Index-based join (extrema carry the bar index)
     for _, row in extrema_df.iterrows():
-        idx = int(row.get("detection_idx", row["idx"]))
+        idx = int(row["idx"])
         if idx >= len(df):
             continue
         if row["kind"] == "max":
