@@ -30,15 +30,36 @@ class LocalExtremum(SQLModel, table=True):
     run_before: int = Field(default=0)
     run_after: int | None = None            # None when too close to series end
 
-    # Number of timeframes where this timestamp is also detected as an extremum.
-    confluence: int = Field(default=1)
+    # min(run_before, run_after) — gates deeper enrichment priority.
+    level_of_extremity: int | None = None
+
+    # Stage 1 — L1 confluence (within a single asset, across timeframes).
+    # largest_tf: the highest TF also showing a reversal at this timestamp.
+    # l1_confluence: count of TFs with reversal within the largest_tf window.
+    largest_tf: str | None = None
+    l1_confluence: int | None = None
+
+    # Stage 2 — slopes and theoretical trade value.
+    # price_distance: next_opposite_extremum.value - this.value (+ = long profit).
+    price_distance: float | None = None
+    price_distance_pct: float | None = None     # price_distance / value
+    next_extremum_id: int | None = None         # soft FK to local_extrema.id
+
+    # Stage 3/4 — cross-asset confluence.
+    # l2_confluence: sum of l1_confluence across all assets at this temporal position.
+    # l3_confluence: l2_confluence * count(assets with l1_confluence > 1).
+    l2_confluence: int | None = None
+    l3_confluence: int | None = None
+
+    # Enrichment pipeline stage reached (0=detected, 1=L1, 2=slopes, 3=L2, 4=L3, 5=full).
+    enrich_stage: int = Field(default=0)
 
     computed_at: datetime = Field(default_factory=datetime.utcnow)
 
 
 class LocalExtremumPct(SQLModel, table=True):
     """
-    Percentile bands — one row per (extremum, src_tf, direction, window).
+    Percentile bands -- one row per (extremum, src_tf, direction, window).
 
     src_tf = parent timeframe  =>  same-TF band (e.g. 4h extremum, 4h candles)
     src_tf = sub-TF label      =>  cross-TF band (e.g. 4h extremum, 30m candles)
@@ -64,10 +85,13 @@ class LocalExtremumPct(SQLModel, table=True):
 
 class LocalExtremumSlope(SQLModel, table=True):
     """
-    Linear regression slopes — one row per (extremum, direction, window).
+    Linear regression slopes -- one row per (extremum, direction, window).
 
     slope is the OLS slope normalized by the extremum value (%/candle),
     making it comparable across assets and price levels.
+
+    r_squared measures goodness of fit; values near 1.0 indicate a clean
+    linear trend; near 0 indicates choppy / random movement.
 
     Positive slope_before + negative slope_after => classic MAX reversal.
     Large |slope| at small window => sharp move; at large window => sustained trend.
@@ -80,3 +104,4 @@ class LocalExtremumSlope(SQLModel, table=True):
     direction: str = Field(primary_key=True)    # 'before' | 'after'
     window: int = Field(primary_key=True)       # power of 2
     slope: float
+    r_squared: float | None = None

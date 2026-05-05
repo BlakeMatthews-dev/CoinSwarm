@@ -6,15 +6,14 @@ Single-TF:
                        pct_windows=None, slope_windows=None)
 
     Returns list[Extremum], each carrying:
-      run_before   -- consecutive same-direction closes leading into the pivot
-      run_after    -- consecutive reversal closes immediately out of the pivot
-      pct_before   -- PctContext(above, below) over same-TF bars before pivot
-      pct_after    -- PctContext(above, below) over same-TF bars after pivot
-      slope_before -- {window: normalized linear slope of N bars before}
-      slope_after  -- {window: normalized linear slope of N bars after}
-
-    pct windows and slope windows default to PERCENTILE_WINDOWS /
-    SLOPE_WINDOWS but can be overridden per call.
+      run_before      -- consecutive same-direction closes leading into the pivot
+      run_after       -- consecutive reversal closes immediately out of the pivot
+      pct_before      -- PctContext(above, below) over same-TF bars before pivot
+      pct_after       -- PctContext(above, below) over same-TF bars after pivot
+      slope_before    -- {window: normalized linear slope of N bars before}
+      slope_after     -- {window: normalized linear slope of N bars after}
+      r2_before       -- {window: R-squared of slope fit, N bars before}
+      r2_after        -- {window: R-squared of slope fit, N bars after}
 
 Multi-TF:
     find_multi_tf_extrema(series_by_tf, tf_minutes, ...)
@@ -130,6 +129,10 @@ class Extremum:
     # normalized by the extremum value (%/candle). Keyed by bar count.
     slope_before: dict[int, float] = field(default_factory=dict)
     slope_after: dict[int, float] = field(default_factory=dict)
+
+    # R-squared of the OLS fit for each window. 1.0 = clean trend, 0 = noise.
+    r2_before: dict[int, float] = field(default_factory=dict)
+    r2_after: dict[int, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -428,57 +431,96 @@ def _pct_context_both_numpy(
     return PctContext(above=b_above, below=b_below), PctContext(above=a_above, below=a_below)
 
 
-def _linslope_pure(segment: list[float]) -> float:
+def _linreg_pure(segment: list[float]) -> tuple[float, float]:
+    """Return (normalized_slope, r_squared) for segment."""
     n = len(segment)
     if n < 2:
-        return 0.0
+        return 0.0, 0.0
     mean_y = sum(segment) / n
     if mean_y == 0.0:
-        return 0.0
+        return 0.0, 0.0
     mean_x = (n - 1) / 2.0
-    num = sum((idx - mean_x) * (y - mean_y) for idx, y in enumerate(segment))
-    den = sum((idx - mean_x) ** 2 for idx in range(n))
-    raw = num / den if den > 0.0 else 0.0
-    return raw / mean_y
+    ss_xx = sum((idx - mean_x) ** 2 for idx in range(n))
+    if ss_xx == 0.0:
+        return 0.0, 1.0
+    ss_xy = sum((idx - mean_x) * (y - mean_y) for idx, y in enumerate(segment))
+    raw_slope = ss_xy / ss_xx
+    norm_slope = raw_slope / mean_y
+
+    # R-squared
+    ss_tot = sum((y - mean_y) ** 2 for y in segment)
+    if ss_tot == 0.0:
+        r2 = 1.0
+    else:
+        y_pred = [mean_y + raw_slope * (idx - mean_x) for idx in range(n)]
+        ss_res = sum((y - yp) ** 2 for y, yp in zip(segment, y_pred))
+        r2 = max(0.0, 1.0 - ss_res / ss_tot)
+
+    return norm_slope, r2
 
 
 def _slopes(
     values: list[float], i: int, windows: tuple[int, ...]
-) -> tuple[dict[int, float], dict[int, float]]:
+) -> tuple[dict[int, float], dict[int, float], dict[int, float], dict[int, float]]:
+    """Return (slope_before, slope_after, r2_before, r2_after)."""
     n = len(values)
     slope_before: dict[int, float] = {}
     slope_after: dict[int, float] = {}
+    r2_before: dict[int, float] = {}
+    r2_after: dict[int, float] = {}
     for w in windows:
         before = [x for x in values[max(0, i - w) : i] if x is not None]
-        slope_before[w] = _linslope_pure(before) if before else 0.0
+        s, r2 = _linreg_pure(before) if before else (0.0, 0.0)
+        slope_before[w] = s
+        r2_before[w] = r2
+
         after = [x for x in values[i + 1 : min(n, i + 1 + w)] if x is not None]
-        slope_after[w] = _linslope_pure(after) if after else 0.0
-    return slope_before, slope_after
+        s, r2 = _linreg_pure(after) if after else (0.0, 0.0)
+        slope_after[w] = s
+        r2_after[w] = r2
+    return slope_before, slope_after, r2_before, r2_after
 
 
-def _linslope_numpy(seg: "np.ndarray") -> float:
+def _linreg_numpy(seg: "np.ndarray") -> tuple[float, float]:
+    """Return (normalized_slope, r_squared) using numpy polyfit."""
     seg = seg[np.isfinite(seg)]
     n = len(seg)
     if n < 2:
-        return 0.0
-    mean_y = seg.mean()
+        return 0.0, 0.0
+    mean_y = float(seg.mean())
     if mean_y == 0.0:
-        return 0.0
+        return 0.0, 0.0
     x = np.arange(n, dtype=float)
-    raw = float(np.polyfit(x, seg, 1)[0])
-    return raw / float(mean_y)
+    coeffs = np.polyfit(x, seg, 1)
+    raw_slope = float(coeffs[0])
+    norm_slope = raw_slope / mean_y
+
+    # R-squared
+    y_pred = np.polyval(coeffs, x)
+    ss_res = float(np.sum((seg - y_pred) ** 2))
+    ss_tot = float(np.sum((seg - mean_y) ** 2))
+    r2 = max(0.0, 1.0 - ss_res / ss_tot) if ss_tot > 0.0 else 1.0
+
+    return norm_slope, r2
 
 
 def _slopes_numpy(
     arr: "np.ndarray", i: int, windows: tuple[int, ...]
-) -> tuple[dict[int, float], dict[int, float]]:
+) -> tuple[dict[int, float], dict[int, float], dict[int, float], dict[int, float]]:
+    """Return (slope_before, slope_after, r2_before, r2_after)."""
     n = len(arr)
     slope_before: dict[int, float] = {}
     slope_after: dict[int, float] = {}
+    r2_before: dict[int, float] = {}
+    r2_after: dict[int, float] = {}
     for w in windows:
-        slope_before[w] = _linslope_numpy(arr[max(0, i - w) : i])
-        slope_after[w] = _linslope_numpy(arr[i + 1 : min(n, i + 1 + w)])
-    return slope_before, slope_after
+        s, r2 = _linreg_numpy(arr[max(0, i - w) : i])
+        slope_before[w] = s
+        r2_before[w] = r2
+        s, r2 = _linreg_numpy(arr[i + 1 : min(n, i + 1 + w)])
+        slope_after[w] = s
+        r2_after[w] = r2
+    return slope_before, slope_after, r2_before, r2_after
 
 
 # ---------------------------------------------------------------------------
@@ -520,7 +562,7 @@ def _find_extrema_pure(
             continue
 
         pct_before, pct_after = _pct_context_both(values, i, v, pct_windows)
-        slope_before, slope_after = _slopes(values, i, slope_windows)
+        sb, sa, r2b, r2a = _slopes(values, i, slope_windows)
         results.append(
             Extremum(
                 index=i,
@@ -530,8 +572,10 @@ def _find_extrema_pure(
                 run_after=_run_after(values, i, kind),
                 pct_before=pct_before,
                 pct_after=pct_after,
-                slope_before=slope_before,
-                slope_after=slope_after,
+                slope_before=sb,
+                slope_after=sa,
+                r2_before=r2b,
+                r2_after=r2a,
             )
         )
 
@@ -573,7 +617,7 @@ def _find_extrema_numpy(
 
         fv = float(v)
         pct_before, pct_after = _pct_context_both_numpy(arr, i, fv, pct_windows)
-        slope_before, slope_after = _slopes_numpy(arr, i, slope_windows)
+        sb, sa, r2b, r2a = _slopes_numpy(arr, i, slope_windows)
         results.append(
             Extremum(
                 index=i,
@@ -583,8 +627,10 @@ def _find_extrema_numpy(
                 run_after=_run_after(values, i, kind),
                 pct_before=pct_before,
                 pct_after=pct_after,
-                slope_before=slope_before,
-                slope_after=slope_after,
+                slope_before=sb,
+                slope_after=sa,
+                r2_before=r2b,
+                r2_after=r2a,
             )
         )
 
