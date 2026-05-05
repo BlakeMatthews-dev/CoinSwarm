@@ -3,7 +3,7 @@ backtest_pivot_strategy.py -- pivot strategy backtest, 1y of 1h data, $10k per a
 
 Strategy rules (no lookahead -- all decisions at detection bar close):
   BUY:  MIN extremum + LoE >= threshold + stoch_k_5 < 25 + L1 confluence + no DEFENSIVE
-  SELL: MAX extremum + LoE >= threshold + stoch_k_5 > 75 + L1 confluence  OR  trailing stop
+  SELL: trailing stop only -- MAX signal tightens the stop, never exits immediately
   SIZE: regime_cap * vol_factor * cash
         regime_cap: AGGRESSIVE trigger -> 0.90  |  neither -> 0.65  |  DEFENSIVE -> 0.00
         vol_factor: vol_ratio_5 < 0.7 -> 0.25  |  0.7-1.3 -> 0.65  |  > 1.3 -> 1.00
@@ -62,7 +62,7 @@ except ImportError:
 # Config
 # ---------------------------------------------------------------------------
 
-ASSETS = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD"}
+ASSETS = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD", "MSTR": "MSTR", "TSLA": "TSLA"}
 PERIOD = "1y"
 INTERVAL_PRIMARY = "1h"
 MULTI_TF = {
@@ -78,6 +78,12 @@ STOCH_BUY  = 25.0
 STOCH_SELL = 75.0
 SLIPPAGE   = 0.001
 STARTING_CAPITAL = 10_000.0
+
+# ATR trailing stop: stop = hwm - N * ATR(14)
+# Base multiplier (wide -- lets profits run in volatile moves)
+ATR_BASE   = 3.0
+# Tightening multipliers tested when MAX signal fires
+ATR_LEVELS = [1.5, 2.0, 2.5]
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +115,7 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     dm_pos = dm_pos_raw.where((dm_pos_raw > dm_neg_raw) & (dm_pos_raw > 0), 0.0)
     dm_neg = dm_neg_raw.where((dm_neg_raw > dm_pos_raw) & (dm_neg_raw > 0), 0.0)
     atr14  = _ewm_rma(tr, 14)
+    df["atr_14"] = atr14   # exposed for trailing stop
     di_pos = 100.0 * _ewm_rma(dm_pos, 14) / atr14.replace(0.0, np.nan)
     di_neg = 100.0 * _ewm_rma(dm_neg, 14) / atr14.replace(0.0, np.nan)
     dx     = 100.0 * (di_pos - di_neg).abs() / (di_pos + di_neg).replace(0.0, np.nan)
@@ -281,21 +288,26 @@ def run_backtest(
     other_tf_extrema: dict[str, list[dict]],
     min_loe: int,
     min_l1: int,
+    atr_tight: float = 2.0,
 ) -> dict:
     df = compute_indicators(df_1h.copy()).reset_index(drop=True)
     buy_map, sell_map, min_pivot_map = build_signal_maps(df, other_tf_extrema, min_loe, min_l1)
 
     close   = df["close"].values.astype(float)
+    atr_arr = df["atr_14"].values.astype(float)
     vol_arr = df["vol_ratio_5"].values.astype(float)
     def_arr = df["defensive_trigger"].values.astype(int)
     agg_arr = df["aggressive_trigger"].values.astype(int)
     n = len(df)
 
     cash = STARTING_CAPITAL
-    pos_units = 0.0
+    pos_units   = 0.0
     entry_price = 0.0
-    trailing_stop: float | None = None
-    last_min_val:  float | None = None
+    hwm         = 0.0     # high-water-mark (highest close since entry)
+    atr_mult    = ATR_BASE  # current ATR multiplier -- tightens on MAX signal
+    stop_val    = 0.0     # absolute stop price (ratcheted up only)
+    in_position = False
+    last_min_val: float | None = None
 
     trades: list[dict] = []
     equity_curve = np.full(n, np.nan)
@@ -309,33 +321,42 @@ def run_backtest(
         is_defensive  = bool(def_arr[i])
         is_aggressive = bool(agg_arr[i])
 
+        # Track structural support floor (any confirmed MIN extremum)
         if i in min_pivot_map:
             last_min_val = min_pivot_map[i]
 
-        if is_defensive and pos_units > 0.0 and trailing_stop is None and last_min_val is not None:
-            trailing_stop = last_min_val
-        if not is_defensive and trailing_stop is not None:
-            trailing_stop = None
+        if in_position:
+            # Ratchet high-water-mark
+            if price > hwm:
+                hwm = price
+            # ATR for this bar (fall back to 1% of price if NaN -- equity gaps)
+            atr = atr_arr[i] if not np.isnan(atr_arr[i]) and atr_arr[i] > 0 else price * 0.01
+            # Stop = hwm - atr_mult * ATR  (widens in volatile markets, tightens in quiet ones)
+            stop_from_atr = hwm - atr_mult * atr
 
-        exited = False
+            # DEFENSIVE: also apply structural support floor
+            if is_defensive and last_min_val is not None:
+                stop_val = max(stop_val, last_min_val, stop_from_atr)
+            else:
+                stop_val = max(stop_val, stop_from_atr)
 
-        if trailing_stop is not None and pos_units > 0.0 and price <= trailing_stop:
-            exit_px  = price * (1.0 - SLIPPAGE)
-            proceeds = pos_units * exit_px
-            trades.append({"kind": "SELL_STOP", "bar": i, "price": exit_px,
-                           "units": pos_units, "pnl": proceeds - pos_units * entry_price})
-            cash += proceeds;  pos_units = 0.0;  trailing_stop = None
-            exited = True
+            # MAX signal: tighten ATR multiplier going forward
+            if i in sell_map:
+                atr_mult = min(atr_mult, atr_tight)
+                stop_val = max(stop_val, hwm - atr_tight * atr)
 
-        if not exited and i in sell_map and pos_units > 0.0:
-            exit_px  = price * (1.0 - SLIPPAGE)
-            proceeds = pos_units * exit_px
-            trades.append({"kind": "SELL_SIGNAL", "bar": i, "price": exit_px,
-                           "units": pos_units, "pnl": proceeds - pos_units * entry_price})
-            cash += proceeds;  pos_units = 0.0;  trailing_stop = None
-            exited = True
+            # Check stop hit
+            if price <= stop_val:
+                exit_px  = price * (1.0 - SLIPPAGE)
+                proceeds = pos_units * exit_px
+                kind = "SELL_DEF" if is_defensive else ("SELL_SIG" if i in sell_map else "SELL_TRAIL")
+                trades.append({"kind": kind, "bar": i, "price": exit_px,
+                               "units": pos_units, "pnl": proceeds - pos_units * entry_price})
+                cash += proceeds
+                pos_units = 0.0;  in_position = False
+                hwm = 0.0;  stop_val = 0.0;  atr_mult = ATR_BASE
 
-        if i in buy_map and pos_units == 0.0 and not is_defensive:
+        if not in_position and i in buy_map and not is_defensive:
             regime_cap = 0.90 if is_aggressive else 0.65
             vf    = _vol_factor(vol_arr[i])
             spend = cash * regime_cap * vf
@@ -345,14 +366,18 @@ def run_backtest(
                 cash       -= spend
                 pos_units   = units
                 entry_price = entry_px
-                trailing_stop = None
+                atr0 = atr_arr[i] if not np.isnan(atr_arr[i]) and atr_arr[i] > 0 else price * 0.01
+                in_position = True
+                hwm         = price
+                atr_mult    = ATR_BASE
+                stop_val    = price - ATR_BASE * atr0
                 trades.append({"kind": "BUY", "bar": i, "price": entry_px,
                                "units": units, "pnl": 0.0,
                                "regime_cap": regime_cap, "vol_factor": vf})
 
         equity_curve[i] = cash + pos_units * price
 
-    if pos_units > 0.0:
+    if in_position and pos_units > 0.0:
         last_valid = next((close[j] for j in range(n - 1, -1, -1) if not np.isnan(close[j])), entry_price)
         exit_px  = last_valid * (1.0 - SLIPPAGE)
         proceeds = pos_units * exit_px
@@ -361,7 +386,7 @@ def run_backtest(
         cash += proceeds;  pos_units = 0.0;  equity_curve[n - 1] = cash
 
     final_eq = cash
-    sells = [t for t in trades if t["kind"].startswith("SELL")]
+    sells = [t for t in trades if t["kind"].startswith("SELL") or t["kind"] in ("SELL_DEF","SELL_SIG","SELL_TRAIL")]
     wins  = [t for t in sells if t["pnl"] > 0.0]
 
     valid_eq = equity_curve[~np.isnan(equity_curve)]
@@ -398,7 +423,7 @@ def main() -> None:
     print("  PIVOT STRATEGY BACKTEST  --  multi-TF confluence")
     print(f"  Period: {PERIOD}  |  Primary TF: {INTERVAL_PRIMARY}  |  Higher TFs: 4h, 1d")
     print(f"  BUY:  MIN  LoE >= X  +  L1 confluence >= Y  +  stoch_k_5 < {STOCH_BUY}  + no DEFENSIVE")
-    print(f"  SELL: MAX  LoE >= X  +  L1 confluence >= Y  +  stoch_k_5 > {STOCH_SELL}  OR  trailing stop")
+    print(f"  SELL: ATR trailing stop -- stop = hwm - N*ATR(14), base N={ATR_BASE}, tightens on MAX signal")
     print(f"  Sizing: regime_cap x vol_factor x cash   slippage: {SLIPPAGE*100:.1f}%/side")
     print(sep)
 
