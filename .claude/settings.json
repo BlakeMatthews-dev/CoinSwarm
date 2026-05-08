@@ -40,17 +40,6 @@
         ]
       }
     ],
-    "PreToolUse": [
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python c:\\fast_swarm\\.claude\\scripts\\check-file-lock.py \"$FILE_PATH\""
-          }
-        ]
-      }
-    ],
     "PostToolUse": [
       {
         "matcher": "TodoWrite",
