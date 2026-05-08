@@ -168,10 +168,13 @@ except ImportError:
 # =============================================================================
 
 TRADING_COSTS = {
-    "tier1": {"slippage_bps": 1, "spread_bps": 2, "fee_bps": 10},  # BTC, ETH
-    "tier2": {"slippage_bps": 3, "spread_bps": 5, "fee_bps": 10},  # SOL, BNB, XRP
-    "tier3": {"slippage_bps": 5, "spread_bps": 10, "fee_bps": 10},  # DOT, LINK
-    "tier4": {"slippage_bps": 10, "spread_bps": 20, "fee_bps": 15},  # Small caps
+    # Aligned with paper trading: FEE_PCT=0.075%/side (7.5 bps), SLIPPAGE_PCT=0.02%/side (2 bps)
+    # Round-trip formula: (slippage_bps + spread_bps + fee_bps) * 2 / 100 -> pct
+    # Tier1 target: (2 + 0 + 7.5) * 2 / 100 = 0.19% round-trip (19 bps) -- matches paper trading
+    "tier1": {"slippage_bps": 2, "spread_bps": 0, "fee_bps": 7.5},  # BTC, ETH -- 19 bps round-trip
+    "tier2": {"slippage_bps": 3, "spread_bps": 5, "fee_bps": 7.5},  # SOL, BNB, XRP -- 31 bps round-trip
+    "tier3": {"slippage_bps": 5, "spread_bps": 10, "fee_bps": 7.5},  # DOT, LINK -- 45 bps round-trip
+    "tier4": {"slippage_bps": 10, "spread_bps": 20, "fee_bps": 10},  # Small caps -- 80 bps round-trip
 }
 
 TIER1_ASSETS = {"BTC", "ETH"}
