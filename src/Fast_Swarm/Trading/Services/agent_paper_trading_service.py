@@ -621,14 +621,13 @@ class AgentPaperTradingService:
 
             # Weighted confidence sum: each condition contributes 1/N scaled by
             # logarithmic depth past threshold. Total must exceed 0.3 to trigger.
-            _PAPER_MATCH_THRESHOLD = 0.6
 
             if entry_conditions:
                 try:
                     entry_result = evaluate_conditions(
                         entry_conditions,
                         candle_data,
-                        match_threshold=_PAPER_MATCH_THRESHOLD,
+                        match_threshold=agent.traits.get("min_threshold", 0.3),
                     )
                     if entry_result.matched:
                         if direction == "long":
@@ -643,7 +642,7 @@ class AgentPaperTradingService:
                     exit_result = evaluate_conditions(
                         exit_conditions,
                         candle_data,
-                        match_threshold=_PAPER_MATCH_THRESHOLD,
+                        match_threshold=agent.traits.get("min_threshold", 0.3),
                     )
                     if exit_result.matched:
                         close_votes += weight * exit_result.confidence

@@ -778,7 +778,7 @@ class LocalBacktestEngine:
             if not entry_conditions:
                 continue
 
-            result = evaluate_conditions(entry_conditions, indicators, match_threshold=0.6)
+            result = evaluate_conditions(entry_conditions, indicators, match_threshold=traits.min_threshold)
 
             if result.matched and result.confidence > best_confidence:
                 best_confidence = result.confidence
@@ -965,7 +965,7 @@ class LocalBacktestEngine:
                     "timeout_bars",  # New format
                 ]
                 if exit_conditions and not any(k in exit_conditions for k in param_keys):
-                    result = evaluate_conditions(exit_conditions, indicators, match_threshold=0.6)
+                    result = evaluate_conditions(exit_conditions, indicators, match_threshold=config.min_confidence)
                     if result.matched:
                         return True, "condition"
 
