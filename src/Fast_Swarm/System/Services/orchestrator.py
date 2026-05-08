@@ -91,7 +91,8 @@ class BacktestOrchestrator:
     AGENTS_COMMIT_EVERY = 5  # DR 2026-04-06: commit every N agents to bound transaction size
     WINDOWS_PER_BATCH = 1  # Windows to load per batch (1 = test one at a time)
     WINDOWS_BEFORE_EVOLUTION = 50  # Test this many windows before evolution/discovery
-    PARALLEL_TESTS = 1  # DR 2026-04-06: serialized — sharing one AsyncSession across coroutines was the cause of the 2026-04-02 stall
+    PARALLEL_TESTS = 8  # Safe: test_one_pattern is pure asyncio.to_thread computation; DB session only touched in write batch after gather
+    PARALLEL_AGENTS = 5  # Safe: each agent gets its own AsyncSession (DR 2026-04-06); semaphore bounds DB connection pressure
     COOLDOWN_SECONDS = 60  # Pause between cycles
     MAX_CONSECUTIVE_ERRORS = 3  # Stop after this many errors
 
@@ -555,14 +556,13 @@ class BacktestOrchestrator:
             print("[Orchestrator] No agents to test")
             return
 
-        # DR 2026-04-06: serialized + per-agent session. The original code ran
-        # 8 coroutines against the same AsyncSession and committed all dirty
-        # agents in one final flush, which crashed the connection on
-        # 2026-04-02 with `OperationalError: server closed the connection
-        # unexpectedly`. Each agent now runs in its own AsyncSession so that
-        # one bad write or connection reset cannot poison the rest of the
-        # phase. Agent IDs are pulled out before the loop to avoid lazy
-        # attribute reloads against an expired session.
+        # DR 2026-04-06: per-agent session isolation — each agent gets its own
+        # AsyncSession so one bad write cannot poison the rest of the phase.
+        # Agent IDs are pulled out before the loop to avoid lazy attribute
+        # reloads against an expired session.
+        # DR 2026-05-08: parallelised via asyncio.gather + Semaphore(PARALLEL_AGENTS).
+        # Safe because isolation is per-session, not per-phase. AGENT_TIMEOUT_SECONDS
+        # is now actually enforced (was defined but never wired up before).
         from sqlalchemy.exc import DBAPIError, OperationalError
         from sqlmodel import select as _sm_select
 
@@ -572,33 +572,41 @@ class BacktestOrchestrator:
 
         agent_id_list = [a.agent_id for a in agents]
         service = AgentBacktestService()
+        semaphore = asyncio.Semaphore(self.PARALLEL_AGENTS)
 
-        for agent_id in agent_id_list:
-            if not self._running:
-                break
-            try:
-                async with async_session_maker() as agent_session:
-                    fetched = (
-                        (await agent_session.execute(_sm_select(_Agent).where(_Agent.agent_id == agent_id)))
-                        .scalars()
-                        .first()
-                    )
-                    if fetched is None:
-                        continue
-                    await service.backtest_agent_on_windows(
-                        agent_session,
-                        fetched,
-                        self._current_windows,
-                        preloaded_candles=self._preloaded_candles,
-                    )
-                    await agent_session.commit()
-                self.state.agents_tested += 1
-            except (OperationalError, DBAPIError) as e:
-                print(f"[Orchestrator] DB error testing agent {agent_id}: {type(e).__name__}: {e}")
-                continue
-            except Exception as e:
-                print(f"[Orchestrator] Error testing agent {agent_id}: {type(e).__name__}: {e}")
-                continue
+        async def test_one_agent(agent_id: str):
+            async with semaphore:
+                if not self._running:
+                    return
+                try:
+                    async with async_session_maker() as agent_session:
+                        fetched = (
+                            (await agent_session.execute(_sm_select(_Agent).where(_Agent.agent_id == agent_id)))
+                            .scalars()
+                            .first()
+                        )
+                        if fetched is None:
+                            return
+                        await asyncio.wait_for(
+                            service.backtest_agent_on_windows(
+                                agent_session,
+                                fetched,
+                                self._current_windows,
+                                preloaded_candles=self._preloaded_candles,
+                            ),
+                            timeout=self.AGENT_TIMEOUT_SECONDS,
+                        )
+                        await agent_session.commit()
+                    self.state.agents_tested += 1
+                except TimeoutError:
+                    self.state.agents_skipped_timeout += 1
+                    print(f"[Orchestrator] TIMEOUT: Agent {agent_id} exceeded {self.AGENT_TIMEOUT_SECONDS}s")
+                except (OperationalError, DBAPIError) as e:
+                    print(f"[Orchestrator] DB error testing agent {agent_id}: {type(e).__name__}: {e}")
+                except Exception as e:
+                    print(f"[Orchestrator] Error testing agent {agent_id}: {type(e).__name__}: {e}")
+
+        await asyncio.gather(*[test_one_agent(aid) for aid in agent_id_list])
 
         print(f"[Orchestrator] Tested {self.state.agents_tested}/{self.state.agents_total} agents")
 
