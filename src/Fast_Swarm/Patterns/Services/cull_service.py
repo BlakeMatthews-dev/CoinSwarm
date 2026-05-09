@@ -41,6 +41,11 @@ ADAPTIVE_CULL_HIGH_ANCHOR_PCT = float(os.getenv("PATTERN_CULL_HIGH_PCT", "0.30")
 # and would otherwise be wiped out before they ever got tested.
 ADAPTIVE_CULL_MIN_RUNS = int(os.getenv("PATTERN_CULL_MIN_RUNS", "5"))
 
+# Minimum lifetime trades before a pattern is eligible for culling.
+# Patterns below this threshold may score well from crash sit-out windows
+# but have never actually fired a signal — not comparable to traded patterns.
+PATTERN_CULL_MIN_TRADES = int(os.getenv("PATTERN_CULL_MIN_TRADES", "20"))
+
 
 def compute_adaptive_cull_percentile(total_active: int) -> float:
     """
@@ -78,6 +83,7 @@ class PatternCullService:
         cull_percentile: float = 0.3,
         min_population: int = 20,
         min_total_runs: int = 0,
+        min_total_trades: int = 0,
     ) -> dict:
         """
         Cull the bottom X% of eligible patterns by fitness.
@@ -114,7 +120,11 @@ class PatternCullService:
             }
 
         # Subset eligible for cull: enough backtest runs to be judged.
-        eligible = [p for p in all_active if (p.total_runs or 0) >= min_total_runs]
+        eligible = [
+            p for p in all_active
+            if (p.total_runs or 0) >= min_total_runs
+            and (p.total_trades or 0) >= min_total_trades
+        ]
         eligible_count = len(eligible)
 
         # Cull count is a fraction of total active (user spec), bounded by:
@@ -165,6 +175,7 @@ class PatternCullService:
             "eligible_for_cull": eligible_count,
             "cull_percentile": cull_percentile,
             "min_total_runs": min_total_runs,
+            "min_total_trades": min_total_trades,
             "lowest_culled_fitness": (patterns_to_cull[-1].fitness_score if patterns_to_cull else None),
             "lowest_survivor_fitness": survivor_threshold,
         }
@@ -207,6 +218,7 @@ class PatternCullService:
             cull_percentile=cull_pct,
             min_population=ADAPTIVE_CULL_FLOOR,
             min_total_runs=ADAPTIVE_CULL_MIN_RUNS,
+            min_total_trades=PATTERN_CULL_MIN_TRADES,
         )
 
     async def detect_decay(
