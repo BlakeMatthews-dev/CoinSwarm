@@ -67,6 +67,8 @@ class EvolutionCycleService:
         self.agent_backtest = AgentBacktestService()
         self.agent_cull = AgentCullService()
         self.agent_ranking = AgentRankingService()
+        from collections import deque
+        self._fitness_history: deque = deque(maxlen=10)
         # DR 2026-04-08: removed self.pattern_backtest = PatternBacktestService()
         # along with the import. The dead run_pattern_cycle method that was its
         # only consumer has also been removed below.
@@ -292,6 +294,23 @@ class EvolutionCycleService:
             "top_fitness": float(rankings[0]["fitness_score"]) if rankings else 0,
             "avg_fitness": sum(float(r["fitness_score"] or 0) for r in rankings) / len(rankings) if rankings else 0,
         }
+
+        # Convergence monitoring: rolling 10-cycle fitness history
+        avg_fitness = results["phases"]["rank"]["avg_fitness"]
+        self._fitness_history.append(avg_fitness)
+        if len(self._fitness_history) == 10:
+            import statistics
+            convergence_std = statistics.stdev(self._fitness_history)
+            trend = list(self._fitness_history)[-1] - list(self._fitness_history)[0]
+            print(
+                f"[EvolutionCycle] 10-cycle fitness: avg={avg_fitness:.2f}, "
+                f"std={convergence_std:.3f}, trend={trend:+.2f}"
+            )
+            if convergence_std < 0.5:
+                print(
+                    f"[EvolutionCycle] WARNING: Population converged "
+                    f"(std={convergence_std:.3f}) — consider pattern injection or mutation rate increase"
+                )
 
         # Phase 2.5: Level increment for top 10 agents (+2 levels each)
         # This rewards consistently high performers regardless of reproduction
