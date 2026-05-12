@@ -10,3 +10,4 @@ from .market_data_models import (
     Ticker,
 )
 from .sentiment_models import BtcDominance, FearGreedIndex, FundingRate, MarketSentiment
+from .extrema_models import LocalExtremum, LocalExtremumPct, LocalExtremumSlope
