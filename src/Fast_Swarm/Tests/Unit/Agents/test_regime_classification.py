@@ -11,9 +11,58 @@ import pandas as pd
 import pytest
 
 from Fast_Swarm.Agents.Services.backtest_service import (
+    build_fitness_by_regime,
     classify_window_regime,
     compute_window_benchmark_pct,
 )
+
+
+# --------------------------------------------------- per-regime aggregation
+def _w(regime, trades, fitness, **over):
+    base = {
+        "regime": regime,
+        "trades": trades,
+        "fitness": fitness,
+        "win_rate": 0.5,
+        "sharpe": 1.0,
+        "sortino": 1.0,
+        "calmar": 1.0,
+        "max_drawdown": 10.0,
+        "roi": 5.0,
+    }
+    base.update(over)
+    return base
+
+
+def test_fitness_by_regime_groups_and_trade_weights():
+    # two bull windows (3 + 7 trades) -> trade-weighted fitness
+    wm = [_w("bull", 3, 30.0), _w("bull", 7, 100.0), _w("bear", 6, 40.0)]
+    fbr = build_fitness_by_regime(wm)
+    assert set(fbr) == {"bull", "bear"}
+    assert fbr["bull"]["trades"] == 10
+    # (30*3 + 100*7)/10 = 79
+    assert fbr["bull"]["fitness"] == pytest.approx(79.0)
+
+
+def test_regime_below_min_trades_excluded():
+    # bull has only 4 trades (< default 5) -> dropped
+    fbr = build_fitness_by_regime([_w("bull", 4, 90.0), _w("bear", 5, 50.0)])
+    assert "bull" not in fbr
+    assert "bear" in fbr
+
+
+def test_tolerates_max_drawdown_pct_key():
+    # orchestrator-path windows use 'max_drawdown_pct'; helper must accept it
+    w = _w("sideways", 6, 60.0)
+    del w["max_drawdown"]
+    w["max_drawdown_pct"] = 12.0
+    fbr = build_fitness_by_regime([w])
+    assert fbr["sideways"]["max_drawdown"] == 12.0
+
+
+def test_no_random_key_from_canonical_windows():
+    fbr = build_fitness_by_regime([_w("bull", 6, 60.0), _w("sideways", 6, 50.0)])
+    assert "random" not in fbr
 
 
 # ------------------------------------------------------------- regime taxonomy

@@ -74,6 +74,36 @@ def compute_window_benchmark_pct(candles_df, start_ts, end_ts) -> float:
     return 0.0
 
 
+def build_fitness_by_regime(window_metrics: list[dict], min_regime_trades: int = 5) -> dict[str, dict]:
+    """Aggregate per-window metrics into a per-regime fitness dict.
+
+    Shared by BOTH agent-backtest paths so fitness_by_regime is built ONE way
+    from the (now canonical) per-window regimes. A regime needs >= min_regime_
+    trades total to be included (statistical significance). Tolerant of the two
+    paths' slightly different window-dict keys (max_drawdown vs max_drawdown_pct).
+    """
+    fbr: dict[str, dict] = {}
+    for regime in {w["regime"] for w in window_metrics}:
+        rws = [w for w in window_metrics if w["regime"] == regime and (w.get("trades") or 0) > 0]
+        total = sum(w["trades"] for w in rws)
+        if total < min_regime_trades:
+            continue
+        sharpe_w = [w["sharpe"] for w in rws if w.get("sharpe") is not None]
+        sortino_w = [w["sortino"] for w in rws if w.get("sortino") is not None]
+        calmar_w = [w["calmar"] for w in rws if w.get("calmar") is not None]
+        fbr[regime] = {
+            "fitness": sum(w["fitness"] * w["trades"] for w in rws) / total,
+            "trades": total,
+            "win_rate": sum((w.get("win_rate") or 0) * w["trades"] for w in rws) / total,
+            "sharpe": sum(sharpe_w) / len(sharpe_w) if sharpe_w else None,
+            "sortino": sum(sortino_w) / len(sortino_w) if sortino_w else None,
+            "calmar": sum(calmar_w) / len(calmar_w) if calmar_w else None,
+            "max_drawdown": max((w.get("max_drawdown") or w.get("max_drawdown_pct") or 0) for w in rws),
+            "roi": sum((w.get("roi") or 0.0) * w["trades"] for w in rws) / total,
+        }
+    return fbr
+
+
 def build_agent_run_rows(agent_id: str, window_metrics: list[dict], source: str = "agent_backtest") -> list[dict]:
     """Map enriched per-window metrics to ``agent_backtest_runs`` row dicts.
 
@@ -753,29 +783,8 @@ class AgentBacktestService:
 
                 # AGGREGATE by regime: group window metrics, average
                 # NOW INCLUDES: sortino, calmar, max_drawdown per regime
-                fitness_by_regime = {}
+                fitness_by_regime = build_fitness_by_regime(window_metrics)
                 unique_regimes = {w["regime"] for w in window_metrics}
-                for regime in unique_regimes:
-                    regime_windows = [w for w in window_metrics if w["regime"] == regime and w["trades"] > 0]
-                    regime_trades = sum(w["trades"] for w in regime_windows)
-                    if regime_trades >= 5:  # Minimum for statistical significance
-                        regime_total = sum(w["trades"] for w in regime_windows)
-                        # Compute averages for ratio metrics
-                        sharpe_wins = [w for w in regime_windows if w.get("sharpe") is not None]
-                        sortino_wins = [w for w in regime_windows if w.get("sortino") is not None]
-                        calmar_wins = [w for w in regime_windows if w.get("calmar") is not None]
-                        fitness_by_regime[regime] = {
-                            "fitness": sum(w["fitness"] * w["trades"] for w in regime_windows) / regime_total,
-                            "trades": regime_trades,
-                            "win_rate": sum((w["win_rate"] or 0) * w["trades"] for w in regime_windows) / regime_total,
-                            "sharpe": sum(w["sharpe"] for w in sharpe_wins) / len(sharpe_wins) if sharpe_wins else None,
-                            "sortino": sum(w["sortino"] for w in sortino_wins) / len(sortino_wins)
-                            if sortino_wins
-                            else None,
-                            "calmar": sum(w["calmar"] for w in calmar_wins) / len(calmar_wins) if calmar_wins else None,
-                            "max_drawdown": max((w.get("max_drawdown") or 0) for w in regime_windows),
-                            "roi": sum(w["roi"] * w["trades"] for w in regime_windows) / regime_total,
-                        }
 
                 if fitness_by_regime:
                     regime_str = ", ".join(f"{r}={d['fitness']:.1f}" for r, d in fitness_by_regime.items())
@@ -1144,11 +1153,22 @@ class AgentBacktestService:
         except Exception as e:
             print(f"[Backtest] agent_backtest_runs upsert error for {aid}: {type(e).__name__}: {e}")
 
+        # P3+P4: persist canonical per-regime fitness here too (previously this
+        # orchestrator path wrote only the scalar, leaving fitness_by_regime
+        # stale at whatever an older run set -> live agents kept "random" keys).
+        # Build it the SAME way as backtest_agents and weight the scalar
+        # identically, so both paths are fully consistent.
+        fitness_by_regime = build_fitness_by_regime(window_metrics)
+
         # Update agent in DB (agent is already tracked, no need to add)
         # Convert to proper types to avoid Decimal + float errors
         from decimal import Decimal
 
-        agent.fitness_score = float(avg_fitness) if avg_fitness else 0.0
+        if fitness_by_regime:
+            agent.fitness_by_regime = fitness_by_regime
+            agent.fitness_score = float(self._calculate_weighted_fitness(fitness_by_regime, float(avg_fitness or 0.0)))
+        else:
+            agent.fitness_score = float(avg_fitness) if avg_fitness else 0.0
         agent.sortino_ratio = float(avg_sortino) if avg_sortino else None
         agent.win_rate = float(avg_win_rate) if avg_win_rate else None
         agent.total_trades = int(agent.total_trades or 0) + int(total_trades)
