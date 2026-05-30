@@ -90,6 +90,10 @@ class BacktestTrade(SQLModel, table=True):
     ai_consulted: bool | None = Field(default=False)
     ai_decision: str | None = None
 
+    # Run-tracking linkage (BacktestOrchestrator claim/run rows; migration 013)
+    run_id: int | None = Field(default=None, index=True)  # FK-ish -> pattern/agent_backtest_runs.id
+    run_type: str | None = None  # 'pattern_backtest', 'agent_backtest'
+
     class Config:
         arbitrary_types_allowed = True
 
