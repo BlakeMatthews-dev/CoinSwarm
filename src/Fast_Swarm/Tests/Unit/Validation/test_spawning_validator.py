@@ -4,10 +4,8 @@ Tests for Spawning Validation Module.
 Validates agent spawning correctness and generation tracking.
 """
 
-import pytest
 
-from src.Fast_Swarm.Validation.spawning_validator import (
-    SpawningValidationError,
+from Fast_Swarm.Validation.spawning_validator import (
     validate_crossover_merge,
     validate_generation_tracking,
     validate_pattern_copy,

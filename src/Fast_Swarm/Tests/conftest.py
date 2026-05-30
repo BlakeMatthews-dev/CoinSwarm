@@ -40,6 +40,7 @@ if os.environ["POSTGRES_DB"] == "coinswarm":
         "Set FAST_SWARM_TEST_DB to override; default is coinswarm_test."
     )
 
+import contextlib
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime
@@ -162,15 +163,11 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
             await session.close()
             # Outer transaction might already be rolled back if a test
             # called connection.close() or raised during teardown. Guard.
-            try:
+            with contextlib.suppress(Exception):
                 if outer_tx.is_active:
                     await outer_tx.rollback()
-            except Exception:
-                pass
-            try:
+            with contextlib.suppress(Exception):
                 await connection.close()
-            except Exception:
-                pass
 
     await engine.dispose()
 
@@ -465,6 +462,26 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "concurrency: race condition tests")
     config.addinivalue_line("markers", "performance: load/stress tests")
     config.addinivalue_line("markers", "regression: golden file snapshot tests")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Auto-mark any test that uses the real-DB ``db_session`` fixture as
+    ``requires_db``.
+
+    The CI 'Unit Tests (no DB)' job selects ``-m "not requires_db ..."`` and
+    has no Postgres service; the 'DB + Integration Tests' job selects
+    ``-m "requires_db or integration"`` and does. Tests that pull ``db_session``
+    (directly or transitively via fixtures like ``sample_agent``) need a live
+    DB -- pytest flattens transitive fixture deps into ``fixturenames``, so a
+    single check here marks them all and stops real-DB tests from running (and
+    failing with connection-refused) in the no-DB job. Robust to future tests:
+    request the DB fixture and you are marked automatically.
+    """
+    for item in items:
+        if "db_session" in getattr(item, "fixturenames", ()) and not any(
+            m.name == "requires_db" for m in item.iter_markers()
+        ):
+            item.add_marker(pytest.mark.requires_db)
 
 
 # ============================================================================
