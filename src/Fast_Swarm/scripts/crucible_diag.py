@@ -30,7 +30,7 @@ async def run(limit: int) -> None:
         oos_cutoff = datetime.utcnow() - timedelta(days=180)
         oos_ms = int(oos_cutoff.timestamp() * 1000)
         now_ms = int(datetime.utcnow().timestamp() * 1000)
-        assets = ["BTC", "ETH", "SOL", "BNB", "ADA", "XRP", "DOT", "LINK", "MATIC", "AVAX"]
+        assets = ["BTC"]  # BTC-only fast read (the graduation bar is BTC-specific anyway)
 
         for ag in agents:
             from Fast_Swarm.Agents.Services.backtest_service import _extract_pattern_refs
@@ -47,12 +47,20 @@ async def run(limit: int) -> None:
                               pattern_ids=[p["pattern_id"] for p in embedded if p.get("pattern_id")],
                               pattern_copies=embedded, pattern_weights=ag.pattern_weights or {}, generation=0)
             all_trades = []
-            for tf in ["1m", "5m", "15m", "1h", "4h", "1d"]:
+            for tf in ["1h", "4h", "1d"]:
                 all_trades.extend(engine.run(agent=rec, dataset={"assets": assets, "timeframe": tf, "start_ts": oos_ms}))
             btc = [t for t in all_trades if str(getattr(t, "asset", "")).upper().startswith("BTC")]
             ra = await svc._btc_regime_alphas(session, all_trades, oos_ms, now_ms)
-            print(f"[diag] {ag.agent_id[:10]} gen{ag.generation} L{ag.level}: total_trades={len(all_trades)} btc_trades={len(btc)} regime_alphas={ra}")
+            from Fast_Swarm.Config.live_trading_gates import passes_multi_regime_alpha
+
+            verdict = passes_multi_regime_alpha(ra)
+            print(
+                f"[diag] {ag.agent_id[:10]} gen{ag.generation} L{ag.level}: btc_trades={len(btc)} "
+                f"regime_alphas={ {r: round(a, 1) for r, a in ra.items()} } GRADUATES={verdict}"
+            )
 
 
 if __name__ == "__main__":
-    asyncio.run(run(4))
+    import sys
+
+    asyncio.run(run(int(sys.argv[1]) if len(sys.argv) > 1 else 4))
