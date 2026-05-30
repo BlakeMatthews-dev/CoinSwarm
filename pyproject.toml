@@ -7,6 +7,34 @@ name = "Fast_Swarm"
 version = "0.1.0"
 requires-python = ">=3.12"
 
+# Runtime dependencies. Mirrors the Dockerfile pip install (the image's source
+# of truth) so `pip install -e .` in CI / fresh checkouts pulls the same core
+# stack. Previously absent, which broke CI: `pip install -e ".[test]"` skipped
+# every runtime dep and conftest died on `import sqlalchemy`.
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlmodel",
+    "sqlalchemy[asyncio]",
+    "psycopg[binary]",
+    "python-dotenv",
+    "httpx",
+    "aiohttp",
+    "websockets",
+    "requests",
+    "pydantic",
+    "numpy",
+    "pandas",
+    "polars",
+    "yfinance",
+    "ccxt",
+    "quantstats",
+    "pillow",
+    "pyyaml",
+    "python-multipart",
+    "beautifulsoup4",
+]
+
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
