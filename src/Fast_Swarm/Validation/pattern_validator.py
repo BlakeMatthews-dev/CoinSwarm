@@ -200,6 +200,41 @@ def validate_exit_conditions(exit_conditions: list[dict[str, Any]]) -> tuple[boo
     return True, ""
 
 
+# Fixed take-profit / stop-loss keys. Project rule: pattern exits must be
+# trailing-stop or indicator-based only -- never a fixed TP/SL. (Time-based
+# max_hold_periods / timeout_bars are NOT TP/SL and remain allowed.)
+_FIXED_TP_SL_KEYS = {"take_profit", "take_profit_pct", "stop_loss", "stop_loss_pct"}
+_FIXED_TP_SL_NAMES = {"take_profit", "stop_loss", "take_profit_pct", "stop_loss_pct", "tp", "sl"}
+
+
+def _condition_is_fixed_tp_sl(cond: Any) -> bool:
+    """True if a single exit-condition dict encodes a fixed TP/SL."""
+    if not isinstance(cond, dict):
+        return False
+    for key in ("indicator", "type", "field", "name"):
+        if str(cond.get(key, "")).lower() in _FIXED_TP_SL_NAMES:
+            return True
+    return any(k in cond for k in _FIXED_TP_SL_KEYS)
+
+
+def has_fixed_tp_sl(exit_conditions: Any) -> bool:
+    """
+    Detect whether a pattern's exit_conditions specify a fixed take-profit or
+    stop-loss (in either supported shape: a dict with tp/sl keys / a nested
+    `conditions` list, or a flat list of condition dicts). Pure, no I/O.
+    """
+    if isinstance(exit_conditions, dict):
+        if any(k in exit_conditions for k in _FIXED_TP_SL_KEYS):
+            return True
+        nested = exit_conditions.get("conditions")
+        if isinstance(nested, list):
+            return any(_condition_is_fixed_tp_sl(c) for c in nested)
+        return False
+    if isinstance(exit_conditions, list):
+        return any(_condition_is_fixed_tp_sl(c) for c in exit_conditions)
+    return False
+
+
 def validate_pattern_dict(pattern: dict[str, Any]) -> tuple[bool, str]:
     """
     Validate a complete pattern dictionary.

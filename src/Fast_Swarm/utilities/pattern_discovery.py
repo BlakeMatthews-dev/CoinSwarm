@@ -30,8 +30,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # Import validators for pattern discovery
 from Fast_Swarm.Validation.pattern_validator import (
     PatternValidationError,
+    has_fixed_tp_sl,
     validate_llm_response,
 )
+
+
+def _reject_fixed_tp_sl_enabled() -> bool:
+    """Whether discovery should reject fixed-TP/SL patterns. Default OFF."""
+    import os
+
+    return os.getenv("REJECT_FIXED_TP_SL", "false").lower() in ("true", "1", "yes", "on")
 
 # Try to import ML dependencies
 try:
@@ -850,9 +858,16 @@ Output ONLY valid JSON:
                 # Surface what the LLM got wrong without crashing the cycle
                 print(f"[PatternDiscovery] Proposal {i} rejected: {e.errors()[0].get('msg', e)}")
                 continue
+            candidate = proposal.model_dump(exclude_none=False)
+            # Project rule: exits must be trailing-stop / indicator-based only.
+            # Reject LLM proposals that smuggle in a fixed TP/SL. Flag-gated
+            # (default OFF) so enabling it is a deliberate, reversible choice.
+            if _reject_fixed_tp_sl_enabled() and has_fixed_tp_sl(candidate.get("exit_conditions")):
+                print(f"[PatternDiscovery] Proposal {i} rejected: fixed TP/SL exit (rule: trailing/indicator only)")
+                continue
             # Round-trip back to a plain dict so the rest of the insert path
             # (which expects a dict, not a Pydantic instance) just works.
-            valid.append(proposal.model_dump(exclude_none=False))
+            valid.append(candidate)
 
         return valid
 
