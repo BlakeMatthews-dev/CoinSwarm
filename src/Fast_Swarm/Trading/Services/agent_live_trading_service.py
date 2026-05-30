@@ -668,6 +668,15 @@ class AgentLiveTradingService:
             self._record_exchange_result(agent_id, "error" not in result)
             return result
         elif current_position is None and signal in ("sell", "short"):
+            # LONG_ONLY gate (default OFF): block short entries for the
+            # long-only canary. Exits of existing positions are never gated.
+            from ...Config.live_trading_gates import long_only_enabled
+
+            if long_only_enabled():
+                from ...Config.asset_selection import record_block
+
+                record_block(symbol, f"live short blocked (LONG_ONLY) {agent_id[:8]}")
+                return {"action": "blocked", "reason": "long_only", "agent_id": agent_id}
             result = await self._place_entry_order(session, agent, symbol, "short", current_price, candle_data, regime)
             self._record_exchange_result(agent_id, "error" not in result)
             return result
