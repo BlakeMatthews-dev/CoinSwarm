@@ -655,6 +655,7 @@ class AgentPaperTradingService:
                 asset_selection_enabled,
                 entry_allowed,
                 load_asset_config,
+                record_block,
             )
 
             if asset_selection_enabled():
@@ -662,12 +663,7 @@ class AgentPaperTradingService:
                 asset_cfg = await load_asset_config(session)
                 allowed, reason = entry_allowed(symbol, regime, agent_assets, asset_cfg)
                 if not allowed:
-                    logger.debug(
-                        "[asset_selection] blocking %s entry for %s: %s",
-                        signal,
-                        agent.agent_id[:8],
-                        reason,
-                    )
+                    record_block(symbol, f"{signal} {agent.agent_id[:8]}: {reason}")
                     return None
 
         # Determine action

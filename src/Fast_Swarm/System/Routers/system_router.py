@@ -109,6 +109,17 @@ async def get_asset_recommendations(
     return await analysis_service.recommend_asset_restrictions(session, agent_id=agent_id)
 
 
+@router.get("/analysis/asset-gate-stats", tags=["Analysis"])
+async def get_asset_gate_stats():
+    """
+    Live asset-selection gate activity (canary observability): whether the gate
+    is enabled and how many entries it has blocked, by base asset.
+    """
+    from ...Config.asset_selection import get_gate_stats
+
+    return get_gate_stats()
+
+
 @router.post("/crucible/check/{agent_id}", response_model=CrucibleEntry | None)
 async def check_agent_for_crucible(agent_id: str, session: AsyncSession = Depends(get_session)):
     """Check if an agent is eligible for the Crucible and create an entry if so."""

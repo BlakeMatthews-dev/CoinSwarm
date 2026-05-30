@@ -20,8 +20,11 @@ unit-tested exhaustively; `load_asset_config` is the thin async adapter that
 reads overrides from system_config via ConfigService.
 """
 
+import logging
 import os
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # Default strategy config (the crucible verdict). Overridable per key via
 # system_config: asset_selection.core / .excluded / .regime_gated
@@ -33,6 +36,43 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
 _TRUE = ("true", "1", "yes", "on")
 _QUOTE_SUFFIXES = ("USDT", "USDC", "USD")
+
+# Process-wide observability counter for the gate. The app loop is async
+# single-threaded, so plain dict mutation is safe. Surfaced via
+# get_gate_stats() and the /system/analysis/asset-gate-stats endpoint, and
+# summarised to INFO every _SUMMARY_EVERY blocks so the canary is watchable.
+_GATE_STATS: dict[str, int] = {"total_blocked": 0}
+_GATE_BY_ASSET: dict[str, int] = {}
+_SUMMARY_EVERY = 25
+
+
+def record_block(symbol: str, reason: str) -> None:
+    """Record (and periodically log) a blocked entry for canary observability."""
+    base = normalize_asset(symbol) or "?"
+    _GATE_STATS["total_blocked"] += 1
+    _GATE_BY_ASSET[base] = _GATE_BY_ASSET.get(base, 0) + 1
+    logger.info("[asset_selection] BLOCKED %s entry: %s", base, reason)
+    if _GATE_STATS["total_blocked"] % _SUMMARY_EVERY == 0:
+        logger.info(
+            "[asset_selection] gated %d entries so far: %s",
+            _GATE_STATS["total_blocked"],
+            ", ".join(f"{a}={n}" for a, n in sorted(_GATE_BY_ASSET.items())),
+        )
+
+
+def get_gate_stats() -> dict[str, Any]:
+    """Snapshot of gate activity (for the metrics endpoint)."""
+    return {
+        "enabled": asset_selection_enabled(),
+        "total_blocked": _GATE_STATS["total_blocked"],
+        "by_asset": dict(sorted(_GATE_BY_ASSET.items())),
+    }
+
+
+def reset_gate_stats() -> None:
+    """Reset the counter (tests)."""
+    _GATE_STATS["total_blocked"] = 0
+    _GATE_BY_ASSET.clear()
 
 
 def asset_selection_enabled() -> bool:

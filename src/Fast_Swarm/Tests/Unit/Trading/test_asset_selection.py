@@ -18,7 +18,10 @@ from Fast_Swarm.Config.asset_selection import (
     DEFAULT_CONFIG,
     asset_selection_enabled,
     entry_allowed,
+    get_gate_stats,
     normalize_asset,
+    record_block,
+    reset_gate_stats,
 )
 
 
@@ -136,3 +139,22 @@ def test_default_config_matches_crucible_verdict():
     assert DEFAULT_CONFIG["core"] == ["BTC"]
     assert DEFAULT_CONFIG["excluded"] == ["SOL"]
     assert set(DEFAULT_CONFIG["regime_gated"]["ETH"]) == {"bull", "recovery"}
+
+
+# ------------------------------------------------------------- gate stats
+def test_gate_stats_counter_accumulates():
+    reset_gate_stats()
+    record_block("SOL-USDT", "excluded")
+    record_block("SOL/USDT", "excluded")
+    record_block("ETH-USDT", "gated")
+    stats = get_gate_stats()
+    assert stats["total_blocked"] == 3
+    assert stats["by_asset"] == {"ETH": 1, "SOL": 2}  # normalized base asset
+
+
+def test_gate_stats_reset():
+    record_block("SOL-USDT", "excluded")
+    reset_gate_stats()
+    stats = get_gate_stats()
+    assert stats["total_blocked"] == 0
+    assert stats["by_asset"] == {}
