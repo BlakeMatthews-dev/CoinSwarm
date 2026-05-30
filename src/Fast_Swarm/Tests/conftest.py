@@ -98,6 +98,25 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     )
     engine = create_async_engine(db_url, echo=False, future=True)
 
+    # Register ALL table models in SQLModel.metadata before create_all. In
+    # production the app's router/service import chain pulls these in; under
+    # pytest only the models a given test imports are registered, so a test
+    # that imports coach_models (agent_templates -> FK crucible_entries) but
+    # not crucible_models crashed create_all with NoReferencedTableError. Import
+    # every model module here so the metadata is always complete.
+    from Fast_Swarm.Agents.Hivemind.Models import coach_models, governance_models  # noqa: F401
+    from Fast_Swarm.Agents.Models import agent_models, memory_models  # noqa: F401
+    from Fast_Swarm.Evolution.Models import evolution_models  # noqa: F401
+    from Fast_Swarm.Infrastructure.Models import (  # noqa: F401
+        exchange_models,
+        market_data_models,
+        sentiment_models,
+    )
+    from Fast_Swarm.Patterns.Models import pattern_models  # noqa: F401
+    from Fast_Swarm.System.Models import crucible_models  # noqa: F401
+    from Fast_Swarm.Trades.Models import trade_models  # noqa: F401
+    from Fast_Swarm.Trading.Models import live_roster_models, trading_models  # noqa: F401
+
     # Create tables if they don't exist
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
