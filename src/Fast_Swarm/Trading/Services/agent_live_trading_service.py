@@ -877,6 +877,25 @@ class AgentLiveTradingService:
         # has no entry for this symbol (cross-exchange callers, paper).
         open_count = sum(len(info["positions"]) for info in self.active_agents.values())
         per_symbol_min_usd = self._cached_min_notional_usd(symbol)
+
+        gate_kwargs: dict = {}
+        if per_symbol_min_usd is not None:
+            gate_kwargs["min_order_size_usd"] = per_symbol_min_usd
+
+        # Gate 2: time-tiered per-trade notional cap escalator (default OFF).
+        # When enabled, the per-trade ceiling grows with how long live trading
+        # has run (Day-1/Week-1/Month-1, validator.get_live_position_cap_usd) but
+        # never exceeds the static RISK-1 cap. Off => the static cap as before.
+        from ...Config.live_trading_gates import position_cap_escalator_enabled
+
+        if position_cap_escalator_enabled():
+            from ...Validation.live_trading_validator import get_live_position_cap_usd
+
+            started = agent_info.get("started_at")
+            if started is not None:
+                tiered_cap = get_live_position_cap_usd(started.timestamp())
+                gate_kwargs["max_notional_usd"] = min(MAX_NOTIONAL_USD_PER_TRADE, tiered_cap)
+
         ok, gate_errors, adjusted_size_usd = validate_pre_order(
             symbol=symbol,
             order_size_usd=position_size_usd,
@@ -886,7 +905,7 @@ class AgentLiveTradingService:
             total_balance_usd=balance,
             open_positions_count=open_count,
             session_pnl_usd=agent_info.get("total_pnl", 0.0),
-            **({"min_order_size_usd": per_symbol_min_usd} if per_symbol_min_usd is not None else {}),
+            **gate_kwargs,
         )
         if not ok:
             logger.warning(

@@ -61,3 +61,40 @@ def test_flag_falsy(env, fn, val):
 )
 def test_is_short_signal(signal, expected):
     assert is_short_signal(signal) is expected
+
+
+# ---------------------------------------- gate 2: position-cap escalator tiers
+import time
+
+from Fast_Swarm.Validation.live_trading_validator import get_live_position_cap_usd
+
+_DAY = 86400
+
+
+def test_cap_escalator_day1_tier():
+    started = time.time() - 0.5 * _DAY  # 12h ago
+    assert get_live_position_cap_usd(started) == 50.0
+
+
+def test_cap_escalator_week1_tier():
+    started = time.time() - 3 * _DAY  # 3 days ago
+    assert get_live_position_cap_usd(started) == 100.0
+
+
+def test_cap_escalator_month1_tier():
+    started = time.time() - 20 * _DAY  # 20 days ago
+    assert get_live_position_cap_usd(started) == 500.0
+
+
+def test_cap_escalator_env_overrides():
+    started = time.time() - 0.5 * _DAY
+    with mock.patch.dict(os.environ, {"LIVE_POSITION_CAP_USD_DAY1": "5"}):
+        assert get_live_position_cap_usd(started) == 5.0
+
+
+def test_cap_escalator_is_monotonic_nondecreasing():
+    now = time.time()
+    day1 = get_live_position_cap_usd(now - 0.5 * _DAY)
+    week1 = get_live_position_cap_usd(now - 3 * _DAY)
+    month1 = get_live_position_cap_usd(now - 20 * _DAY)
+    assert day1 <= week1 <= month1
