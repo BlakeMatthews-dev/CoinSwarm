@@ -63,6 +63,31 @@ def min_alpha_regimes() -> int:
         return 2
 
 
+def min_sortino() -> float:
+    """Minimum absolute Sortino an agent must clear to graduate / trade live.
+
+    The canary bar is absolute risk-adjusted return (Sortino), NOT alpha-vs-HODL
+    -- you can't beat HODL by actively trading a rising asset, so judge the agent
+    as a trader. Default 0.5 (EDD-realistic floor; >3 suggests overfitting).
+    Override via LIVE_MIN_SORTINO.
+    """
+    try:
+        return float(os.getenv("LIVE_MIN_SORTINO", "0.5"))
+    except (TypeError, ValueError):
+        return 0.5
+
+
+def passes_sortino_gate(sortino: float | None, floor: float | None = None) -> bool:
+    """Whether an agent's Sortino clears the absolute risk-adjusted bar.
+
+    None (no data) FAILS. floor defaults to min_sortino(). Pure.
+    """
+    if sortino is None:
+        return False
+    threshold = min_sortino() if floor is None else floor
+    return sortino >= threshold
+
+
 def passes_multi_regime_alpha(
     regime_alphas: dict[str, float] | None,
     min_alpha: float | None = None,

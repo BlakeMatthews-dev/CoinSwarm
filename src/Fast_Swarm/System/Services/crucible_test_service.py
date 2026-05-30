@@ -174,26 +174,27 @@ class CrucibleTestService:
             except Exception as e:
                 print(f"[Crucible] Wisdom generation failed for entry {entry_id}: {e}")
 
-            # 8. AUTO-GRADUATE: paper-trade only if the agent shows positive BTC
-            # alpha across 2+ DISTINCT regimes (agent_backtest_runs, regime-
-            # classified). This REPLACES the old overall_fitness>=40 autopass,
-            # whose inflated additive-ROI magnitude let weak agents graduate.
-            from ...Config.live_trading_gates import passes_multi_regime_alpha
+            # 8. AUTO-GRADUATE on ABSOLUTE risk-adjusted return (Sortino), NOT
+            # alpha-vs-HODL: an active long trader structurally can't beat HODLing
+            # a rising asset, so judge the agent as a trader. (Replaces both the
+            # old overall_fitness>=40 autopass AND the BTC-alpha-2-regimes bar,
+            # which was unbeatable in a bull-market OOS window.) Best-effort: a
+            # graduation-check failure must never fail the crucible run itself.
+            from ...Agents.Services.fitness_service import TradeData, calculate_sortino
+            from ...Config.live_trading_gates import passes_sortino_gate
 
-            # Best-effort: a graduation-check failure must never fail the crucible
-            # run itself (the test result is already computed above). Self-contained:
-            # per-regime BTC alpha from THIS run's own OOS trades.
             try:
-                _now_ms = int(datetime.utcnow().timestamp() * 1000)
-                regime_alphas = await self._btc_regime_alphas(
-                    session, all_trades, int(oos_cutoff.timestamp() * 1000), _now_ms
-                )
+                _td = [
+                    TradeData(pnl=(t.pnl_pct or 0.0), pnl_pct=(t.pnl_pct or 0.0), is_win=(t.pnl_pct or 0.0) > 0)
+                    for t in all_trades
+                ]
+                agent_sortino = calculate_sortino(_td) if _td else None
             except Exception as _ge:
-                print(f"[Crucible] regime-alpha computation failed for {entry.agent_id}: {_ge}")
-                regime_alphas = {}
-            graduates = passes_multi_regime_alpha(regime_alphas)
+                print(f"[Crucible] sortino computation failed for {entry.agent_id}: {_ge}")
+                agent_sortino = None
+            graduates = passes_sortino_gate(agent_sortino)
             print(
-                f"[Crucible] {entry.agent_id[:8]} BTC regime alphas={{ {', '.join(f'{r}:{a:.1f}' for r, a in regime_alphas.items())} }} "
+                f"[Crucible] {entry.agent_id[:8]} sortino={agent_sortino} (n={len(all_trades)} trades) "
                 f"-> graduates={graduates}"
             )
             paper_trading_started = False
@@ -210,10 +211,9 @@ class CrucibleTestService:
                     )
                     paper_trading_started = "error" not in paper_result
                     if paper_trading_started:
-                        _pos = {r: round(a, 1) for r, a in regime_alphas.items() if a > 0}
                         print(
                             f"[Crucible] GRADUATED: Agent {entry.agent_id} → paper trading "
-                            f"(BTC +alpha in {len(_pos)} regimes: {_pos})"
+                            f"(sortino={agent_sortino})"
                         )
                     else:
                         print(f"[Crucible] Paper trading start failed: {paper_result}")

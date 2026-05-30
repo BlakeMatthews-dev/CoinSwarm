@@ -15,10 +15,36 @@ from Fast_Swarm.Config.live_trading_gates import (
     long_only_enabled,
     min_alpha_pct,
     min_alpha_regimes,
+    min_sortino,
     passes_multi_regime_alpha,
+    passes_sortino_gate,
     position_cap_escalator_enabled,
     require_positive_alpha_enabled,
 )
+
+
+# ------------------------------------------ Sortino gate (the canary bar)
+def test_sortino_gate_blocks_none():
+    assert passes_sortino_gate(None) is False
+
+
+def test_sortino_gate_floor_default_half():
+    with mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("LIVE_MIN_SORTINO", None)
+        assert min_sortino() == 0.5
+        assert passes_sortino_gate(0.49) is False
+        assert passes_sortino_gate(0.5) is True
+        assert passes_sortino_gate(2.0) is True
+        assert passes_sortino_gate(-1.0) is False
+
+
+def test_sortino_gate_env_floor_and_explicit():
+    with mock.patch.dict(os.environ, {"LIVE_MIN_SORTINO": "1.0"}):
+        assert min_sortino() == 1.0
+        assert passes_sortino_gate(0.8) is False
+        assert passes_sortino_gate(1.2) is True
+    assert passes_sortino_gate(0.3, floor=0.2) is True
+    assert passes_sortino_gate(0.1, floor=0.2) is False
 
 _FLAGS = [
     ("LONG_ONLY", long_only_enabled),

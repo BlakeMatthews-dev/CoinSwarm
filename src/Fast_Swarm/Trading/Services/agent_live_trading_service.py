@@ -662,23 +662,21 @@ class AgentLiveTradingService:
                     record_block(symbol, f"live {signal} {agent_id[:8]}: {reason}")
                     return None
 
-            # Gate 3: positive-alpha enrollment (default OFF). The bar is positive
-            # BTC alpha across 2+ DISTINCT regimes (agent_backtest_runs, populated
-            # by P1 + regime-classified by P3+P4) -- NOT the inflated crucible
-            # overall_fitness autopass. No qualifying data => blocked (unproven
-            # agents never trade live).
-            from ...Agents.Services.backtest_service import btc_regime_alphas
-            from ...Config.asset_selection import normalize_asset
+            # Gate 3: risk-adjusted enrollment (default OFF). Bar = absolute
+            # Sortino >= LIVE_MIN_SORTINO (judge the agent as a trader, NOT
+            # alpha-vs-HODL -- an active long trader can't beat HODLing a rising
+            # asset). Uses the agent's scored sortino_ratio; unscored (None) =>
+            # blocked (unproven agents never trade live).
             from ...Config.live_trading_gates import (
-                passes_multi_regime_alpha,
+                passes_sortino_gate,
                 require_positive_alpha_enabled,
             )
 
             if require_positive_alpha_enabled():
-                regime_alphas = await btc_regime_alphas(session, agent_id, normalize_asset(symbol))
-                if not passes_multi_regime_alpha(regime_alphas):
-                    record_block(symbol, f"live {signal} {agent_id[:8]}: alpha gate (regimes={regime_alphas})")
-                    return {"action": "blocked", "reason": "alpha_gate", "agent_id": agent_id}
+                agent_sortino = float(agent.sortino_ratio) if agent.sortino_ratio is not None else None
+                if not passes_sortino_gate(agent_sortino):
+                    record_block(symbol, f"live {signal} {agent_id[:8]}: sortino gate (sortino={agent_sortino})")
+                    return {"action": "blocked", "reason": "sortino_gate", "agent_id": agent_id}
 
         # Entry signals
         if current_position is None and signal in ("buy", "long"):
