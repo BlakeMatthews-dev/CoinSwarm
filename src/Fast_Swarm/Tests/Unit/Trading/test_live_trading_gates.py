@@ -13,6 +13,8 @@ import pytest
 from Fast_Swarm.Config.live_trading_gates import (
     is_short_signal,
     long_only_enabled,
+    min_alpha_pct,
+    passes_alpha_gate,
     position_cap_escalator_enabled,
     require_positive_alpha_enabled,
 )
@@ -98,3 +100,71 @@ def test_cap_escalator_is_monotonic_nondecreasing():
     week1 = get_live_position_cap_usd(now - 3 * _DAY)
     month1 = get_live_position_cap_usd(now - 20 * _DAY)
     assert day1 <= week1 <= month1
+
+
+# ---------------------------------------- gate 3: positive-alpha enrollment
+def test_alpha_gate_blocks_none_data():
+    # No backtested-alpha data for the symbol => unproven agent never enrolled.
+    assert passes_alpha_gate(None) is False
+
+
+def test_alpha_gate_blocks_nonpositive():
+    assert passes_alpha_gate(0.0) is False
+    assert passes_alpha_gate(-3.2) is False
+
+
+def test_alpha_gate_allows_positive():
+    assert passes_alpha_gate(0.01) is True
+    assert passes_alpha_gate(14.5) is True
+
+
+def test_alpha_gate_respects_min_threshold():
+    # explicit threshold arg
+    assert passes_alpha_gate(2.0, min_alpha=5.0) is False
+    assert passes_alpha_gate(6.0, min_alpha=5.0) is True
+
+
+def test_min_alpha_pct_default_and_override():
+    with mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("LIVE_MIN_ALPHA_PCT", None)
+        assert min_alpha_pct() == 0.0
+    with mock.patch.dict(os.environ, {"LIVE_MIN_ALPHA_PCT": "5"}):
+        assert min_alpha_pct() == 5.0
+        # env threshold flows through passes_alpha_gate when min_alpha omitted
+        assert passes_alpha_gate(3.0) is False
+        assert passes_alpha_gate(7.0) is True
+
+
+@pytest.mark.requires_db
+async def test_mean_symbol_alpha_query(db_session):
+    """_mean_symbol_alpha averages agent_backtest_runs.alpha_pct for the base symbol."""
+    from sqlalchemy import text
+
+    from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+
+    aid = "test-alpha-gate-agent"
+    await db_session.execute(text("DELETE FROM agent_backtest_runs WHERE agent_id = :a"), {"a": aid})
+    rows = [
+        {"a": aid, "s": "BTC", "tf": "1h", "st": 1, "et": 2, "alpha": 10.0},
+        {"a": aid, "s": "BTC", "tf": "1h", "st": 3, "et": 4, "alpha": 20.0},
+        {"a": aid, "s": "ETH", "tf": "1h", "st": 1, "et": 2, "alpha": -5.0},
+    ]
+    for r in rows:
+        await db_session.execute(
+            text(
+                "INSERT INTO agent_backtest_runs (agent_id, symbol, timeframe, start_ts, end_ts, alpha_pct) "
+                "VALUES (:a, :s, :tf, :st, :et, :alpha)"
+            ),
+            r,
+        )
+    await db_session.flush()
+
+    svc = AgentLiveTradingService(use_sandbox=True)
+    # 'BTC-USDT' normalizes to base 'BTC'; mean(10, 20) = 15
+    assert await svc._mean_symbol_alpha(db_session, aid, "BTC-USDT") == pytest.approx(15.0)
+    # negative-alpha symbol
+    assert await svc._mean_symbol_alpha(db_session, aid, "ETH-USDT") == pytest.approx(-5.0)
+    # no data => None
+    assert await svc._mean_symbol_alpha(db_session, aid, "SOL-USDT") is None
+
+    await db_session.execute(text("DELETE FROM agent_backtest_runs WHERE agent_id = :a"), {"a": aid})

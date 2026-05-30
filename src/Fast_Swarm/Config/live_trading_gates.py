@@ -38,3 +38,27 @@ def require_positive_alpha_enabled() -> bool:
 def is_short_signal(signal: str) -> bool:
     """True for entry signals that would open a short position."""
     return isinstance(signal, str) and signal.lower() in ("sell", "short")
+
+
+def min_alpha_pct() -> float:
+    """Minimum mean backtested alpha %% an agent must clear to trade live.
+
+    Default 0.0 (must strictly beat buy&hold). Override via LIVE_MIN_ALPHA_PCT.
+    """
+    try:
+        return float(os.getenv("LIVE_MIN_ALPHA_PCT", "0.0"))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def passes_alpha_gate(mean_alpha: float | None, min_alpha: float | None = None) -> bool:
+    """Whether an agent's mean symbol alpha clears the enrollment bar.
+
+    Conservative: ``None`` (no backtested-alpha data for the symbol) FAILS, so an
+    unproven agent is never enrolled live. ``min_alpha`` defaults to
+    ``min_alpha_pct()``. Pure — the DB lookup lives in the service.
+    """
+    if mean_alpha is None:
+        return False
+    threshold = min_alpha_pct() if min_alpha is None else min_alpha
+    return mean_alpha > threshold
