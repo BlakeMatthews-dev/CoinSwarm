@@ -130,6 +130,18 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
                 "run_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (agent_id, symbol, timeframe, start_ts, end_ts))"
             )
         )
+        # create_all only CREATEs missing tables; it never ALTERs an existing
+        # one. The shared coinswarm_test DB can carry a stale crucible_entries
+        # from before later columns were added (these are applied at runtime by
+        # the idempotent migrations in Database.py). Mirror those here so the
+        # promotion-gate / crucible paths the *_real.py tests exercise see the
+        # current schema.
+        await conn.execute(
+            _text(
+                "ALTER TABLE crucible_entries "
+                "ADD COLUMN IF NOT EXISTS regime_metrics JSONB DEFAULT '{}'::jsonb"
+            )
+        )
 
     connection = await engine.connect()
     outer_tx = await connection.begin()

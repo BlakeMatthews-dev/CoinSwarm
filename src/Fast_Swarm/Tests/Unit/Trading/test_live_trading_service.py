@@ -5,12 +5,37 @@ Covers initialization, pattern evaluation, order placement, fill polling,
 emergency exits, and error handling. All exchange API calls are mocked.
 """
 
+import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+
+
+@contextmanager
+def fresh_quotes():
+    """
+    Patch the global StreamManager so the DATA-1 quote-freshness gates in
+    evaluate_and_execute() pass.
+
+    evaluate_and_execute() now (RISK/DATA hardening) consults the live
+    StreamManager before any agent-state logic: it rejects orders when the
+    last quote is stale/missing or the cross-exchange spread is anomalous.
+    Unit tests exercise the agent-state branches (paused, not-active, daily
+    limit, hold, defensive), not the data-freshness plumbing, so we inject a
+    stream that always reports a fresh quote and no cross-exchange data.
+    """
+    stream = MagicMock()
+    # Recent monotonic stamp -> quote age ~0s, well under MAX_QUOTE_AGE_SECONDS.
+    stream.get_last_quote_at = MagicMock(return_value=time.monotonic())
+    stream.get_freshness_blocked_until = MagicMock(return_value=0.0)
+    # Fewer than 2 exchanges -> cross-exchange spread check is a no-op pass.
+    stream.get_cross_exchange_prices = MagicMock(return_value={})
+    with patch("Fast_Swarm.Dependencies.get_stream_manager", return_value=stream):
+        yield stream
 
 # =============================================================================
 # Fixtures
@@ -72,6 +97,11 @@ def mock_client():
     client.cancel_order = AsyncMock(return_value=True)
     client.cancel_all_orders = AsyncMock(return_value=1)
     client.close = AsyncMock()
+    # No instrument-meta cache: _cached_min_notional_usd() falls back to the
+    # validator's default min-order-size. Without this, AsyncMock would
+    # auto-create a truthy _instrument_meta whose .get() is an unawaited
+    # coroutine (RuntimeWarning).
+    client._instrument_meta = None
     return client
 
 
@@ -185,9 +215,10 @@ class TestEvaluate:
         self, initialized_service, mock_session, sample_candle_data
     ):
         """evaluate_and_execute returns None if agent is not in active_agents."""
-        result = await initialized_service.evaluate_and_execute(
-            mock_session, "nonexistent-agent", "BTC-USDT", 50000.0, sample_candle_data
-        )
+        with fresh_quotes():
+            result = await initialized_service.evaluate_and_execute(
+                mock_session, "nonexistent-agent", "BTC-USDT", 50000.0, sample_candle_data
+            )
         assert result is None
 
     @pytest.mark.asyncio
@@ -208,9 +239,10 @@ class TestEvaluate:
             "daily_trades": 0,
             "daily_reset": datetime.now(UTC).date(),
         }
-        result = await initialized_service.evaluate_and_execute(
-            mock_session, "agent-001", "BTC-USDT", 50000.0, sample_candle_data
-        )
+        with fresh_quotes():
+            result = await initialized_service.evaluate_and_execute(
+                mock_session, "agent-001", "BTC-USDT", 50000.0, sample_candle_data
+            )
         assert result is None
 
     @pytest.mark.asyncio
@@ -231,9 +263,10 @@ class TestEvaluate:
             "daily_trades": 10,
             "daily_reset": datetime.now(UTC).date(),
         }
-        result = await initialized_service.evaluate_and_execute(
-            mock_session, "agent-001", "BTC-USDT", 50000.0, sample_candle_data
-        )
+        with fresh_quotes():
+            result = await initialized_service.evaluate_and_execute(
+                mock_session, "agent-001", "BTC-USDT", 50000.0, sample_candle_data
+            )
         assert result is None
 
     @pytest.mark.asyncio
@@ -254,7 +287,10 @@ class TestEvaluate:
             "daily_trades": 0,
             "daily_reset": datetime.now(UTC).date(),
         }
-        with patch.object(initialized_service, "_evaluate_patterns", return_value="hold"):
+        with (
+            fresh_quotes(),
+            patch.object(initialized_service, "_evaluate_patterns", return_value="hold"),
+        ):
             result = await initialized_service.evaluate_and_execute(
                 mock_session, "agent-001", "BTC-USDT", 50000.0, {"defensive_trigger": 0}
             )
@@ -288,7 +324,10 @@ class TestEvaluate:
             "daily_reset": datetime.now(UTC).date(),
         }
         candle = {"defensive_trigger": 1}
-        result = await initialized_service.evaluate_and_execute(mock_session, "agent-001", "BTC-USDT", 50000.0, candle)
+        with fresh_quotes():
+            result = await initialized_service.evaluate_and_execute(
+                mock_session, "agent-001", "BTC-USDT", 50000.0, candle
+            )
         assert result is not None
         assert result.get("action") in ("emergency_closed", "emergency_close_failed")
 
@@ -311,7 +350,10 @@ class TestEvaluate:
             "daily_reset": datetime.now(UTC).date(),
         }
         candle = {"defensive_trigger": 1}
-        result = await initialized_service.evaluate_and_execute(mock_session, "agent-001", "BTC-USDT", 50000.0, candle)
+        with fresh_quotes():
+            result = await initialized_service.evaluate_and_execute(
+                mock_session, "agent-001", "BTC-USDT", 50000.0, candle
+            )
         assert result is None
 
     @pytest.mark.asyncio
@@ -361,7 +403,10 @@ class TestOrderPlacement:
     async def test_place_entry_order_long(self, initialized_service, mock_session, mock_client):
         """Placing a long entry order calls place_limit_order with buy side."""
         self._setup_agent(initialized_service)
-        mock_client.get_account_balance.return_value = {"USD": 10000.0}
+        # RISK-1: per-order notional is capped at MAX_NOTIONAL_USD_PER_TRADE
+        # ($500). Size the balance so kelly*balance stays under the cap;
+        # 4000 * 0.1 = 400 USD < 500.
+        mock_client.get_account_balance.return_value = {"USD": 4000.0}
         agent = MagicMock()
         agent.agent_id = "agent-001"
         agent.traits = {"kelly_fraction": 0.1}
@@ -378,7 +423,8 @@ class TestOrderPlacement:
     async def test_place_entry_order_short(self, initialized_service, mock_session, mock_client):
         """Placing a short entry order uses sell side."""
         self._setup_agent(initialized_service)
-        mock_client.get_account_balance.return_value = {"USD": 10000.0}
+        # RISK-1 notional cap ($500): 4000 * 0.1 = 400 USD < 500.
+        mock_client.get_account_balance.return_value = {"USD": 4000.0}
         agent = MagicMock()
         agent.agent_id = "agent-001"
         agent.traits = {"kelly_fraction": 0.1}
@@ -394,7 +440,8 @@ class TestOrderPlacement:
     async def test_place_entry_order_applies_buffer(self, initialized_service, mock_session, mock_client):
         """Long entry price includes 0.1% buffer above signal price."""
         self._setup_agent(initialized_service)
-        mock_client.get_account_balance.return_value = {"USD": 10000.0}
+        # RISK-1 notional cap ($500): 4000 * 0.1 = 400 USD < 500.
+        mock_client.get_account_balance.return_value = {"USD": 4000.0}
         agent = MagicMock()
         agent.agent_id = "agent-001"
         agent.traits = {"kelly_fraction": 0.1}
@@ -411,7 +458,9 @@ class TestOrderPlacement:
     async def test_place_entry_order_respects_kelly_fraction(self, initialized_service, mock_session, mock_client):
         """Position size derived from kelly_fraction of available balance."""
         self._setup_agent(initialized_service)
-        mock_client.get_account_balance.return_value = {"USD": 20000.0}
+        # RISK-1 notional cap ($500): keep kelly*balance under the cap while
+        # still proving the size scales with kelly_fraction. 8000 * 0.05 = 400.
+        mock_client.get_account_balance.return_value = {"USD": 8000.0}
         agent = MagicMock()
         agent.agent_id = "agent-001"
         agent.traits = {"kelly_fraction": 0.05}
@@ -420,8 +469,8 @@ class TestOrderPlacement:
         result = await initialized_service._place_entry_order(
             mock_session, agent, "BTC-USDT", "long", 50000.0, {}, "bull"
         )
-        # kelly=0.05 of 20k = 1000 USD / 50000 = 0.02 BTC
-        assert abs(result["size_usd"] - 1000.0) < 1.0
+        # kelly=0.05 of 8k = 400 USD / 50000 = 0.008 BTC
+        assert abs(result["size_usd"] - 400.0) < 1.0
 
     @pytest.mark.asyncio
     async def test_place_entry_order_caps_at_max_position_pct(self, initialized_service, mock_session, mock_client):
@@ -443,7 +492,8 @@ class TestOrderPlacement:
     async def test_place_entry_order_records_to_db(self, initialized_service, mock_session, mock_client):
         """Order placement records LiveTradeUnified to the database."""
         self._setup_agent(initialized_service)
-        mock_client.get_account_balance.return_value = {"USD": 10000.0}
+        # RISK-1 notional cap ($500): 4000 * 0.1 = 400 USD < 500.
+        mock_client.get_account_balance.return_value = {"USD": 4000.0}
         agent = MagicMock()
         agent.agent_id = "agent-001"
         agent.traits = {"kelly_fraction": 0.1}
@@ -457,7 +507,9 @@ class TestOrderPlacement:
     async def test_place_entry_order_handles_exchange_error(self, initialized_service, mock_session, mock_client):
         """Exchange error returns error dict without crashing."""
         self._setup_agent(initialized_service)
-        mock_client.get_account_balance.return_value = {"USD": 10000.0}
+        # RISK-1 notional cap ($500): 4000 * 0.1 = 400 USD so the pre-order
+        # gate passes and we reach the exchange call this test is exercising.
+        mock_client.get_account_balance.return_value = {"USD": 4000.0}
         mock_client.place_limit_order.return_value = {
             "error": "10006",
             "message": "Insufficient balance",

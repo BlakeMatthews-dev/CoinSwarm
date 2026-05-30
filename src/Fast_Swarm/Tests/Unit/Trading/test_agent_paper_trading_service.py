@@ -81,6 +81,7 @@ class TestStartPaperTrading:
             agent_id=mock_agent.agent_id,
             symbols=["BTC-USDT"],
             initial_balance=10000.0,
+            bypass_crucible_check=True,
         )
 
         assert result["status"] == "started"
@@ -123,6 +124,7 @@ class TestStartPaperTrading:
             session=mock_session,
             agent_id=mock_agent.agent_id,
             initial_balance=50000.0,
+            bypass_crucible_check=True,
         )
 
         assert mock_agent.agent_id in paper_trading_service.active_positions
@@ -139,6 +141,7 @@ class TestStartPaperTrading:
         result = await paper_trading_service.start_paper_trading(
             session=mock_session,
             agent_id=mock_agent.agent_id,
+            bypass_crucible_check=True,
         )
 
         assert "BTC-USDT" in result["symbols"]
@@ -161,6 +164,7 @@ class TestStopPaperTrading:
         await paper_trading_service.start_paper_trading(
             session=mock_session,
             agent_id=mock_agent.agent_id,
+            bypass_crucible_check=True,
         )
 
         # Then stop
@@ -180,6 +184,7 @@ class TestStopPaperTrading:
         await paper_trading_service.start_paper_trading(
             session=mock_session,
             agent_id=mock_agent.agent_id,
+            bypass_crucible_check=True,
         )
 
         await paper_trading_service.stop_paper_trading(mock_session, mock_agent.agent_id)
@@ -217,6 +222,7 @@ class TestGetActiveAgents:
         await paper_trading_service.start_paper_trading(
             session=mock_session,
             agent_id=mock_agent.agent_id,
+            bypass_crucible_check=True,
         )
 
         result = await paper_trading_service.get_active_agents()
@@ -245,6 +251,7 @@ class TestGetAgentPositions:
             session=mock_session,
             agent_id=mock_agent.agent_id,
             initial_balance=25000.0,
+            bypass_crucible_check=True,
         )
 
         result = await paper_trading_service.get_agent_positions(mock_agent.agent_id)
@@ -291,6 +298,7 @@ class TestForceClosePosition:
         await paper_trading_service.start_paper_trading(
             session=mock_session,
             agent_id=mock_agent.agent_id,
+            bypass_crucible_check=True,
         )
 
         result = await paper_trading_service.force_close_position(
@@ -333,6 +341,7 @@ class TestEvaluateAndTrade:
         await paper_trading_service.start_paper_trading(
             session=mock_session,
             agent_id=mock_agent.agent_id,
+            bypass_crucible_check=True,
         )
 
         result = await paper_trading_service.evaluate_and_trade(
@@ -364,6 +373,7 @@ class TestPositionSizing:
             session=mock_session,
             agent_id=mock_agent.agent_id,
             initial_balance=100000.0,
+            bypass_crucible_check=True,
         )
 
         # Verify tracking is set up correctly
@@ -379,6 +389,7 @@ class TestPositionSizing:
         await paper_trading_service.start_paper_trading(
             session=mock_session,
             agent_id=mock_agent.agent_id,
+            bypass_crucible_check=True,
         )
 
         # Service should use default 0.1 kelly_fraction
@@ -447,6 +458,7 @@ class TestMultipleAgents:
             session=mock_session,
             agent_id=agent1.agent_id,
             initial_balance=10000.0,
+            bypass_crucible_check=True,
         )
 
         # Start agent 2
@@ -455,6 +467,7 @@ class TestMultipleAgents:
             session=mock_session,
             agent_id=agent2.agent_id,
             initial_balance=20000.0,
+            bypass_crucible_check=True,
         )
 
         # Verify independent tracking
@@ -481,10 +494,14 @@ class TestMultipleAgents:
 
         # Start both
         setup_session_with_agent(mock_session, agent1)
-        await paper_trading_service.start_paper_trading(session=mock_session, agent_id=agent1.agent_id)
+        await paper_trading_service.start_paper_trading(
+            session=mock_session, agent_id=agent1.agent_id, bypass_crucible_check=True
+        )
 
         setup_session_with_agent(mock_session, agent2)
-        await paper_trading_service.start_paper_trading(session=mock_session, agent_id=agent2.agent_id)
+        await paper_trading_service.start_paper_trading(
+            session=mock_session, agent_id=agent2.agent_id, bypass_crucible_check=True
+        )
 
         # Stop agent 1
         await paper_trading_service.stop_paper_trading(mock_session, agent1.agent_id)

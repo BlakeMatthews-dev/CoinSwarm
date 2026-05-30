@@ -13,12 +13,13 @@ Tests:
 
 import hashlib
 import hmac
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 
-from Fast_Swarm.exchanges.cryptocom_rest import CryptoComRESTClient
+from Fast_Swarm.exchanges.cryptocom_rest import CryptoComRESTClient, InstrumentMeta
 
 # ============================================================================
 # FIXTURES
@@ -44,6 +45,29 @@ def sandbox_client():
         api_secret="test_secret",
         use_sandbox=True,
     )
+
+
+def _load_instrument_meta(client, symbol):
+    """Populate the client's instrument-meta cache for one symbol.
+
+    Order-placement methods now route size/price through
+    quantize_order() + _validate_min_order(), both of which require
+    the per-symbol InstrumentMeta cache to be populated and the
+    _instrument_meta_ready event to be set, otherwise they raise
+    OrderRejectedError(code=10001). This mirrors what
+    load_instrument_meta() does at startup in production. Precision is
+    set generously (8 decimals) and minimums to 0 so the request-body /
+    TIF / error-handling assertions exercise the order path rather than
+    pre-flight rejection.
+    """
+    client._instrument_meta[symbol] = InstrumentMeta(
+        symbol=symbol,
+        quantity_decimals=8,
+        price_decimals=8,
+        min_quantity=Decimal("0"),
+        min_notional_usd=Decimal("0"),
+    )
+    client._instrument_meta_ready.set()
 
 
 # ============================================================================
@@ -278,7 +302,17 @@ class TestErrorHandling:
 
     @pytest.mark.asyncio
     async def test_api_level_error(self, client):
-        """API returns code != 0 (e.g., rate limit or invalid params)."""
+        """API returns code != 0 (e.g., rate limit or invalid params).
+
+        A non-transient numeric error code from the exchange is now a
+        permanent rejection: _signed_request_with_retry raises a typed
+        OrderRejectedError carrying the exchange code/message rather than
+        letting a caller mistake the error dict for a fill.
+        """
+        from Fast_Swarm.exchanges.cryptocom_rest import OrderRejectedError
+
+        _load_instrument_meta(client, "BTCUSD-PERP")
+
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.raise_for_status = MagicMock()
@@ -292,11 +326,11 @@ class TestErrorHandling:
         client._client = AsyncMock()
         client._client.post = AsyncMock(return_value=mock_response)
 
-        result = await client.place_market_order("BTCUSD-PERP", "buy", 0.01)
+        with pytest.raises(OrderRejectedError) as exc_info:
+            await client.place_market_order("BTCUSD-PERP", "buy", 0.01, "oid-err-001")
 
-        assert "error" in result
-        assert result["error"] == "10004"
-        assert result["message"] == "INVALID_NONCE"
+        assert exc_info.value.code == 10004
+        assert exc_info.value.message == "INVALID_NONCE"
 
     @pytest.mark.asyncio
     async def test_http_status_error(self, client):
@@ -406,10 +440,12 @@ class TestOrderRequestFormat:
             captured_kwargs.update(kwargs)
             return mock_response
 
+        _load_instrument_meta(client, "BTCUSD-PERP")
+
         client._client = AsyncMock()
         client._client.post = AsyncMock(side_effect=capture_post)
 
-        result = await client.place_market_order("BTCUSD-PERP", "buy", 0.01)
+        result = await client.place_market_order("BTCUSD-PERP", "buy", 0.01, "oid-mkt-001")
 
         # Verify the request body
         body = captured_kwargs["json"]
@@ -417,13 +453,18 @@ class TestOrderRequestFormat:
         assert body["params"]["instrument_name"] == "BTCUSD-PERP"
         assert body["params"]["side"] == "BUY"
         assert body["params"]["type"] == "MARKET"
-        assert body["params"]["quantity"] == "0.01"
+        # Quantity is quantized to the instrument's quantity_decimals (8) via
+        # ROUND_DOWN, so 0.01 -> "0.01000000".
+        assert body["params"]["quantity"] == "0.01000000"
+        # client_oid is now a required idempotency key carried in the params.
+        assert body["params"]["client_oid"] == "oid-mkt-001"
         assert "sig" in body
         assert body["api_key"] == "test_api_key_123"
 
-        # Verify parsed response
+        # Verify parsed response (client_oid echoed back to caller)
         assert result["order_id"] == "ord_001"
         assert result["status"] == "FILLED"
+        assert result["client_oid"] == "oid-mkt-001"
 
     @pytest.mark.asyncio
     async def test_limit_order_tif_mapping(self, client):
@@ -443,16 +484,24 @@ class TestOrderRequestFormat:
             captured_kwargs.update(kwargs)
             return mock_response
 
+        _load_instrument_meta(client, "ETHUSD-PERP")
+
         client._client = AsyncMock()
         client._client.post = AsyncMock(side_effect=capture_post)
 
-        await client.place_limit_order("ETHUSD-PERP", "sell", 1.0, 2200.0, "IOC")
+        # client_oid is now a required positional arg ahead of time_in_force,
+        # so time_in_force must be passed by keyword.
+        await client.place_limit_order(
+            "ETHUSD-PERP", "sell", 1.0, 2200.0, "oid-lim-001", time_in_force="IOC"
+        )
 
         body = captured_kwargs["json"]
         assert body["params"]["type"] == "LIMIT"
-        assert body["params"]["price"] == "2200.0"
+        # Price is quantized to price_decimals (8) via ROUND_DOWN.
+        assert body["params"]["price"] == "2200.00000000"
         assert body["params"]["time_in_force"] == "IMMEDIATE_OR_CANCEL"
         assert body["params"]["side"] == "SELL"
+        assert body["params"]["client_oid"] == "oid-lim-001"
 
     @pytest.mark.asyncio
     async def test_cancel_order_returns_true_on_success(self, client):
