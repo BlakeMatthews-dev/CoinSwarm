@@ -14,7 +14,8 @@ from Fast_Swarm.Config.live_trading_gates import (
     is_short_signal,
     long_only_enabled,
     min_alpha_pct,
-    passes_alpha_gate,
+    min_alpha_regimes,
+    passes_multi_regime_alpha,
     position_cap_escalator_enabled,
     require_positive_alpha_enabled,
 )
@@ -102,26 +103,41 @@ def test_cap_escalator_is_monotonic_nondecreasing():
     assert day1 <= week1 <= month1
 
 
-# ---------------------------------------- gate 3: positive-alpha enrollment
-def test_alpha_gate_blocks_none_data():
-    # No backtested-alpha data for the symbol => unproven agent never enrolled.
-    assert passes_alpha_gate(None) is False
+# ------------------ gate 3: positive BTC alpha across 2+ regimes (the bar)
+def test_multi_regime_gate_blocks_empty():
+    # No per-regime alpha data => unproven agent never enrolled.
+    assert passes_multi_regime_alpha(None) is False
+    assert passes_multi_regime_alpha({}) is False
 
 
-def test_alpha_gate_blocks_nonpositive():
-    assert passes_alpha_gate(0.0) is False
-    assert passes_alpha_gate(-3.2) is False
+def test_multi_regime_gate_needs_two_positive_regimes():
+    # one positive regime is not enough (default min_regimes=2)
+    assert passes_multi_regime_alpha({"bull": 10.0, "bear": -2.0}) is False
+    # two positive regimes clears it
+    assert passes_multi_regime_alpha({"bull": 10.0, "sideways": 0.5}) is True
 
 
-def test_alpha_gate_allows_positive():
-    assert passes_alpha_gate(0.01) is True
-    assert passes_alpha_gate(14.5) is True
+def test_multi_regime_gate_nonpositive_excluded():
+    # zero / negative regimes don't count toward the 2
+    assert passes_multi_regime_alpha({"bull": 0.0, "bear": 5.0, "sideways": -1.0}) is False
+    assert passes_multi_regime_alpha({"bull": 1.0, "bear": 5.0, "sideways": -1.0}) is True
 
 
-def test_alpha_gate_respects_min_threshold():
-    # explicit threshold arg
-    assert passes_alpha_gate(2.0, min_alpha=5.0) is False
-    assert passes_alpha_gate(6.0, min_alpha=5.0) is True
+def test_multi_regime_gate_respects_explicit_args():
+    alphas = {"bull": 3.0, "bear": 4.0, "sideways": 6.0}
+    # require 3 regimes -> passes (all 3 positive)
+    assert passes_multi_regime_alpha(alphas, min_regimes=3) is True
+    # raise the alpha threshold to 5 -> only 1 regime qualifies -> fails 2-of
+    assert passes_multi_regime_alpha(alphas, min_alpha=5.0) is False
+
+
+def test_min_alpha_regimes_default_and_override():
+    with mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("LIVE_MIN_ALPHA_REGIMES", None)
+        assert min_alpha_regimes() == 2
+    with mock.patch.dict(os.environ, {"LIVE_MIN_ALPHA_REGIMES": "3"}):
+        assert min_alpha_regimes() == 3
+        assert passes_multi_regime_alpha({"bull": 1.0, "bear": 1.0}) is False  # only 2
 
 
 def test_min_alpha_pct_default_and_override():
@@ -130,41 +146,41 @@ def test_min_alpha_pct_default_and_override():
         assert min_alpha_pct() == 0.0
     with mock.patch.dict(os.environ, {"LIVE_MIN_ALPHA_PCT": "5"}):
         assert min_alpha_pct() == 5.0
-        # env threshold flows through passes_alpha_gate when min_alpha omitted
-        assert passes_alpha_gate(3.0) is False
-        assert passes_alpha_gate(7.0) is True
+        # env threshold flows through: regimes must exceed 5 to count
+        assert passes_multi_regime_alpha({"bull": 3.0, "bear": 4.0}) is False
+        assert passes_multi_regime_alpha({"bull": 7.0, "bear": 8.0}) is True
 
 
 @pytest.mark.requires_db
-async def test_mean_symbol_alpha_query(db_session):
-    """_mean_symbol_alpha averages agent_backtest_runs.alpha_pct for the base symbol."""
+async def test_btc_regime_alphas_query(db_session):
+    """btc_regime_alphas returns per-regime mean BTC alpha from agent_backtest_runs."""
     from sqlalchemy import text
 
-    from Fast_Swarm.Trading.Services.agent_live_trading_service import AgentLiveTradingService
+    from Fast_Swarm.Agents.Services.backtest_service import btc_regime_alphas
 
     aid = "test-alpha-gate-agent"
     await db_session.execute(text("DELETE FROM agent_backtest_runs WHERE agent_id = :a"), {"a": aid})
     rows = [
-        {"a": aid, "s": "BTC", "tf": "1h", "st": 1, "et": 2, "alpha": 10.0},
-        {"a": aid, "s": "BTC", "tf": "1h", "st": 3, "et": 4, "alpha": 20.0},
-        {"a": aid, "s": "ETH", "tf": "1h", "st": 1, "et": 2, "alpha": -5.0},
+        {"a": aid, "s": "BTC", "tf": "1h", "st": 1, "et": 2, "rg": "bull", "alpha": 10.0},
+        {"a": aid, "s": "BTC", "tf": "1h", "st": 3, "et": 4, "rg": "bull", "alpha": 20.0},
+        {"a": aid, "s": "BTC", "tf": "1h", "st": 5, "et": 6, "rg": "bear", "alpha": -4.0},
+        {"a": aid, "s": "ETH", "tf": "1h", "st": 1, "et": 2, "rg": "bull", "alpha": 99.0},
     ]
     for r in rows:
         await db_session.execute(
             text(
-                "INSERT INTO agent_backtest_runs (agent_id, symbol, timeframe, start_ts, end_ts, alpha_pct) "
-                "VALUES (:a, :s, :tf, :st, :et, :alpha)"
+                "INSERT INTO agent_backtest_runs (agent_id, symbol, timeframe, start_ts, end_ts, regime, alpha_pct) "
+                "VALUES (:a, :s, :tf, :st, :et, :rg, :alpha)"
             ),
             r,
         )
     await db_session.flush()
 
-    svc = AgentLiveTradingService(use_sandbox=True)
-    # 'BTC-USDT' normalizes to base 'BTC'; mean(10, 20) = 15
-    assert await svc._mean_symbol_alpha(db_session, aid, "BTC-USDT") == pytest.approx(15.0)
-    # negative-alpha symbol
-    assert await svc._mean_symbol_alpha(db_session, aid, "ETH-USDT") == pytest.approx(-5.0)
-    # no data => None
-    assert await svc._mean_symbol_alpha(db_session, aid, "SOL-USDT") is None
+    got = await btc_regime_alphas(db_session, aid, "BTC")
+    assert got["bull"] == pytest.approx(15.0)  # mean(10, 20)
+    assert got["bear"] == pytest.approx(-4.0)
+    assert "ETH" not in str(got)  # ETH rows excluded (symbol filter)
+    # only 1 positive BTC regime (bull) -> does not clear the 2-regime bar
+    assert passes_multi_regime_alpha(got) is False
 
     await db_session.execute(text("DELETE FROM agent_backtest_runs WHERE agent_id = :a"), {"a": aid})

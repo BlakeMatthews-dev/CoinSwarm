@@ -41,7 +41,7 @@ def is_short_signal(signal: str) -> bool:
 
 
 def min_alpha_pct() -> float:
-    """Minimum mean backtested alpha %% an agent must clear to trade live.
+    """Minimum mean backtested alpha %% per regime to count as a pass.
 
     Default 0.0 (must strictly beat buy&hold). Override via LIVE_MIN_ALPHA_PCT.
     """
@@ -51,14 +51,34 @@ def min_alpha_pct() -> float:
         return 0.0
 
 
-def passes_alpha_gate(mean_alpha: float | None, min_alpha: float | None = None) -> bool:
-    """Whether an agent's mean symbol alpha clears the enrollment bar.
+def min_alpha_regimes() -> int:
+    """How many distinct regimes must show positive alpha to clear the bar.
 
-    Conservative: ``None`` (no backtested-alpha data for the symbol) FAILS, so an
-    unproven agent is never enrolled live. ``min_alpha`` defaults to
-    ``min_alpha_pct()``. Pure — the DB lookup lives in the service.
+    Default 2 (proven in 2+ market regimes, not a single-regime fluke / inflated
+    overall-fitness autopass). Override via LIVE_MIN_ALPHA_REGIMES.
     """
-    if mean_alpha is None:
+    try:
+        return int(os.getenv("LIVE_MIN_ALPHA_REGIMES", "2"))
+    except (TypeError, ValueError):
+        return 2
+
+
+def passes_multi_regime_alpha(
+    regime_alphas: dict[str, float] | None,
+    min_alpha: float | None = None,
+    min_regimes: int | None = None,
+) -> bool:
+    """Whether an agent shows positive alpha across enough regimes.
+
+    The bar (replacing the broken overall_fitness>=40 autopass): the agent must
+    have mean alpha > ``min_alpha`` (default min_alpha_pct(), i.e. 0.0) in at
+    least ``min_regimes`` (default min_alpha_regimes(), i.e. 2) DISTINCT regimes.
+    Conservative: empty/None data FAILS (unproven agents never pass). Pure -- the
+    per-regime alpha lookup lives in the service (backtest_service.btc_regime_alphas).
+    """
+    if not regime_alphas:
         return False
     threshold = min_alpha_pct() if min_alpha is None else min_alpha
-    return mean_alpha > threshold
+    need = min_alpha_regimes() if min_regimes is None else min_regimes
+    positive = sum(1 for a in regime_alphas.values() if a is not None and a > threshold)
+    return positive >= need

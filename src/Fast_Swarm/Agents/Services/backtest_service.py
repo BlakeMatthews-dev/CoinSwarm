@@ -74,6 +74,27 @@ def compute_window_benchmark_pct(candles_df, start_ts, end_ts) -> float:
     return 0.0
 
 
+async def btc_regime_alphas(session, agent_id: str, symbol: str = "BTC") -> dict[str, float]:
+    """Mean backtested alpha_pct per regime for an agent+symbol, from agent_backtest_runs.
+
+    Returns {regime: mean_alpha_pct}. Empty when the agent has no completed runs
+    for the symbol. This is the per-regime BTC-alpha signal the crucible
+    graduation + live enrollment gate key off ("positive BTC alpha across 2+
+    regimes") -- replacing the inflated overall_fitness autopass.
+    """
+    from sqlalchemy import text
+
+    rows = await session.execute(
+        text(
+            "SELECT regime, avg(alpha_pct) AS a FROM agent_backtest_runs "
+            "WHERE agent_id = :a AND symbol = :s AND alpha_pct IS NOT NULL AND regime IS NOT NULL "
+            "GROUP BY regime"
+        ),
+        {"a": agent_id, "s": symbol},
+    )
+    return {r[0]: float(r[1]) for r in rows.all() if r[1] is not None}
+
+
 def build_fitness_by_regime(window_metrics: list[dict], min_regime_trades: int = 5) -> dict[str, dict]:
     """Aggregate per-window metrics into a per-regime fitness dict.
 

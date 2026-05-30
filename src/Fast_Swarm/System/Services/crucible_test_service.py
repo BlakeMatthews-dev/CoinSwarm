@@ -152,10 +152,23 @@ class CrucibleTestService:
             except Exception as e:
                 print(f"[Crucible] Wisdom generation failed for entry {entry_id}: {e}")
 
-            # 8. AUTO-GRADUATE: Start paper trading if fitness exceeds threshold
-            GRADUATION_THRESHOLD = 40.0  # Minimum Crucible fitness to paper trade
+            # 8. AUTO-GRADUATE: paper-trade only if the agent shows positive BTC
+            # alpha across 2+ DISTINCT regimes (agent_backtest_runs, regime-
+            # classified). This REPLACES the old overall_fitness>=40 autopass,
+            # whose inflated additive-ROI magnitude let weak agents graduate.
+            from ...Agents.Services.backtest_service import btc_regime_alphas
+            from ...Config.live_trading_gates import passes_multi_regime_alpha
+
+            # Best-effort: a graduation-check failure must never fail the crucible
+            # run itself (the test result is already computed above).
+            try:
+                regime_alphas = await btc_regime_alphas(session, entry.agent_id, "BTC")
+            except Exception as _ge:
+                print(f"[Crucible] regime-alpha lookup failed for {entry.agent_id}: {_ge}")
+                regime_alphas = {}
+            graduates = passes_multi_regime_alpha(regime_alphas)
             paper_trading_started = False
-            if entry.overall_fitness and entry.overall_fitness >= GRADUATION_THRESHOLD:
+            if graduates:
                 try:
                     from ...Trading.Services.agent_paper_trading_service import AgentPaperTradingService
 
@@ -168,8 +181,10 @@ class CrucibleTestService:
                     )
                     paper_trading_started = "error" not in paper_result
                     if paper_trading_started:
+                        _pos = {r: round(a, 1) for r, a in regime_alphas.items() if a > 0}
                         print(
-                            f"[Crucible] GRADUATED: Agent {entry.agent_id} → paper trading (fitness={entry.overall_fitness:.1f})"
+                            f"[Crucible] GRADUATED: Agent {entry.agent_id} → paper trading "
+                            f"(BTC +alpha in {len(_pos)} regimes: {_pos})"
                         )
                     else:
                         print(f"[Crucible] Paper trading start failed: {paper_result}")

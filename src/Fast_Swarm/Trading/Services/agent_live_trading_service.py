@@ -662,16 +662,22 @@ class AgentLiveTradingService:
                     record_block(symbol, f"live {signal} {agent_id[:8]}: {reason}")
                     return None
 
-            # Gate 3: positive-alpha enrollment (default OFF). Only let an agent
-            # open a live position in a symbol it has demonstrated positive mean
-            # backtested alpha for (agent_backtest_runs, populated by P1). No
-            # data => blocked (unproven agents never trade live).
-            from ...Config.live_trading_gates import passes_alpha_gate, require_positive_alpha_enabled
+            # Gate 3: positive-alpha enrollment (default OFF). The bar is positive
+            # BTC alpha across 2+ DISTINCT regimes (agent_backtest_runs, populated
+            # by P1 + regime-classified by P3+P4) -- NOT the inflated crucible
+            # overall_fitness autopass. No qualifying data => blocked (unproven
+            # agents never trade live).
+            from ...Agents.Services.backtest_service import btc_regime_alphas
+            from ...Config.asset_selection import normalize_asset
+            from ...Config.live_trading_gates import (
+                passes_multi_regime_alpha,
+                require_positive_alpha_enabled,
+            )
 
             if require_positive_alpha_enabled():
-                mean_alpha = await self._mean_symbol_alpha(session, agent_id, symbol)
-                if not passes_alpha_gate(mean_alpha):
-                    record_block(symbol, f"live {signal} {agent_id[:8]}: alpha gate (mean={mean_alpha})")
+                regime_alphas = await btc_regime_alphas(session, agent_id, normalize_asset(symbol))
+                if not passes_multi_regime_alpha(regime_alphas):
+                    record_block(symbol, f"live {signal} {agent_id[:8]}: alpha gate (regimes={regime_alphas})")
                     return {"action": "blocked", "reason": "alpha_gate", "agent_id": agent_id}
 
         # Entry signals
@@ -1673,28 +1679,6 @@ class AgentLiveTradingService:
                 "stop_trigger_price": stop_event.get("trigger_price"),
                 "stop_status": stop_event.get("status"),  # "placed" | "force_closed"
             }
-
-    async def _mean_symbol_alpha(self, session, agent_id: str, symbol: str) -> float | None:
-        """Mean backtested alpha_pct for this agent+symbol from agent_backtest_runs.
-
-        Returns None when there are no completed runs for the symbol (the
-        alpha gate treats that as a fail). Symbol is normalized to the bare base
-        ('BTC-USDT' -> 'BTC') to match how agent_backtest_runs stores it.
-        """
-        from sqlalchemy import text
-
-        from ...Config.asset_selection import normalize_asset
-
-        base = normalize_asset(symbol)
-        row = await session.execute(
-            text(
-                "SELECT avg(alpha_pct) FROM agent_backtest_runs "
-                "WHERE agent_id = :a AND symbol = :s AND alpha_pct IS NOT NULL"
-            ),
-            {"a": agent_id, "s": base},
-        )
-        val = row.scalar()
-        return float(val) if val is not None else None
 
     def _cached_min_notional_usd(self, symbol: str) -> float | None:
         """
