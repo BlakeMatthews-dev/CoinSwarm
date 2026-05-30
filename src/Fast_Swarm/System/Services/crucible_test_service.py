@@ -169,6 +169,10 @@ class CrucibleTestService:
                 print(f"[Crucible] regime-alpha computation failed for {entry.agent_id}: {_ge}")
                 regime_alphas = {}
             graduates = passes_multi_regime_alpha(regime_alphas)
+            print(
+                f"[Crucible] {entry.agent_id[:8]} BTC regime alphas={{ {', '.join(f'{r}:{a:.1f}' for r, a in regime_alphas.items())} }} "
+                f"-> graduates={graduates}"
+            )
             paper_trading_started = False
             if graduates:
                 try:
