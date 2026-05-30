@@ -11,10 +11,9 @@ The Crucible is just a more rigorous backtest, not a different scoring system.
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
-
-from sqlalchemy import text
 
 from Fast_Swarm.Backtest.Services.backtest_service import (
     calculate_backtest_metrics,
@@ -156,15 +155,18 @@ class CrucibleTestService:
             # alpha across 2+ DISTINCT regimes (agent_backtest_runs, regime-
             # classified). This REPLACES the old overall_fitness>=40 autopass,
             # whose inflated additive-ROI magnitude let weak agents graduate.
-            from ...Agents.Services.backtest_service import btc_regime_alphas
             from ...Config.live_trading_gates import passes_multi_regime_alpha
 
             # Best-effort: a graduation-check failure must never fail the crucible
-            # run itself (the test result is already computed above).
+            # run itself (the test result is already computed above). Self-contained:
+            # per-regime BTC alpha from THIS run's own OOS trades.
             try:
-                regime_alphas = await btc_regime_alphas(session, entry.agent_id, "BTC")
+                _now_ms = int(datetime.utcnow().timestamp() * 1000)
+                regime_alphas = await self._btc_regime_alphas(
+                    session, all_trades, int(oos_cutoff.timestamp() * 1000), _now_ms
+                )
             except Exception as _ge:
-                print(f"[Crucible] regime-alpha lookup failed for {entry.agent_id}: {_ge}")
+                print(f"[Crucible] regime-alpha computation failed for {entry.agent_id}: {_ge}")
                 regime_alphas = {}
             graduates = passes_multi_regime_alpha(regime_alphas)
             paper_trading_started = False
@@ -208,6 +210,69 @@ class CrucibleTestService:
             print(f"[Crucible] Test failed for entry {entry_id}: {e}")
             return {"status": "failed", "error": str(e)}
 
+    async def _btc_regime_alphas(
+        self, session: AsyncSession, all_trades: list[Any], oos_cutoff_ms: int, now_ms: int, n_windows: int = 6
+    ) -> dict[str, float]:
+        """Self-contained per-regime BTC alpha from THIS crucible run's own trades.
+
+        Slices the OOS period into n_windows, and for each window where the agent
+        traded BTC: agent ROI = sum of BTC trade pnl_pct in the window, BTC B&H =
+        first/last 1d close in the window, alpha = ROI - B&H, regime =
+        classify_window_regime(B&H) (canonical P3+P4 taxonomy). Aggregates to
+        {regime: mean_alpha}. Best-effort: returns {} on any data gap.
+        """
+        from Fast_Swarm.Agents.Services.backtest_service import aggregate_regime_alpha, classify_window_regime
+
+        # BTC trades from this run, with a usable entry timestamp + pnl.
+        btc_trades = [
+            t
+            for t in all_trades
+            if str(getattr(t, "asset", "")).upper().startswith("BTC") and getattr(t, "entry_timestamp", 0)
+        ]
+        if not btc_trades:
+            return {}
+
+        # BTC 1d closes over the OOS window, for per-window buy&hold.
+        from datetime import UTC, datetime
+
+        try:
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT EXTRACT(EPOCH FROM time) * 1000 AS ts, close FROM enhanced_candles "
+                        "WHERE symbol='BTC' AND timeframe='1d' AND time>=:s ORDER BY time ASC"
+                    ),
+                    {"s": datetime.fromtimestamp(oos_cutoff_ms / 1000, tz=UTC)},
+                )
+            ).fetchall()
+        except Exception as e:
+            print(f"[Crucible] BTC candle lookup failed: {e}")
+            return {}
+        closes = [(float(r[0]), float(r[1])) for r in rows if r[1] is not None and float(r[1]) > 0]
+        if len(closes) < 2 or now_ms <= oos_cutoff_ms:
+            return {}
+
+        span = (now_ms - oos_cutoff_ms) / n_windows
+        window_alphas: list[tuple[str, float]] = []
+        for i in range(n_windows):
+            w_start = oos_cutoff_ms + i * span
+            w_end = w_start + span
+            win = [(t, c) for t, c in closes if w_start <= t <= w_end]
+            if len(win) < 2:
+                continue
+            bh = (win[-1][1] - win[0][1]) / win[0][1] * 100.0
+            roi = sum(
+                (getattr(t, "pnl_pct", 0.0) or 0.0)
+                for t in btc_trades
+                if w_start <= getattr(t, "entry_timestamp", 0) <= w_end
+            )
+            # Only score windows where the agent actually traded BTC.
+            if not any(w_start <= getattr(t, "entry_timestamp", 0) <= w_end for t in btc_trades):
+                continue
+            window_alphas.append((classify_window_regime(bh), roi - bh))
+
+        return aggregate_regime_alpha(window_alphas)
+
     async def _compute_basket_bah(self, session: AsyncSession, assets: list[str], start_ts_ms: int) -> float:
         """Equal-weight basket buy-and-hold % return over the window (1d closes).
 
@@ -232,7 +297,7 @@ class CrucibleTestService:
                 ).fetchone()
                 if row and row[0] is not None and float(row[0]) > 0:
                     rets.append((float(row[1]) - float(row[0])) / float(row[0]) * 100.0)
-        except Exception as e:  # noqa: BLE001 - benchmark is best-effort; never crash the crucible
+        except Exception as e:
             print(f"[Crucible] B&H benchmark lookup failed, using 0.0: {e}")
             return 0.0
         return sum(rets) / len(rets) if rets else 0.0

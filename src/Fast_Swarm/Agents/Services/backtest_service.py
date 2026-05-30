@@ -74,6 +74,22 @@ def compute_window_benchmark_pct(candles_df, start_ts, end_ts) -> float:
     return 0.0
 
 
+def aggregate_regime_alpha(window_alphas: list[tuple[str, float]]) -> dict[str, float]:
+    """Group (regime, alpha) window pairs into {regime: mean_alpha}.
+
+    Pure. Used by the crucible's self-contained graduation bar: each BTC OOS
+    window contributes one (regime, alpha) pair, aggregated to per-regime mean
+    alpha, then passes_multi_regime_alpha counts regimes with positive mean.
+    """
+    from collections import defaultdict
+
+    buckets: dict[str, list[float]] = defaultdict(list)
+    for regime, alpha in window_alphas:
+        if regime and alpha is not None:
+            buckets[regime].append(alpha)
+    return {r: (sum(v) / len(v)) for r, v in buckets.items() if v}
+
+
 async def btc_regime_alphas(session, agent_id: str, symbol: str = "BTC") -> dict[str, float]:
     """Mean backtested alpha_pct per regime for an agent+symbol, from agent_backtest_runs.
 

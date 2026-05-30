@@ -11,10 +11,29 @@ import pandas as pd
 import pytest
 
 from Fast_Swarm.Agents.Services.backtest_service import (
+    aggregate_regime_alpha,
     build_fitness_by_regime,
     classify_window_regime,
     compute_window_benchmark_pct,
 )
+
+
+# ----------------------------------------------- per-regime alpha aggregation
+def test_aggregate_regime_alpha_means_per_regime():
+    pairs = [("bull", 10.0), ("bull", 20.0), ("bear", -4.0), ("sideways", 2.0)]
+    got = aggregate_regime_alpha(pairs)
+    assert got["bull"] == pytest.approx(15.0)
+    assert got["bear"] == pytest.approx(-4.0)
+    assert got["sideways"] == pytest.approx(2.0)
+
+
+def test_aggregate_regime_alpha_empty():
+    assert aggregate_regime_alpha([]) == {}
+
+
+def test_aggregate_regime_alpha_skips_none():
+    got = aggregate_regime_alpha([("bull", None), ("bull", 5.0), ("", 9.0)])
+    assert got == {"bull": pytest.approx(5.0)}
 
 
 # --------------------------------------------------- per-regime aggregation
