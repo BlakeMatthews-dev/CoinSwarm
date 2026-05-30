@@ -57,7 +57,7 @@ async def retest(limit: int | None) -> None:
                 g = r.get("graduated_to_paper", False)
                 grad += 1 if g else 0
                 print(f"[retest] {i}/{len(entries)} {aid[:8]}: {r.get('status')} fit={r.get('overall_fitness')} graduated={g}")
-            except Exception as e:  # noqa: BLE001 - one bad agent must not abort the batch
+            except Exception as e:
                 print(f"[retest] {i}/{len(entries)} {aid[:8]} ERROR: {type(e).__name__}: {e}")
         print(f"[retest] DONE: {len(entries)} re-tested, {grad} graduated to paper")
 
