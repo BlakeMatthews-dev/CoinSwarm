@@ -34,6 +34,65 @@ from ..Models.agent_models import Agent
 from .fitness_service import TradeData, calculate_fitness
 
 
+def build_agent_run_rows(agent_id: str, window_metrics: list[dict], source: str = "agent_backtest") -> list[dict]:
+    """Map enriched per-window metrics to ``agent_backtest_runs`` row dicts.
+
+    Pure (no DB). Each window dict must carry the run-tracking fields added in
+    ``backtest_agent_on_windows`` (asset/start_ts/end_ts/benchmark/alpha + the
+    standard metrics); windows lacking them are skipped defensively. ``alpha``
+    is the window's excess return = pnl% - buy&hold% (see caller).
+    """
+    rows: list[dict] = []
+    for w in window_metrics:
+        if w.get("asset") is None or w.get("start_ts") is None or w.get("end_ts") is None:
+            continue
+        trades = int(w.get("trades", 0) or 0)
+        win_rate = w.get("win_rate")
+        winning = round(win_rate * trades) if win_rate is not None else None
+        rows.append(
+            {
+                "agent_id": agent_id,
+                "symbol": w["asset"],
+                "timeframe": w.get("timeframe", "1h"),
+                "start_ts": int(w["start_ts"]),
+                "end_ts": int(w["end_ts"]),
+                "regime": w.get("regime"),
+                "source": source,
+                "total_trades": trades,
+                "winning_trades": winning,
+                "win_rate": win_rate,
+                "total_pnl_pct": w.get("roi"),
+                "max_drawdown_pct": w.get("max_drawdown_pct"),
+                "sharpe_ratio": w.get("sharpe"),
+                "sortino_ratio": w.get("sortino"),
+                "calmar_ratio": w.get("calmar"),
+                "benchmark_return_pct": w.get("benchmark"),
+                "alpha_pct": w.get("alpha"),
+                "fitness_score": w.get("fitness"),
+            }
+        )
+    return rows
+
+
+_AGENT_RUN_UPSERT_SQL = """
+    INSERT INTO agent_backtest_runs
+        (agent_id, symbol, timeframe, start_ts, end_ts, regime, source,
+         total_trades, winning_trades, win_rate, total_pnl_pct, max_drawdown_pct,
+         sharpe_ratio, sortino_ratio, calmar_ratio, benchmark_return_pct, alpha_pct, fitness_score)
+    VALUES (:agent_id, :symbol, :timeframe, :start_ts, :end_ts, :regime, :source,
+            :total_trades, :winning_trades, :win_rate, :total_pnl_pct, :max_drawdown_pct,
+            :sharpe_ratio, :sortino_ratio, :calmar_ratio, :benchmark_return_pct, :alpha_pct, :fitness_score)
+    ON CONFLICT (agent_id, symbol, timeframe, start_ts, end_ts) DO UPDATE SET
+        regime = EXCLUDED.regime, source = EXCLUDED.source,
+        total_trades = EXCLUDED.total_trades, winning_trades = EXCLUDED.winning_trades,
+        win_rate = EXCLUDED.win_rate, total_pnl_pct = EXCLUDED.total_pnl_pct,
+        max_drawdown_pct = EXCLUDED.max_drawdown_pct, sharpe_ratio = EXCLUDED.sharpe_ratio,
+        sortino_ratio = EXCLUDED.sortino_ratio, calmar_ratio = EXCLUDED.calmar_ratio,
+        benchmark_return_pct = EXCLUDED.benchmark_return_pct, alpha_pct = EXCLUDED.alpha_pct,
+        fitness_score = EXCLUDED.fitness_score, run_at = NOW()
+"""
+
+
 def _extract_pattern_refs(agent) -> tuple[list[dict], list[str]]:
     """
     Extract pattern references from an agent's assigned_patterns field.
@@ -1009,6 +1068,7 @@ class AgentBacktestService:
                 regime = "bear"
 
             w_metrics = self._calculate_metrics(window_trades, benchmark_pct=benchmark_pct)
+            window_roi = w_metrics.get("annualized_roi_pct", 0.0)
             window_metrics.append(
                 {
                     "regime": regime,
@@ -1017,8 +1077,18 @@ class AgentBacktestService:
                     "fitness": w_metrics.get("fitness_score", 0.0),
                     "sortino": w_metrics.get("sortino_ratio"),
                     "win_rate": w_metrics.get("win_rate"),
-                    "roi": w_metrics.get("annualized_roi_pct", 0.0),
+                    "roi": window_roi,
                     "pnl": w_metrics.get("total_pnl", 0.0),
+                    # P1: run-tracking fields for agent_backtest_runs (one row per
+                    # agent-window). alpha = window pnl% - buy&hold% (excess return).
+                    "asset": window["asset"],
+                    "start_ts": window["start_ts"],
+                    "end_ts": window["end_ts"],
+                    "benchmark": benchmark_pct,
+                    "alpha": window_roi - benchmark_pct,
+                    "sharpe": w_metrics.get("sharpe_ratio"),
+                    "calmar": w_metrics.get("calmar_ratio"),
+                    "max_drawdown_pct": w_metrics.get("max_drawdown_pct"),
                 }
             )
 
@@ -1040,6 +1110,16 @@ class AgentBacktestService:
             avg_fitness = 0.0
             avg_win_rate = None
             avg_sortino = None
+
+        # P1: record per-window run-tracking rows in agent_backtest_runs (the
+        # per-agent per-symbol alpha ledger). Guarded: a recording failure must
+        # never block agent scoring (mirrors the Phase 2 pattern-run pattern).
+        try:
+            run_rows = build_agent_run_rows(aid, window_metrics)
+            if run_rows:
+                await session.execute(text(_AGENT_RUN_UPSERT_SQL), run_rows)
+        except Exception as e:
+            print(f"[Backtest] agent_backtest_runs upsert error for {aid}: {type(e).__name__}: {e}")
 
         # Update agent in DB (agent is already tracked, no need to add)
         # Convert to proper types to avoid Decimal + float errors
