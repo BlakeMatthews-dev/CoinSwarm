@@ -33,12 +33,19 @@ async def run(limit: int) -> None:
         assets = ["BTC", "ETH", "SOL", "BNB", "ADA", "XRP", "DOT", "LINK", "MATIC", "AVAX"]
 
         for ag in agents:
-            pats = (await session.exec(select(Pattern).where(Pattern.pattern_id.in_(ag.assigned_patterns or [])))).all()
-            pdefs = {p.pattern_id: {"entry_conditions": p.entry_conditions, "exit_conditions": p.exit_conditions, "fitness_score": p.fitness_score} for p in pats}
+            from Fast_Swarm.Agents.Services.backtest_service import _extract_pattern_refs
+
+            embedded, ref_ids = _extract_pattern_refs(ag)
+            pdefs = {p["pattern_id"]: {"entry_conditions": p.get("entry_conditions"), "exit_conditions": p.get("exit_conditions"), "fitness_score": p.get("fitness_score")} for p in embedded if p.get("pattern_id")}
+            if ref_ids:
+                for p in (await session.exec(select(Pattern).where(Pattern.pattern_id.in_(ref_ids)))).all():
+                    pdefs[p.pattern_id] = {"entry_conditions": p.entry_conditions, "exit_conditions": p.exit_conditions, "fitness_score": p.fitness_score}
+                    embedded.append({"pattern_id": p.pattern_id, "entry_conditions": p.entry_conditions, "exit_conditions": p.exit_conditions})
             engine = create_backtest_engine(patterns=pdefs)
             engine.apply_bear_protection = True
             rec = AgentRecord(agent_id=ag.agent_id, agent_name=ag.agent_id, traits=ag.traits,
-                              pattern_ids=ag.assigned_patterns or [], pattern_weights=ag.pattern_weights or {}, generation=0)
+                              pattern_ids=[p["pattern_id"] for p in embedded if p.get("pattern_id")],
+                              pattern_copies=embedded, pattern_weights=ag.pattern_weights or {}, generation=0)
             all_trades = []
             for tf in ["1m", "5m", "15m", "1h", "4h", "1d"]:
                 all_trades.extend(engine.run(agent=rec, dataset={"assets": assets, "timeframe": tf, "start_ts": oos_ms}))

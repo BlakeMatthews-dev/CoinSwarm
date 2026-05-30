@@ -64,19 +64,41 @@ class CrucibleTestService:
                 assets = ["BTC", "ETH", "SOL", "BNB", "ADA", "XRP", "DOT", "LINK", "MATIC", "AVAX"]
 
             # 2. Setup Backtest Engine
-            # We need to map patterns to the format the engine expects
+            # entry.assigned_patterns is the agent's {"base": [...]} dict of
+            # EMBEDDED patterns (entry/exit conditions inline) -- NOT a list of
+            # pattern IDs. The old code did Pattern.pattern_id.in_(<dict>) which
+            # iterates the dict's keys (["base"]) -> 0 patterns -> engine.run
+            # returned [] (no trades) -> every crucible entry scored 0 and
+            # nothing graduated. Extract the embedded patterns (and hydrate any
+            # bare reference-IDs from the Pattern table) and pass them as
+            # pattern_copies so the engine resolves them directly.
+            from ...Agents.Services.backtest_service import _extract_pattern_refs
             from ...Patterns.Models.pattern_models import Pattern
 
-            pattern_result = await session.exec(select(Pattern).where(Pattern.pattern_id.in_(entry.assigned_patterns)))
-            patterns_list = pattern_result.all()
+            embedded, ref_ids = _extract_pattern_refs(entry)
             pattern_defs = {
-                p.pattern_id: {
-                    "entry_conditions": p.entry_conditions,
-                    "exit_conditions": p.exit_conditions,
-                    "fitness_score": p.fitness_score,
+                p["pattern_id"]: {
+                    "entry_conditions": p.get("entry_conditions"),
+                    "exit_conditions": p.get("exit_conditions"),
+                    "fitness_score": p.get("fitness_score"),
                 }
-                for p in patterns_list
+                for p in embedded
+                if p.get("pattern_id")
             }
+            if ref_ids:
+                for p in (await session.exec(select(Pattern).where(Pattern.pattern_id.in_(ref_ids)))).all():
+                    pattern_defs[p.pattern_id] = {
+                        "entry_conditions": p.entry_conditions,
+                        "exit_conditions": p.exit_conditions,
+                        "fitness_score": p.fitness_score,
+                    }
+                    embedded.append(
+                        {
+                            "pattern_id": p.pattern_id,
+                            "entry_conditions": p.entry_conditions,
+                            "exit_conditions": p.exit_conditions,
+                        }
+                    )
 
             engine = create_backtest_engine(patterns=pattern_defs)
             engine.apply_bear_protection = True  # crucible must test WITH the defensive overlay
@@ -90,7 +112,8 @@ class CrucibleTestService:
                 agent_id=entry.agent_id,
                 agent_name=entry.agent_id,
                 traits=entry.traits,
-                pattern_ids=entry.assigned_patterns,
+                pattern_ids=[p["pattern_id"] for p in embedded if p.get("pattern_id")],
+                pattern_copies=embedded,  # full pattern data -> engine resolves directly
                 pattern_weights=entry.pattern_weights,
                 generation=0,  # Snapshot is generation 0 / frozen
             )
