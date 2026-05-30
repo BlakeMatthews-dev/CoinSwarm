@@ -13,6 +13,10 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
+from sqlalchemy import Column, DateTime
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Field, SQLModel
+
 
 class TradingMode(Enum):
     """Trading execution modes."""
@@ -88,7 +92,7 @@ class TradingConfig:
     initial_balance: float = 10000.0
 
     # Limit order settings
-    limit_buffer_pct: float = 0.1  # 0.1% buffer from suggested price
+    limit_buffer_pct: float = 0.001  # 0.1% buffer from suggested price (fraction; 0.001 = 0.1%)
     order_expiry_hours: int = 24  # Cancel unfilled orders after this
 
     # Approval settings (for APPROVAL mode)
@@ -112,3 +116,81 @@ class ExecutionResult:
     fees: float | None = None
     error: str | None = None
     exchange_response: dict | None = None
+
+
+class LiveTradingSession(SQLModel, table=True):
+    """Persists live trading session state across restarts."""
+
+    __tablename__ = "live_trading_sessions"
+    __table_args__ = ({"extend_existing": True},)
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: str = Field(index=True)
+    status: str = Field(default="active")
+    symbols: list = Field(default_factory=list, sa_column=Column(JSONB))
+    total_pnl: float = Field(default=0.0)
+    peak_equity: float = Field(default=0.0)
+    started_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(UTC),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+    updated_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(UTC),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+
+
+class PaperTradingSession(SQLModel, table=True):
+    """Persists paper trading session state across restarts."""
+
+    __tablename__ = "paper_trading_sessions"
+    __table_args__ = ({"extend_existing": True},)
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: str = Field(unique=True, index=True)
+    agent_name: str = ""
+    initial_balance: float = 10000.0
+    current_balance: float = 10000.0
+    symbols: str = "[]"  # JSON list
+    trades_count: int = 0
+    total_pnl: float = 0.0
+    paused: bool = False
+    peak_balance: float | None = None
+    # 'active'        -- agent can open new positions AND manage existing exits
+    # 'winding_down'  -- swapped out by live roster; no NEW entries, exits still run
+    # 'closed'        -- terminated, no longer trading (transient before deletion)
+    state: str = Field(default="active")
+    started_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+    updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+
+
+class PendingTradeDB(SQLModel, table=True):
+    """Persists pending trades to database for crash recovery."""
+
+    __tablename__ = "pending_trades"
+    __table_args__ = ({"extend_existing": True},)
+
+    trade_id: str = Field(primary_key=True)
+    agent_id: str = Field(index=True)
+    agent_name: str = ""
+    symbol: str = ""
+    side: str = ""
+    signal_type: str = ""
+    suggested_price: float = 0.0
+    size: float = 0.0
+    size_usd: float = 0.0
+    reason: str = ""
+    pattern_id: str | None = None
+    pattern_name: str | None = None
+    regime: str | None = None
+    status: str = "pending"
+    created_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(UTC),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+    updated_at: datetime | None = Field(
+        default_factory=lambda: datetime.now(UTC),
+        sa_column=Column(DateTime(timezone=True)),
+    )
+    expires_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+    trade_data: dict = Field(default_factory=dict, sa_column=Column(JSONB))

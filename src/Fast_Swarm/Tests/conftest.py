@@ -100,6 +100,36 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     # Create tables if they don't exist
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
+        # Raw-SQL run-tracking tables (defined in Database.py, not SQLModels) that
+        # the hardened orchestrator CLAIMs into. create_all won't make them, so
+        # create them here too for orchestrator/integration tests.
+        from sqlalchemy import text as _text
+
+        await conn.execute(
+            _text(
+                "CREATE TABLE IF NOT EXISTS pattern_backtest_runs ("
+                "id SERIAL PRIMARY KEY, pattern_id VARCHAR NOT NULL, symbol VARCHAR NOT NULL, "
+                "timeframe VARCHAR NOT NULL, start_ts BIGINT NOT NULL, end_ts BIGINT NOT NULL, "
+                "regime VARCHAR, source VARCHAR, total_trades INT DEFAULT 0, winning_trades INT DEFAULT 0, "
+                "win_rate FLOAT, total_pnl_pct FLOAT, max_drawdown_pct FLOAT, sharpe_ratio FLOAT, "
+                "sortino_ratio FLOAT, calmar_ratio FLOAT, profit_factor FLOAT, benchmark_return_pct FLOAT, "
+                "alpha_pct FLOAT, expectancy_pct FLOAT, fitness_score FLOAT, duration_days INT, "
+                "status VARCHAR DEFAULT 'completed', run_at TIMESTAMPTZ DEFAULT NOW(), "
+                "UNIQUE (pattern_id, symbol, timeframe, start_ts, end_ts))"
+            )
+        )
+        await conn.execute(
+            _text(
+                "CREATE TABLE IF NOT EXISTS agent_backtest_runs ("
+                "id SERIAL PRIMARY KEY, agent_id VARCHAR NOT NULL, symbol VARCHAR NOT NULL, "
+                "timeframe VARCHAR NOT NULL, start_ts BIGINT NOT NULL, end_ts BIGINT NOT NULL, "
+                "regime VARCHAR, source VARCHAR, total_trades INT DEFAULT 0, winning_trades INT DEFAULT 0, "
+                "win_rate FLOAT, total_pnl_pct FLOAT, max_drawdown_pct FLOAT, sharpe_ratio FLOAT, "
+                "sortino_ratio FLOAT, calmar_ratio FLOAT, profit_factor FLOAT, benchmark_return_pct FLOAT, "
+                "alpha_pct FLOAT, expectancy_pct FLOAT, fitness_score FLOAT, duration_days INT, "
+                "run_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (agent_id, symbol, timeframe, start_ts, end_ts))"
+            )
+        )
 
     connection = await engine.connect()
     outer_tx = await connection.begin()

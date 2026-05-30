@@ -7,10 +7,11 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import os
+import logging
 from contextlib import contextmanager
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlmodel import SQLModel
@@ -18,12 +19,24 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 load_dotenv()
 
-# Default to local postgres if not set (matching docker-compose.yml)
+_log = logging.getLogger(__name__)
+
 POSTGRES_USER = os.getenv("POSTGRES_USER", "coinswarm")
-POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "coinswarm_dev_2024")
 POSTGRES_DB = os.getenv("POSTGRES_DB", "coinswarm")
 POSTGRES_HOST = os.getenv("POSTGRES_HOST", "localhost")
 POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5432")
+
+_is_test = "test" in POSTGRES_DB.lower()
+_pw_env = os.getenv("POSTGRES_PASSWORD")
+if _pw_env:
+    POSTGRES_PASSWORD = _pw_env
+elif _is_test:
+    POSTGRES_PASSWORD = "coinswarm_dev_2024"
+else:
+    raise RuntimeError(
+        "POSTGRES_PASSWORD env var is required (not running tests). "
+        "Set POSTGRES_PASSWORD or set POSTGRES_DB to a name containing 'test'."
+    )
 
 # psycopg3 connection URLs (unified driver for both async and sync)
 # psycopg3 has native async support, replacing the need for asyncpg + psycopg2
@@ -37,6 +50,9 @@ SYNC_DATABASE_URL = os.getenv(
     "SYNC_DATABASE_URL",
     f"postgresql+psycopg://{POSTGRES_USER}:{POSTGRES_PASSWORD}@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}",
 )
+# SYNC_DATABASE_URL is needed by scripts/ (e.g., delete_unresolvable_patterns.py)
+# and test suite (Tests/Unit/Infrastructure/test_database.py). Same driver as
+# async (psycopg3), differing only in engine type (sync vs async).
 
 # Lazy engine initialization - created on first use, not at import time
 # This ensures the event loop policy is set before engine creation
@@ -77,7 +93,33 @@ def get_async_engine():
                 "options": "-c statement_timeout=60000 -c idle_in_transaction_session_timeout=600000",
             },
         )
+        _register_disconnect_events(_engine)
     return _engine
+
+
+def _register_disconnect_events(eng):
+    """Teach SQLAlchemy's pool to treat idle-in-transaction kills as disconnects.
+
+    pool_pre_ping sends SELECT 1 before returning pooled connections; it discards
+    a connection only when is_disconnect() returns True for the error. psycopg3
+    doesn't classify IdleInTransactionSessionTimeout (25P03) as a disconnect by
+    default, so a killed connection leaks into the pool and the next session that
+    checks it out gets the buffered error on its very first query.
+
+    handle_error fires for every SQL exception, including pre-ping failures. Setting
+    context.is_disconnect = True here instructs the pool to invalidate the connection.
+    """
+    @event.listens_for(eng.sync_engine, "handle_error")
+    def _handle_error(context):
+        exc = context.original_exception
+        pgcode = getattr(exc, "pgcode", None)
+        if pgcode is None:
+            cause = getattr(exc, "__cause__", None)
+            pgcode = getattr(cause, "pgcode", None)
+        # 25P03 = idle_in_transaction_session_timeout
+        # 57P01 = admin_shutdown  57P02 = crash_shutdown  57014 = query_canceled
+        if pgcode in ("25P03", "57P01", "57P02"):
+            context.is_disconnect = True
 
 
 def get_sync_engine_instance():
@@ -98,11 +140,20 @@ def get_sync_engine_instance():
 
 
 def async_session_maker():
-    """Get async session maker (created lazily)."""
+    """Create and return a new AsyncSession instance (NOT a session factory).
+
+    Despite the name, this returns a session, not a sessionmaker. Used
+    throughout the codebase as ``async with async_session_maker() as session``.
+    """
     global _async_session_maker
     if _async_session_maker is None:
         _async_session_maker = sessionmaker(get_async_engine(), class_=AsyncSession, expire_on_commit=False)
     return _async_session_maker()
+
+
+async def create_session():
+    """Create a new async session. Preferred over async_session_maker for clarity."""
+    return async_session_maker()
 
 
 def sync_session_maker():
@@ -149,8 +200,56 @@ def get_engine() -> AsyncEngine:
     return get_async_engine()
 
 
+async def ensure_migration_table(engine):
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("""
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version VARCHAR(20) PRIMARY KEY,
+                applied_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        )
+
+
+async def is_migration_applied(version: str, engine) -> bool:
+    async with engine.begin() as conn:
+        result = await conn.execute(text("SELECT 1 FROM schema_migrations WHERE version = :v"), {"v": version})
+        return result.fetchone() is not None
+
+
+async def record_migration(version: str, engine):
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO schema_migrations (version) VALUES (:v) ON CONFLICT DO NOTHING"), {"v": version}
+        )
+
+
 async def init_db():
-    async with get_async_engine().begin() as conn:
+    # Import all SQLModel table definitions so they register with
+    # SQLModel.metadata before create_all runs. Models without a service
+    # consumer at import-time (e.g. live_roster_models) must be imported here
+    # explicitly.
+    from Fast_Swarm.Trading.Models import live_roster_models  # noqa: F401
+
+    engine = get_async_engine()
+    await ensure_migration_table(engine)
+
+    # Clear any idle-in-transaction sessions that would block ALTER TABLE
+    # migrations on enhanced_candles (which need ACCESS EXCLUSIVE lock).
+    # These are left by background tasks that ran SELECT queries but never
+    # committed, typically from a previous startup that was interrupted.
+    async with engine.begin() as conn:
+        await conn.execute(text("""
+            SELECT pg_terminate_backend(pid)
+            FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND state = 'idle in transaction'
+              AND pid != pg_backend_pid()
+              AND (query ILIKE '%enhanced_candles%' OR query = '')
+        """))
+
+    async with engine.begin() as conn:
         # await conn.run_sync(SQLModel.metadata.drop_all)
         await conn.run_sync(SQLModel.metadata.create_all)
 
@@ -162,8 +261,38 @@ async def _run_migrations(conn):
     """
     Add missing columns to existing tables.
     SQLModel.metadata.create_all doesn't alter existing tables.
+
+    Data migrations are versioned via the schema_migrations table.
+    DDL migrations use IF NOT EXISTS / DO $$ guards for idempotency.
     """
     from sqlalchemy import text
+
+    import logging
+    _log = logging.getLogger(__name__)
+    engine = conn.get_engine() if hasattr(conn, 'get_engine') else None
+
+    async def _is_applied(version: str) -> bool:
+        if engine is None:
+            return False
+        try:
+            r = await conn.execute(
+                text("SELECT 1 FROM schema_migrations WHERE version = :v"),
+                {"v": version},
+            )
+            return r.fetchone() is not None
+        except Exception:
+            return False
+
+    async def _record(version: str):
+        if engine is None:
+            return
+        try:
+            await conn.execute(
+                text("INSERT INTO schema_migrations (version) VALUES (:v) ON CONFLICT DO NOTHING"),
+                {"v": version},
+            )
+        except Exception:
+            pass
 
     # Migration: Add missing columns to candles table
     await conn.execute(
@@ -198,30 +327,34 @@ async def _run_migrations(conn):
     """)
     )
 
-    # DR 2026-04-08 task #38 — candles.timestamp unit migration.
-    #
-    # Historical writers were inconsistent: handle_live_kline wrote
-    # milliseconds (binance native format), _finalize_minute_candle wrote
-    # seconds (because it did `(ts_ms // 60000) * 60` instead of `* 60000`).
-    # Result: coinbase candles (tick-only path) were all in seconds, binance
-    # was split between both units. Most downstream readers do
-    # `datetime.fromtimestamp(timestamp / 1000, ...)` — silently broken for
-    # the seconds-encoded rows, which placed every coinbase candle in 1970.
-    #
-    # The collector fix is in collector_service.py (handle_live_trade and
-    # _aggregate_to_higher_timeframes). This migration brings legacy seconds
-    # rows up to ms by multiplying by 1000.
-    #
-    # Cutoff at 1e11: in seconds that's year 5138, in ms it's year 1973.
-    # Anything below 1e11 is unambiguously in seconds; anything above is
-    # unambiguously in ms.
-    await conn.execute(
-        text("""
-        UPDATE candles
-        SET timestamp = timestamp * 1000
-        WHERE timestamp IS NOT NULL AND timestamp < 100000000000;
-        """)
-    )
+    # DR 2026-04-08 task #38 -- candles.timestamp unit migration.
+    # (versioned: only runs once)
+    if not await _is_applied("20260408_timestamp_ms"):
+        #
+        # Historical writers were inconsistent: handle_live_kline wrote
+        # milliseconds (binance native format), _finalize_minute_candle wrote
+        # seconds (because it did `(ts_ms // 60000) * 60` instead of `* 60000`).
+        # Result: coinbase candles (tick-only path) were all in seconds, binance
+        # was split between both units. Most downstream readers do
+        # `datetime.fromtimestamp(timestamp / 1000, ...)` -- silently broken for
+        # the seconds-encoded rows, which placed every coinbase candle in 1970.
+        #
+        # The collector fix is in collector_service.py (handle_live_trade and
+        # _aggregate_to_higher_timeframes). This migration brings legacy seconds
+        # rows up to ms by multiplying by 1000.
+        #
+        # Cutoff at 1e11: in seconds that's year 5138, in ms it's year 1973.
+        # Anything below 1e11 is unambiguously in seconds; anything above is
+        # unambiguously in ms.
+        await conn.execute(
+            text("""
+            UPDATE candles
+            SET timestamp = timestamp * 1000
+            WHERE timestamp IS NOT NULL AND timestamp < 100000000000;
+            """)
+        )
+        await _record("20260408_timestamp_ms")
+        _log.info("[DB] Migration 20260408_timestamp_ms applied")
 
     # Belt-and-suspenders: a CHECK constraint so any future writer that
     # produces seconds-encoded values is rejected at insert time instead of
@@ -641,7 +774,15 @@ async def _run_migrations(conn):
         text("""
         CREATE INDEX IF NOT EXISTS idx_backtest_trades_agent_window
         ON backtest_trades_unified(agent_id, symbol, timeframe, entry_timestamp)
-    """)
+        """)
+    )
+
+    # Regime index for backtest trades (NEW for regime tracking)
+    await conn.execute(
+        text("""
+        CREATE INDEX IF NOT EXISTS idx_backtest_trades_regime
+        ON backtest_trades_unified(regime)
+        """)
     )
 
     # GIN index for JSONB pattern queries on agents
@@ -699,23 +840,109 @@ async def _run_migrations(conn):
     )
     print("[DB] Performance indexes created")
 
-    # Migration: Fix stale pattern fitness values
+    if not await _is_applied("20260523_small_indexes"):
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_enhanced_candles_regime ON enhanced_candles(regime) WHERE regime IS NOT NULL")
+        )
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_agent_memories_agent_deleted ON agent_memories(agent_id, deleted)")
+        )
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_crucible_entries_status ON crucible_entries(status)")
+        )
+        await _record("20260523_small_indexes")
+
+    # Per-regime risk metrics column on crucible_entries.
+    # Stores {regime: {sortino_ratio, sharpe_ratio, max_drawdown_pct, win_rate,
+    # total_roi_pct, profit_factor, expectancy, total_trades}} populated by
+    # _aggregate_regime_metrics. Backfill of existing rows is separate work.
+    if not await _is_applied("20260525_crucible_regime_metrics"):
+        await conn.execute(text("""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'crucible_entries' AND column_name = 'regime_metrics'
+                ) THEN
+                    ALTER TABLE crucible_entries
+                        ADD COLUMN regime_metrics JSONB DEFAULT '{}'::jsonb;
+                END IF;
+            END $$;
+        """))
+        await _record("20260525_crucible_regime_metrics")
+
+    # Live-roster pipeline: state column on paper_trading_sessions allows the
+    # roster sync to mark agents as 'winding_down' (no new entries, exits still
+    # run). Default 'active' is backward-compatible with existing behavior.
+    if not await _is_applied("20260525_paper_trading_sessions_state"):
+        await conn.execute(text("""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'paper_trading_sessions' AND column_name = 'state'
+                ) THEN
+                    ALTER TABLE paper_trading_sessions
+                        ADD COLUMN state VARCHAR NOT NULL DEFAULT 'active';
+                END IF;
+            END $$;
+        """))
+        await _record("20260525_paper_trading_sessions_state")
+
+    # Live-roster pipeline: regular tables (not hypertables) for now. The
+    # SQLModel id-as-PK conflicts with TimescaleDB's requirement that the
+    # partitioning column be in the primary key. Volume is low (~25 rows per
+    # hour) so a regular table works fine. Promote to hypertable later by:
+    #   1. Rebuilding the table with composite PK (time + something)
+    #   2. Calling create_hypertable in a separate transaction
+    # Tracked in backlog. For now, just record the migration as done.
+    if not await _is_applied("20260525_live_roster_hypertables"):
+        await _record("20260525_live_roster_hypertables")
+
+    # Migration: Fix stale pattern fitness values (versioned)
     # Patterns with non-zero fitness but 0 trades/ROI/win_rate are stale - reset to NULL
-    result = await conn.execute(
-        text("""
-            UPDATE patterns
-            SET fitness_score = NULL
-            WHERE fitness_score IS NOT NULL
-              AND fitness_score > 0
-              AND (total_trades IS NULL OR total_trades = 0)
-              AND (total_roi_pct IS NULL OR total_roi_pct = 0)
-              AND (win_rate IS NULL OR win_rate = 0)
-            RETURNING pattern_id
-        """)
-    )
-    rows = result.fetchall()
-    if rows:
-        print(f"[DB] Fixed {len(rows)} patterns with stale fitness values (reset to NULL)")
+    if not await _is_applied("20260526_bear_protection_state"):
+        await conn.execute(
+            text("""
+                CREATE TABLE IF NOT EXISTS bear_protection_state (
+                    scope        TEXT PRIMARY KEY,
+                    regime       TEXT NOT NULL DEFAULT 'NEUTRAL',
+                    regime_since TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    raw_regime   TEXT NOT NULL DEFAULT 'NEUTRAL',
+                    triggered_by TEXT,
+                    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+        )
+        await conn.execute(
+            text("""
+                INSERT INTO bear_protection_state
+                    (scope, regime, regime_since, raw_regime, triggered_by, updated_at)
+                VALUES
+                    ('global', 'NEUTRAL', NOW(), 'NEUTRAL', 'startup', NOW())
+                ON CONFLICT (scope) DO NOTHING
+            """)
+        )
+        _log.info("[DB] bear_protection_state table created and seeded")
+        await _record("20260526_bear_protection_state")
+
+    if not await _is_applied("20260511_stale_fitness_reset"):
+        result = await conn.execute(
+            text("""
+                UPDATE patterns
+                SET fitness_score = NULL
+                WHERE fitness_score IS NOT NULL
+                  AND fitness_score > 0
+                  AND (total_trades IS NULL OR total_trades = 0)
+                  AND (total_roi_pct IS NULL OR total_roi_pct = 0)
+                  AND (win_rate IS NULL OR win_rate = 0)
+                RETURNING pattern_id
+            """)
+        )
+        rows = result.fetchall()
+        if rows:
+            _log.info("[DB] Fixed %d patterns with stale fitness values (reset to NULL)", len(rows))
+        await _record("20260511_stale_fitness_reset")
 
     # Migration: Add derived/computed indicator columns to enhanced_candles
     # These are precomputed for fast pattern matching (previously computed on-the-fly)
@@ -843,7 +1070,155 @@ async def _run_migrations(conn):
             IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'derived_computed_at') THEN
                 ALTER TABLE enhanced_candles ADD COLUMN derived_computed_at TIMESTAMPTZ;
             END IF;
+
+            -- Motion derivatives (Bear Protection)
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'close_velocity_zscore') THEN
+                ALTER TABLE enhanced_candles ADD COLUMN close_velocity_zscore DOUBLE PRECISION;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'close_acceleration_zscore') THEN
+                ALTER TABLE enhanced_candles ADD COLUMN close_acceleration_zscore DOUBLE PRECISION;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'close_jerk_zscore') THEN
+                ALTER TABLE enhanced_candles ADD COLUMN close_jerk_zscore DOUBLE PRECISION;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'adx_14_velocity_zscore') THEN
+                ALTER TABLE enhanced_candles ADD COLUMN adx_14_velocity_zscore DOUBLE PRECISION;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'adx_14_acceleration_zscore') THEN
+                ALTER TABLE enhanced_candles ADD COLUMN adx_14_acceleration_zscore DOUBLE PRECISION;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'adx_14_jerk_zscore') THEN
+                ALTER TABLE enhanced_candles ADD COLUMN adx_14_jerk_zscore DOUBLE PRECISION;
+            END IF;
+
+            -- CTC trigger
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'enhanced_candles' AND column_name = 'defensive_trigger') THEN
+                ALTER TABLE enhanced_candles ADD COLUMN defensive_trigger INTEGER;
+            END IF;
         END $$;
     """)
     )
     print("[DB] Derived indicator columns added to enhanced_candles")
+
+    # Migration: backtest_runs tables - record every (entity, window) test with metrics
+    await conn.execute(
+        text("""
+        CREATE TABLE IF NOT EXISTS pattern_backtest_runs (
+            id SERIAL PRIMARY KEY,
+            pattern_id VARCHAR NOT NULL,
+            symbol VARCHAR NOT NULL,
+            timeframe VARCHAR NOT NULL,
+            start_ts BIGINT NOT NULL,
+            end_ts BIGINT NOT NULL,
+            regime VARCHAR,
+            source VARCHAR,
+            total_trades INT DEFAULT 0,
+            winning_trades INT DEFAULT 0,
+            win_rate FLOAT,
+            total_pnl_pct FLOAT,
+            max_drawdown_pct FLOAT,
+            sharpe_ratio FLOAT,
+            sortino_ratio FLOAT,
+            calmar_ratio FLOAT,
+            profit_factor FLOAT,
+            benchmark_return_pct FLOAT,
+            alpha_pct FLOAT,
+            expectancy_pct FLOAT,
+            fitness_score FLOAT,
+            duration_days INT,
+            status VARCHAR DEFAULT 'completed',
+            run_at TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE (pattern_id, symbol, timeframe, start_ts, end_ts)
+        )
+    """)
+    )
+    await conn.execute(
+        text("""
+        CREATE TABLE IF NOT EXISTS agent_backtest_runs (
+            id SERIAL PRIMARY KEY,
+            agent_id VARCHAR NOT NULL,
+            symbol VARCHAR NOT NULL,
+            timeframe VARCHAR NOT NULL,
+            start_ts BIGINT NOT NULL,
+            end_ts BIGINT NOT NULL,
+            regime VARCHAR,
+            source VARCHAR,
+            total_trades INT DEFAULT 0,
+            winning_trades INT DEFAULT 0,
+            win_rate FLOAT,
+            total_pnl_pct FLOAT,
+            max_drawdown_pct FLOAT,
+            sharpe_ratio FLOAT,
+            sortino_ratio FLOAT,
+            calmar_ratio FLOAT,
+            profit_factor FLOAT,
+            benchmark_return_pct FLOAT,
+            alpha_pct FLOAT,
+            expectancy_pct FLOAT,
+            fitness_score FLOAT,
+            duration_days INT,
+            run_at TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE (agent_id, symbol, timeframe, start_ts, end_ts)
+        )
+    """)
+    )
+    await conn.execute(
+        text("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'backtest_trades_unified' AND column_name = 'run_id'
+            ) THEN
+                ALTER TABLE backtest_trades_unified ADD COLUMN run_id INT;
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'backtest_trades_unified' AND column_name = 'run_type'
+            ) THEN
+                ALTER TABLE backtest_trades_unified ADD COLUMN run_type VARCHAR;
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'live_trades_unified' AND column_name = 'run_id'
+            ) THEN
+                ALTER TABLE live_trades_unified ADD COLUMN run_id INT;
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'live_trades_unified' AND column_name = 'run_type'
+            ) THEN
+                ALTER TABLE live_trades_unified ADD COLUMN run_type VARCHAR;
+            END IF;
+        END $$;
+    """)
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_pattern_backtest_runs_pattern ON pattern_backtest_runs(pattern_id)")
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_pattern_backtest_runs_fitness ON pattern_backtest_runs(fitness_score DESC NULLS LAST)")
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_agent_backtest_runs_agent ON agent_backtest_runs(agent_id)")
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_agent_backtest_runs_fitness ON agent_backtest_runs(fitness_score DESC NULLS LAST)")
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_backtest_trades_run ON backtest_trades_unified(run_id) WHERE run_id IS NOT NULL")
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS idx_live_trades_run ON live_trades_unified(run_id) WHERE run_id IS NOT NULL")
+    )
+    print("[DB] backtest_runs tables and run_id columns created")
+    await conn.execute(
+        text("""
+        CREATE TABLE IF NOT EXISTS paper_trading_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+    )
+    print("[DB] paper_trading_meta table ready")

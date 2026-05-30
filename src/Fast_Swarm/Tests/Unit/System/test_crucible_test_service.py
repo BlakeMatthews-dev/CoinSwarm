@@ -407,16 +407,21 @@ class TestCrucibleMetrics:
             "max_drawdown_pct": 5.0,
         },
     )
-    def test_fitness_formula(self, mock_bt_metrics, mock_regime_metrics):
-        """Fitness uses: (sharpe*10) + (win_rate*50) + (roi/100*20) - (max_dd/100*10)."""
-        trades = [_make_trade("t1"), _make_trade("t2")]
-        result = self._service()._calculate_crucible_metrics(trades)
+    def test_fitness_is_alpha_gated_and_bounded(self, mock_bt_metrics, mock_regime_metrics):
+        """Crucible fitness is now the real Sortino+Alpha fitness (0-100), gated to
+        0 on NEGATIVE alpha -- not the old inflated (sharpe*10 + win_rate*50 +
+        roi/100*20 - dd) rubber-stamp that produced fitness in the thousands.
+        """
+        trades = [_make_trade(f"t{i}") for i in range(15)]
+        svc = self._service()
 
-        # Manual formula: (2.0*10) + (60*50) + (20/100*20) - (5/100*10)
-        #               = 20 + 3000 + 4 - 0.5 = 3023.5
-        # Clamped to [0, 100] -> 100.0
-        expected = max(0.0, min(100.0, (2.0 * 10) + (60 * 50) + (20 / 100 * 20) - (5 / 100 * 10)))
-        assert result["overall_fitness"] == expected
+        # Against a flat benchmark, fitness stays within the real [0, 100] band.
+        fit = svc._calculate_crucible_metrics(trades, benchmark_pct=0.0)["overall_fitness"]
+        assert 0.0 <= fit <= 100.0
+
+        # Against an impossibly high benchmark, alpha is negative -> EV gate -> 0.
+        gated = svc._calculate_crucible_metrics(trades, benchmark_pct=1_000_000.0)["overall_fitness"]
+        assert gated == 0.0
 
     @patch(
         "Fast_Swarm.System.Services.crucible_test_service.calculate_metrics_by_regime",

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 
 from Fast_Swarm.exchanges.base_ws import (
     BaseWebSocketClient,
@@ -20,6 +21,7 @@ class StreamManagerService:
     """
     Unified WebSocket Stream Manager Service.
     Handles multiple exchange connections and dispatches data to collectors.
+    All exchanges feed data simultaneously (tandem, not failover).
     """
 
     def __init__(self):
@@ -37,6 +39,10 @@ class StreamManagerService:
             "ticker": [],
             "order_book": [],
         }
+        # DATA-1: last tick time per symbol (time.monotonic()); populated by _handle_ticker
+        self.last_quote_at: dict[str, float] = {}
+        # DATA-1: per-symbol cross-exchange mid-prices for spread anomaly detection
+        self._cross_exchange_prices: dict[str, dict[str, float]] = {}
 
     def on_trade(self, callback):
         self._callbacks["trade"].append(callback)
@@ -72,6 +78,9 @@ class StreamManagerService:
                 if hasattr(client, "subscribe_klines"):
                     await client.subscribe_klines(symbols[name])
                 await client.subscribe_order_book(symbols[name])
+                # Book ticker for spread tracking and freshness gate
+                if hasattr(client, "subscribe_book_ticker"):
+                    await client.subscribe_book_ticker(symbols[name])
 
             # Run connection in background task
             task = asyncio.create_task(client.connect())
@@ -106,6 +115,11 @@ class StreamManagerService:
             cb(kline)
 
     def _handle_ticker(self, ticker: BookTickerData):
+        # DATA-1: stamp last tick time and update cross-exchange price map
+        self.last_quote_at[ticker.symbol] = time.monotonic()
+        mid = (ticker.best_bid + ticker.best_ask) / 2 if ticker.best_ask > 0 else 0.0
+        if mid > 0:
+            self._cross_exchange_prices.setdefault(ticker.symbol, {})[ticker.exchange] = mid
         for cb in self._callbacks["ticker"]:
             cb(ticker)
 
@@ -115,3 +129,23 @@ class StreamManagerService:
 
     def get_status(self) -> dict:
         return {name: client.get_status() for name, client in self.clients.items()}
+
+    # =========================================================================
+    # DATA-1: Quote freshness accessors
+    # =========================================================================
+
+    def get_last_quote_at(self, symbol: str) -> float | None:
+        """Return time.monotonic() stamp of the last ticker for symbol, or None."""
+        return self.last_quote_at.get(symbol)
+
+    def get_freshness_blocked_until(self) -> float:
+        """Return the latest freshness_blocked_until across all WS clients.
+
+        A single exchange reconnect blocks all live orders until its warmup
+        expires — better to miss one cycle than to trade on stale replayed data.
+        """
+        return max((c.freshness_blocked_until for c in self.clients.values()), default=0.0)
+
+    def get_cross_exchange_prices(self, symbol: str) -> dict[str, float]:
+        """Return a copy of the latest mid-prices by exchange for symbol."""
+        return dict(self._cross_exchange_prices.get(symbol, {}))

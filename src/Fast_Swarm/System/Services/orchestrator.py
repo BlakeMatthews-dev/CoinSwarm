@@ -23,6 +23,7 @@ This prevents:
 
 import asyncio
 import contextlib
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -89,10 +90,9 @@ class BacktestOrchestrator:
     PATTERNS_PER_BATCH = 500  # Patterns to test per window
     AGENTS_PER_BATCH = 100  # Agents to test per window
     AGENTS_COMMIT_EVERY = 5  # DR 2026-04-06: commit every N agents to bound transaction size
-    WINDOWS_PER_BATCH = 1  # Windows to load per batch (1 = test one at a time)
-    WINDOWS_BEFORE_EVOLUTION = 50  # Test this many windows before evolution/discovery
-    PARALLEL_TESTS = 8  # Safe: test_one_pattern is pure asyncio.to_thread computation; DB session only touched in write batch after gather
-    PARALLEL_AGENTS = 5  # Safe: each agent gets its own AsyncSession (DR 2026-04-06); semaphore bounds DB connection pressure
+    WINDOWS_PER_BATCH = 1  # one at a time (kept disk; container tried 5, tuning deferred)
+    WINDOWS_BEFORE_EVOLUTION = int(os.getenv("ORCHESTRATOR_WINDOWS_BEFORE_EVOLUTION", 50))
+    PARALLEL_TESTS = 1  # Must be 1 — AsyncSession is not safe across coroutines
     COOLDOWN_SECONDS = 60  # Pause between cycles
     MAX_CONSECUTIVE_ERRORS = 3  # Stop after this many errors
 
@@ -113,9 +113,9 @@ class BacktestOrchestrator:
     # agents x ~34 windows on healthy data) and bounded enough that a hung
     # sub-phase cannot prevent Phase 5 (discovery + cull) from running on
     # the next tick.
-    EVOLUTION_TIMEOUT_SECONDS = 600
-    AGENT_TIMEOUT_SECONDS = 60  # Max time per agent test before skip
-    PHASE_WATCHDOG_SECONDS = 600  # 10 minutes - kill phase if no progress
+    EVOLUTION_TIMEOUT_SECONDS = int(os.getenv("ORCHESTRATOR_EVOLUTION_TIMEOUT", 600))
+    AGENT_TIMEOUT_SECONDS = int(os.getenv("ORCHESTRATOR_AGENT_TIMEOUT", 60))
+    PHASE_WATCHDOG_SECONDS = int(os.getenv("ORCHESTRATOR_WATCHDOG_TIMEOUT", 600))
 
     def __init__(self):
         self.state = PipelineState()
@@ -155,9 +155,54 @@ class BacktestOrchestrator:
         self._running = True
         self.state.started_at = datetime.utcnow()
         self.state.consecutive_errors = 0
+
+        await self._cleanup_stale_claims()
+
         print("[Orchestrator] Starting sequential backtest pipeline...")
 
         self._task = asyncio.create_task(self._run_pipeline())
+
+    async def _cleanup_stale_claims(self):
+        """Clean up orphaned 'running' claims from previous orchestrator runs."""
+        from Fast_Swarm.Database import async_session_maker
+
+        cleaned = 0
+        try:
+            async with async_session_maker() as session:
+                result = await session.execute(text(
+                    "UPDATE pattern_backtest_runs SET status = 'abandoned' "
+                    "WHERE status = 'running'"
+                ))
+                cleaned += result.rowcount
+                await session.commit()
+        except Exception as e:
+            print(f"[Orchestrator] Stale pattern claim cleanup failed: {e}")
+
+        try:
+            async with async_session_maker() as session:
+                result = await session.execute(text(
+                    "UPDATE agent_backtest_runs SET status = 'abandoned' "
+                    "WHERE status = 'running'"
+                ))
+                cleaned += result.rowcount
+                await session.commit()
+        except Exception as e:
+            print(f"[Orchestrator] Stale agent claim cleanup failed: {e}")
+
+        try:
+            async with async_session_maker() as session:
+                result = await session.execute(text(
+                    "UPDATE evolution_cycles SET status = 'failed', "
+                    "error_message = 'interrupted by restart' "
+                    "WHERE status = 'running'"
+                ))
+                cleaned += result.rowcount
+                await session.commit()
+        except Exception as e:
+            print(f"[Orchestrator] Stale evolution cycle cleanup failed: {e}")
+
+        if cleaned > 0:
+            print(f"[Orchestrator] Cleaned {cleaned} orphaned 'running' claims")
 
     async def stop(self):
         """Stop the orchestrator pipeline gracefully."""
@@ -201,13 +246,17 @@ class BacktestOrchestrator:
 
         while self._running:
             try:
-                # ---- Inner loop: Phases 1-3 share one session (~25 min) ----
+                # ---- Inner loop: each window gets its own session ----
+                # Giving each window iteration a fresh session prevents idle-in-transaction
+                # timeouts between windows: the session is opened, fully committed, and closed
+                # within each iteration. No session lifetime spans the candle-loading gap
+                # between windows (which can exceed idle_in_transaction_session_timeout=60s).
                 windows_tested = 0
-                async with async_session_maker() as inner_session:
-                    for _ in range(self.WINDOWS_BEFORE_EVOLUTION):
-                        if not self._running:
-                            break
+                for _ in range(self.WINDOWS_BEFORE_EVOLUTION):
+                    if not self._running:
+                        break
 
+                    async with async_session_maker() as inner_session:
                         # Phase 1: Load 1 window
                         await self._phase_load_windows(inner_session)
 
@@ -221,8 +270,24 @@ class BacktestOrchestrator:
                         # Phase 3: Test agents on this SAME window
                         await self._phase_test_agents(inner_session)
 
-                        windows_tested += 1
-                        print(f"[Orchestrator] Window {windows_tested}/{self.WINDOWS_BEFORE_EVOLUTION} complete")
+                    # Release candle DataFrames after each window to prevent memory accumulation.
+                    # The cache grows to several GB across a full inner loop batch (26k windows × full
+                    # history per symbol); clearing here keeps RSS bounded between windows.
+                    if hasattr(self._preloaded_candles, '_cache'):
+                        self._preloaded_candles._cache.clear()
+                    self._preloaded_candles = {}
+                    # Force GC + heap trim so freed numpy/pandas allocations return to OS
+                    # rather than ratcheting RSS upward each batch.
+                    import gc as _gc
+                    _gc.collect()
+                    try:
+                        import ctypes as _ct
+                        _ct.CDLL("libc.so.6").malloc_trim(0)
+                    except Exception:
+                        pass
+
+                    windows_tested += 1
+                    print(f"[Orchestrator] Window {windows_tested}/{self.WINDOWS_BEFORE_EVOLUTION} complete")
 
                 if not self._running:
                     break
@@ -280,58 +345,56 @@ class BacktestOrchestrator:
                 await asyncio.sleep(30)
 
     async def _phase_load_windows(self, session: AsyncSession):
-        """Phase 1: Load windows from pool (download once)."""
+        """Phase 1: Load windows from pool. Skips unenriched symbols."""
         self.state.phase = PipelinePhase.LOADING_WINDOWS
         print("[Orchestrator] Phase 1: Loading windows from pool...")
 
         from Fast_Swarm.local_agents.backtest.data import LazyCandleCache
         from Fast_Swarm.local_agents.backtest.windows import get_windows, is_initialized
 
-        # Check pool is initialized
         if not is_initialized():
             print("[Orchestrator] Window pool not initialized!")
             self._current_windows = []
             return
 
-        # Get windows from pool
-        pool_windows = get_windows(count=self.WINDOWS_PER_BATCH)
+        max_attempts = 20
+        for attempt in range(max_attempts):
+            pool_windows = get_windows(count=self.WINDOWS_PER_BATCH)
+            if not pool_windows:
+                self._current_windows = []
+                return
 
-        # Convert to dict format
-        self._current_windows = [
-            {
-                "asset": w.symbol,
-                "timeframe": w.timeframe,
-                "start_ts": w.start_ts,
-                "end_ts": w.end_ts,
-                "regime": f"random_{w.timeframe}",
-            }
-            for w in pool_windows
-        ]
+            self._current_windows = [
+                {
+                    "asset": w.symbol,
+                    "timeframe": w.timeframe,
+                    "start_ts": w.start_ts,
+                    "end_ts": w.end_ts,
+                    "regime": f"random_{w.timeframe}",
+                }
+                for w in pool_windows
+            ]
+            self.state.windows_loaded = len(self._current_windows)
 
-        self.state.windows_loaded = len(self._current_windows)
-
-        # Load candles (triggers enrichment for unenriched data)
-        if self._current_windows:
             self._preloaded_candles = LazyCandleCache(pool_windows)
-            # Pre-warm the cache — this triggers enrichment if needed
-            # so by the time patterns run, data is ready
             w = pool_windows[0]
             cache_key = f"{w.symbol}_{w.timeframe}"
             try:
                 df = self._preloaded_candles[cache_key]
-                # Check if enrichment produced usable indicators
                 has_indicators = "rsi_14" in df.columns and df["rsi_14"].notna().sum() > 50
-                if not has_indicators:
-                    print(
-                        f"[Orchestrator] Window {w.symbol}/{w.timeframe} has no enriched indicators — skipping pattern tests"
-                    )
-                    self._current_windows = []  # Empty = phase 2 skips
+                if has_indicators:
+                    sym = ", ".join(f"{pw.symbol}/{pw.timeframe}" for pw in pool_windows)
+                    print(f"[Orchestrator] Loaded {len(self._current_windows)} windows: {sym}")
                     return
+                else:
+                    print(f"[Orchestrator] Window {w.symbol}/{w.timeframe} has no enriched indicators — skipping (attempt {attempt+1}/{max_attempts})")
+                    self._current_windows = []
             except Exception as e:
                 print(f"[Orchestrator] Cache warm failed: {e}")
+                self._current_windows = []
 
-        sym = f"{pool_windows[0].symbol}/{pool_windows[0].timeframe}" if pool_windows else "none"
-        print(f"[Orchestrator] Loaded {len(self._current_windows)} windows: {sym}")
+        print(f"[Orchestrator] No enriched windows found after {max_attempts} attempts")
+        self._current_windows = []
 
     async def _phase_test_patterns(self, session: AsyncSession):
         """Phase 2: Test patterns on current windows.
@@ -408,25 +471,67 @@ class BacktestOrchestrator:
             except Exception:
                 pass  # Benchmark defaults to 0 if query fails
 
-        # 2b. CREATE: Shared context (one loader, one config, shared candle cache)
+        # Commit after load+benchmarks so the session is not idle-in-transaction during
+        # the potentially multi-minute compute phase that follows.
+        await session.commit()
+
+        # 2b. CLAIM: Batch-claim all (pattern, window) pairs upfront so compute runs
+        # outside any open transaction. ON CONFLICT DO NOTHING skips already-tested pairs.
+        pattern_claims: dict = {}  # pattern_id -> [(window_dict, run_id)]
+        for pattern in patterns:
+            for w in self._current_windows:
+                try:
+                    row = await session.execute(
+                        text(
+                            "INSERT INTO pattern_backtest_runs "
+                            "(pattern_id, symbol, timeframe, start_ts, end_ts, regime, source, status, total_trades) "
+                            "VALUES (:pid, :sym, :tf, :start, :end, :regime, 'orchestrator', 'running', 0) "
+                            "ON CONFLICT (pattern_id, symbol, timeframe, start_ts, end_ts) DO NOTHING "
+                            "RETURNING id"
+                        ),
+                        {
+                            "pid": pattern.pattern_id,
+                            "sym": w.get("asset", "BTC"),
+                            "tf": w.get("timeframe", "1h"),
+                            "start": w.get("start_ts", 0),
+                            "end": w.get("end_ts", 0),
+                            "regime": w.get("regime"),
+                        },
+                    )
+                    run_id = row.scalar()
+                    if run_id is not None:
+                        pattern_claims.setdefault(pattern.pattern_id, []).append((w, run_id))
+                except Exception as e:
+                    print(f"[Orchestrator] Claim error for {pattern.pattern_id[:8]}: {e}")
+        # Commit claims immediately — compute now runs with no open transaction.
+        await session.commit()
+
+        # 2c. CREATE: Shared context (one loader, one config, shared candle cache)
         ctx = PatternTestContext(
             preloaded_candles=self._preloaded_candles,
             benchmarks=benchmarks,
         )
 
-        # 2c. COMPUTE: Run all patterns (pure computation, no DB writes)
+        # 2d. COMPUTE: Run all patterns (pure computation, no DB)
         service = PatternDiscoveryService()
         semaphore = asyncio.Semaphore(self.PARALLEL_TESTS)
-        collected_results = []  # (pattern, result_dict) pairs
+        collected_results = []  # (pattern, result_dict, claimed_runs) triples
         zero_trade_count = 0
         tested_count = 0
         watchdog_triggered = False
 
-        async def test_one_pattern(pattern, idx: int):
-            """Test single pattern — pure computation, no DB."""
+        async def compute_one_pattern(pattern, idx: int):
+            """Compute single pattern — pure computation, no DB."""
             nonlocal zero_trade_count, tested_count, watchdog_triggered
             async with semaphore:
                 if not self._running or watchdog_triggered:
+                    return
+
+                claimed_runs = pattern_claims.get(pattern.pattern_id, [])
+                if not claimed_runs:
+                    # All windows already tested (all INSERTs hit ON CONFLICT)
+                    tested_count += 1
+                    self.state.patterns_tested = tested_count
                     return
 
                 try:
@@ -448,18 +553,19 @@ class BacktestOrchestrator:
                     if trades == 0:
                         zero_trade_count += 1
 
-                    collected_results.append((pattern, result))
+                    collected_results.append((pattern, result, claimed_runs))
 
                 except TimeoutError:
                     self.state.patterns_skipped_timeout += 1
                     self.state.last_progress_at = datetime.utcnow()
-                    collected_results.append((pattern, {"status": "timeout", "runs": 1}))
+                    collected_results.append((pattern, {"status": "timeout", "runs": 1}, claimed_runs))
                     print(
                         f"[Orchestrator] TIMEOUT: Pattern {pattern.pattern_id[:8]} exceeded {self.PATTERN_TIMEOUT_SECONDS}s"
                     )
                 except Exception as e:
                     self.state.last_progress_at = datetime.utcnow()
                     print(f"[Orchestrator] Error testing pattern {pattern.pattern_id[:8]}: {e}")
+                    collected_results.append((pattern, {"status": "error", "total_trades": 0, "runs": 0, "trades": []}, claimed_runs))
 
         async def watchdog():
             """Kill the phase if no progress for PHASE_WATCHDOG_SECONDS."""
@@ -476,7 +582,7 @@ class BacktestOrchestrator:
 
         watchdog_task = asyncio.create_task(watchdog())
         try:
-            await asyncio.gather(*[test_one_pattern(p, i) for i, p in enumerate(patterns)])
+            await asyncio.gather(*[compute_one_pattern(p, i) for i, p in enumerate(patterns)])
         finally:
             watchdog_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -485,13 +591,51 @@ class BacktestOrchestrator:
         # 3. WRITE: Apply all results and persist in one transaction
         if collected_results:
             total_trades_persisted = 0
-            for pattern, result in collected_results:
+
+            # Record pattern_backtest_runs (one row per pattern, covering all windows)
+            for pattern, result, claimed_runs in collected_results:
                 _apply_result_to_pattern(pattern, result)
                 session.add(pattern)
 
+                if not claimed_runs:
+                    continue
+                try:
+                    for w, run_id in claimed_runs:
+                        await session.execute(text("""
+                            UPDATE pattern_backtest_runs SET
+                                status = 'completed',
+                                total_trades = :total_trades,
+                                win_rate = :win_rate,
+                                total_pnl_pct = :total_pnl_pct,
+                                max_drawdown_pct = :max_drawdown_pct,
+                                sharpe_ratio = :sharpe_ratio,
+                                sortino_ratio = :sortino_ratio,
+                                calmar_ratio = :calmar_ratio,
+                                profit_factor = :profit_factor,
+                                alpha_pct = :alpha_pct,
+                                expectancy_pct = :expectancy_pct,
+                                fitness_score = :fitness_score
+                            WHERE id = :id
+                        """), {
+                            "id": run_id,
+                            "total_trades": result.get("total_trades", 0) if result else 0,
+                            "win_rate": result.get("win_rate") if result else None,
+                            "total_pnl_pct": result.get("total_roi_pct") if result else None,
+                            "max_drawdown_pct": result.get("max_drawdown_pct") if result else None,
+                            "sharpe_ratio": result.get("sharpe_ratio") if result else None,
+                            "sortino_ratio": result.get("sortino_ratio") if result else None,
+                            "calmar_ratio": result.get("calmar_ratio") if result else None,
+                            "profit_factor": result.get("profit_factor") if result else None,
+                            "alpha_pct": result.get("alpha_pct") if result else None,
+                            "expectancy_pct": result.get("expectancy_pct") if result else None,
+                            "fitness_score": result.get("fitness") if result else None,
+                        })
+                except Exception as e:
+                    print(f"[Orchestrator] Run update error for {pattern.pattern_id[:8]}: {e}")
+
             # Collect and persist all trade records from all patterns
             all_trade_records = []
-            for _, result in collected_results:
+            for _, result, _ in collected_results:
                 trade_records = result.get("trades", [])
                 if trade_records:
                     all_trade_records.extend(trade_records)
@@ -501,22 +645,21 @@ class BacktestOrchestrator:
                     from Fast_Swarm.Trades.Services.trade_service import persist_backtest_trades
 
                     total_trades_persisted = await persist_backtest_trades(
-                        session, all_trade_records, source="pattern_backtest"
+                        session, all_trade_records, source="pattern_backtest",
+                        run_type="pattern_backtest",
                     )
                 except Exception as e:
                     print(f"[Orchestrator] Trade persist error: {e}")
 
             try:
                 await session.commit()
-                trades_with_results = sum(1 for _, r in collected_results if r.get("total_trades", 0) > 0)
+                trades_with_results = sum(1 for _, r, _ in collected_results if r.get("total_trades", 0) > 0)
                 print(
                     f"[Orchestrator] Persisted {len(collected_results)} patterns ({trades_with_results} with trades, {total_trades_persisted} trade records)"
                 )
             except Exception as e:
                 print(f"[Orchestrator] Batch commit error: {e}")
                 await session.rollback()
-
-        await session.commit()
 
         # Summary with diagnostic warning if many patterns produced 0 trades
         timeouts = sum(1 for r in collected_results if r[1].get("status") == "timeout")
@@ -556,13 +699,14 @@ class BacktestOrchestrator:
             print("[Orchestrator] No agents to test")
             return
 
-        # DR 2026-04-06: per-agent session isolation — each agent gets its own
-        # AsyncSession so one bad write cannot poison the rest of the phase.
-        # Agent IDs are pulled out before the loop to avoid lazy attribute
-        # reloads against an expired session.
-        # DR 2026-05-08: parallelised via asyncio.gather + Semaphore(PARALLEL_AGENTS).
-        # Safe because isolation is per-session, not per-phase. AGENT_TIMEOUT_SECONDS
-        # is now actually enforced (was defined but never wired up before).
+        # DR 2026-04-06: serialized + per-agent session. The original code ran
+        # 8 coroutines against the same AsyncSession and committed all dirty
+        # agents in one final flush, which crashed the connection on
+        # 2026-04-02 with `OperationalError: server closed the connection
+        # unexpectedly`. Each agent now runs in its own AsyncSession so that
+        # one bad write or connection reset cannot poison the rest of the
+        # phase. Agent IDs are pulled out before the loop to avoid lazy
+        # attribute reloads against an expired session.
         from sqlalchemy.exc import DBAPIError, OperationalError
         from sqlmodel import select as _sm_select
 
@@ -570,43 +714,54 @@ class BacktestOrchestrator:
         from Fast_Swarm.Agents.Services.backtest_service import AgentBacktestService
         from Fast_Swarm.Database import async_session_maker
 
+        import gc as _gc
+
         agent_id_list = [a.agent_id for a in agents]
+        # Commit immediately to release the read transaction before the long
+        # agent testing loop. Each agent uses its own session; inner_session
+        # would otherwise sit idle-in-transaction for the entire loop duration
+        # (~100 agents × 5-10s each), which exceeds idle_in_transaction_session_timeout.
+        await session.commit()
+
         service = AgentBacktestService()
-        semaphore = asyncio.Semaphore(self.PARALLEL_AGENTS)
 
-        async def test_one_agent(agent_id: str):
-            async with semaphore:
-                if not self._running:
-                    return
-                try:
-                    async with async_session_maker() as agent_session:
-                        fetched = (
-                            (await agent_session.execute(_sm_select(_Agent).where(_Agent.agent_id == agent_id)))
-                            .scalars()
-                            .first()
-                        )
-                        if fetched is None:
-                            return
-                        await asyncio.wait_for(
-                            service.backtest_agent_on_windows(
-                                agent_session,
-                                fetched,
-                                self._current_windows,
-                                preloaded_candles=self._preloaded_candles,
-                            ),
-                            timeout=self.AGENT_TIMEOUT_SECONDS,
-                        )
-                        await agent_session.commit()
-                    self.state.agents_tested += 1
-                except TimeoutError:
-                    self.state.agents_skipped_timeout += 1
-                    print(f"[Orchestrator] TIMEOUT: Agent {agent_id} exceeded {self.AGENT_TIMEOUT_SECONDS}s")
-                except (OperationalError, DBAPIError) as e:
-                    print(f"[Orchestrator] DB error testing agent {agent_id}: {type(e).__name__}: {e}")
-                except Exception as e:
-                    print(f"[Orchestrator] Error testing agent {agent_id}: {type(e).__name__}: {e}")
-
-        await asyncio.gather(*[test_one_agent(aid) for aid in agent_id_list])
+        for _agent_idx, agent_id in enumerate(agent_id_list):
+            if not self._running:
+                break
+            try:
+                async with async_session_maker() as agent_session:
+                    fetched = (
+                        (await agent_session.execute(_sm_select(_Agent).where(_Agent.agent_id == agent_id)))
+                        .scalars()
+                        .first()
+                    )
+                    if fetched is None:
+                        continue
+                    await service.backtest_agent_on_windows(
+                        agent_session,
+                        fetched,
+                        self._current_windows,
+                        preloaded_candles=self._preloaded_candles,
+                    )
+                    await agent_session.commit()
+                self.state.agents_tested += 1
+                # Flush Python GC + glibc heap every 10 agents to prevent RSS ratchet.
+                # Trade records, ORM objects, and DataFrame copies can accumulate faster
+                # than CPython's cyclic collector runs; explicit flushes keep peak RSS
+                # bounded across large batches.
+                if _agent_idx % 10 == 9:
+                    _gc.collect()
+                    try:
+                        import ctypes as _ct
+                        _ct.CDLL("libc.so.6").malloc_trim(0)
+                    except Exception:
+                        pass
+            except (OperationalError, DBAPIError) as e:
+                print(f"[Orchestrator] DB error testing agent {agent_id}: {type(e).__name__}: {e}")
+                continue
+            except Exception as e:
+                print(f"[Orchestrator] Error testing agent {agent_id}: {type(e).__name__}: {e}")
+                continue
 
         print(f"[Orchestrator] Tested {self.state.agents_tested}/{self.state.agents_total} agents")
 
@@ -615,16 +770,82 @@ class BacktestOrchestrator:
         self.state.phase = PipelinePhase.EVOLUTION
         print("[Orchestrator] Phase 4: Running evolution...")
 
+        import uuid as _uuid
+        from datetime import datetime as _dt
+
+        from sqlalchemy import func as _func, select as _select
+
+        from Fast_Swarm.Database import async_session_maker as _asm
+        from Fast_Swarm.Evolution.Models.evolution_models import EvolutionCycle as _EvolutionCycle
+        from Fast_Swarm.System.Services.evolution_cycle_service import EvolutionCycleService
+
+        # Use a dedicated audit session — never shared with the service, so
+        # statement-timeout rollbacks inside the service cannot corrupt these writes.
+        async with _asm() as audit_session:
+            max_row = await audit_session.execute(_select(_func.max(_EvolutionCycle.cycle_number)))
+            next_cycle_num = (max_row.scalar() or 0) + 1
+            cycle_id = f"orch_{next_cycle_num}_{_uuid.uuid4().hex[:8]}"
+
+            cycle_rec = _EvolutionCycle(
+                cycle_id=cycle_id,
+                cycle_number=next_cycle_num,
+                phase="running",
+                started_at=_dt.utcnow(),
+                status="running",
+            )
+            audit_session.add(cycle_rec)
+            await audit_session.commit()  # committed immediately, safe from service turbulence
+
+        cycle_start = _dt.utcnow()
+        _result: dict = {}
+        _error: BaseException | None = None
         try:
-            from Fast_Swarm.System.Services.evolution_cycle_service import EvolutionCycleService
-
             service = EvolutionCycleService()
-            result = await service.run_evolution_cycle(session)
+            _result = await service.run_evolution_cycle(session)
+        except BaseException as e:
+            _error = e
+        finally:
+            phases = _result.get("phases", {})
+            final_pop = _result.get("final_population", {})
+            completed = _error is None
+            async with _asm() as audit_session:
+                try:
+                    cycle_rec = await audit_session.get(_EvolutionCycle, cycle_id)
+                    if cycle_rec:
+                        cycle_rec.completed_at = _dt.utcnow()
+                        cycle_rec.duration_seconds = int((_dt.utcnow() - cycle_start).total_seconds())
+                        if completed:
+                            cycle_rec.phase = "completed"
+                            cycle_rec.status = "completed"
+                            cycle_rec.agents_spawned = phases.get("spawn", {}).get("agents_spawned", 0)
+                            cycle_rec.agents_culled = phases.get("cull", {}).get("culled_count", 0)
+                            cycle_rec.agents_reproduced = (
+                                phases.get("breed", {}).get("children_spawned", 0)
+                                + phases.get("clone", {}).get("clones_created", 0)
+                            )
+                            cycle_rec.avg_fitness = final_pop.get("avg_fitness")
+                            cycle_rec.top_fitness = final_pop.get("max_fitness")
+                        else:
+                            cycle_rec.phase = "failed"
+                            cycle_rec.status = "failed"
+                            cycle_rec.error_message = str(_error)[:500] or type(_error).__name__
+                        await audit_session.commit()
+                except Exception:
+                    pass
 
-            print(f"[Orchestrator] Evolution complete: {result}")
+            if completed:
+                print(
+                    f"[Orchestrator] Evolution cycle {next_cycle_num} complete — "
+                    f"spawned={phases.get('spawn', {}).get('agents_spawned', 0)} "
+                    f"culled={phases.get('cull', {}).get('culled_count', 0)} "
+                    f"reproduced={phases.get('breed', {}).get('children_spawned', 0) + phases.get('clone', {}).get('clones_created', 0)} "
+                    f"top_fitness={final_pop.get('max_fitness')}"
+                )
+            else:
+                print(f"[Orchestrator] Evolution error (cycle {next_cycle_num}): {_error}")
 
-        except Exception as e:
-            print(f"[Orchestrator] Evolution error: {e}")
+        if _error is not None and not isinstance(_error, Exception):
+            raise _error  # re-raise CancelledError so asyncio.wait_for sees it
 
     async def _phase_pattern_discovery(self, session: AsyncSession):
         """
@@ -800,10 +1021,10 @@ class BacktestOrchestrator:
         # complementary to cull: cull catches the bottom of CURRENT
         # rankings, decay catches patterns that USED to be good and have
         # eroded.
-        # Throttle: every 10 orchestrator cycles. With ~20 min/cycle that
-        # works out to roughly once every 3 hours.
+        # Throttle: every 3 orchestrator cycles (~1 hour) to catch
+        # strategy decay before it causes significant live losses.
         cycle_num = self.state.cycles_completed + 1
-        if cycle_num % 10 == 0:
+        if cycle_num % 3 == 0:
             try:
                 decay_result = await asyncio.wait_for(
                     cull_service.detect_decay(session),

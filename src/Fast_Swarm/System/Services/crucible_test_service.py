@@ -14,6 +14,8 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from sqlalchemy import text
+
 from Fast_Swarm.Backtest.Services.backtest_service import (
     calculate_backtest_metrics,
     calculate_metrics_by_regime,
@@ -78,6 +80,7 @@ class CrucibleTestService:
             }
 
             engine = create_backtest_engine(patterns=pattern_defs)
+            engine.apply_bear_protection = True  # crucible must test WITH the defensive overlay
 
             # 3. Create AgentRecord for the snapshot
             # 2026-04-08: AgentRecord requires `agent_name` (no default).
@@ -113,8 +116,12 @@ class CrucibleTestService:
                 all_trades.extend(tf_trades)
 
             # 5. Calculate Metrics and Regime Scores
-            # Scored on overall fitness + every regime type (bull, bear, chop, lowvol)
-            metrics = self._calculate_crucible_metrics(all_trades)
+            # Scored on the REAL fitness (Sortino + Alpha vs buy-and-hold), not the
+            # old inflated Sharpe+ROI gate. benchmark_pct = basket B&H over the OOS window.
+            benchmark_pct = await self._compute_basket_bah(
+                session, assets, int(oos_cutoff.timestamp() * 1000)
+            )
+            metrics = self._calculate_crucible_metrics(all_trades, benchmark_pct)
 
             # 6. Update Entry
             entry.overall_fitness = metrics["overall_fitness"]
@@ -186,12 +193,42 @@ class CrucibleTestService:
             print(f"[Crucible] Test failed for entry {entry_id}: {e}")
             return {"status": "failed", "error": str(e)}
 
-    def _calculate_crucible_metrics(self, trades: list[Any]) -> dict:
-        """
-        Calculate metrics for Crucible snapshots.
+    async def _compute_basket_bah(self, session: AsyncSession, assets: list[str], start_ts_ms: int) -> float:
+        """Equal-weight basket buy-and-hold % return over the window (1d closes).
 
-        Uses the SAME fitness formula as the main backtest service.
-        The Crucible is just a more rigorous backtest across all assets/regimes.
+        Used as benchmark_pct so the crucible scores ALPHA (agent vs holding),
+        not raw return. Assets with no candle coverage are skipped.
+        """
+        from datetime import UTC, datetime
+
+        start_dt = datetime.fromtimestamp(start_ts_ms / 1000, tz=UTC)
+        rets: list[float] = []
+        try:
+            for a in assets:
+                row = (
+                    await session.execute(
+                        text(
+                            "SELECT (array_agg(close ORDER BY time ASC))[1], "
+                            "(array_agg(close ORDER BY time DESC))[1] "
+                            "FROM enhanced_candles WHERE symbol=:a AND timeframe='1d' AND time>=:s"
+                        ),
+                        {"a": a.replace("-USD", "").replace("/USDT", "").replace("USDT", ""), "s": start_dt},
+                    )
+                ).fetchone()
+                if row and row[0] is not None and float(row[0]) > 0:
+                    rets.append((float(row[1]) - float(row[0])) / float(row[0]) * 100.0)
+        except Exception as e:  # noqa: BLE001 - benchmark is best-effort; never crash the crucible
+            print(f"[Crucible] B&H benchmark lookup failed, using 0.0: {e}")
+            return 0.0
+        return sum(rets) / len(rets) if rets else 0.0
+
+    def _calculate_crucible_metrics(self, trades: list[Any], benchmark_pct: float = 0.0) -> dict:
+        """
+        Calculate Crucible fitness on the REAL system metric: Sortino + Alpha
+        (vs the basket buy-and-hold benchmark_pct), via fitness_service. This
+        replaces the old inflated (sharpe*10 + win_rate*50 + roi/100*20 - dd) gate
+        whose additive ROI term let agents graduate with fitness in the thousands.
+        The EV gate inside calculate_fitness blocks NEGATIVE-alpha agents (fitness 0).
         """
         if not trades:
             return {
@@ -201,18 +238,23 @@ class CrucibleTestService:
                 "metrics": {},
             }
 
-        # Use the standard backtest metrics (same as everywhere else)
+        # Lazy import (matches the in-function import pattern used for Pattern here)
+        # to avoid changing the module load graph and re-registering SQLModel tables.
+        from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_fitness
+
+        # Use the standard backtest metrics (for total_pnl_pct + regime mapping).
         metrics = calculate_backtest_metrics(trades)
 
-        # Calculate overall fitness using the standard formula
-        # fitness = (sharpe * 10) + (win_rate * 50) + (roi / 100 * 20) - (max_dd / 100 * 10)
-        sharpe = metrics.get("sharpe_ratio", 0) or 0
-        win_rate = metrics.get("win_rate", 0) or 0
-        roi = metrics.get("total_roi_pct", 0) or 0
-        max_dd = metrics.get("max_drawdown_pct", 0) or 0
-
-        overall_fitness = (sharpe * 10) + (win_rate * 50) + (roi / 100 * 20) - (max_dd / 100 * 10)
-        overall_fitness = max(0.0, min(100.0, overall_fitness))
+        # Overall fitness = real Sortino+Alpha fitness (0-100) with the B&H benchmark.
+        trade_data = [
+            TradeData(
+                pnl=(t.pnl_pct or 0.0),
+                pnl_pct=(t.pnl_pct or 0.0),
+                is_win=(t.pnl_pct or 0.0) > 0,
+            )
+            for t in trades
+        ]
+        overall_fitness = float(calculate_fitness(trade_data, benchmark_pct=benchmark_pct).fitness_score)
 
         # Build regime map from trade data
         regime_map = {}

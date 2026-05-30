@@ -95,7 +95,12 @@ class TradeRecord:
     decision_zone: str = "execute"
     ai_consulted: bool = False
     ai_decision: str | None = None
+    pattern_name: str | None = None
     created_at: int = 0
+    candles_held: int = 0
+    fees_pct: float = 0.0
+    slippage_pct: float = 0.0
+    exit_reason: str = "unknown"
 
 
 # =============================================================================

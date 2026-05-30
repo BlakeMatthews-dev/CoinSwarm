@@ -13,6 +13,7 @@ Usage:
 import random
 import uuid
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 
 from Fast_Swarm.Agents.Services.fitness_service import TradeData
@@ -417,3 +418,23 @@ class PatternFactory:
             entry_conditions={"indicator": "bb_width", "operator": "<", "value": 0.05},
             exit_conditions={"indicator": "bb_width", "operator": ">", "value": 0.15},
         )
+
+
+# =============================================================================
+# REGIME / BEAR-PROTECTION FIXTURES
+# =============================================================================
+
+
+def make_regime_observation(observed_at: datetime, bp: str) -> SimpleNamespace:
+    """Build a lightweight regime observation for hysteresis unit tests.
+
+    BearProtectionHysteresisService.apply() is duck-typed: it only reads
+    .observed_at and .bear_protection. A SimpleNamespace keeps the pure-function
+    tests free of SQLModel/DB weight. The integration tests use the real
+    RegimeObservation model against Postgres instead.
+
+    Args:
+        observed_at: timezone-aware observation timestamp.
+        bp: one of "DEFENSIVE", "NEUTRAL", "AGGRESSIVE".
+    """
+    return SimpleNamespace(observed_at=observed_at, bear_protection=bp)

@@ -13,10 +13,10 @@ Design Summary (from design session):
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Any
 
-from sqlalchemy import Numeric
+from sqlalchemy import CheckConstraint, Numeric
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -25,21 +25,21 @@ from sqlmodel import Column, Field, SQLModel
 # =============================================================================
 
 
-class RosterStatus(str, Enum):
+class RosterStatus(StrEnum):
     """Agent instance status within a coach's roster."""
 
     ACTIVE = "active"  # Currently voting in trades
     BENCH = "bench"  # On roster but not voting
 
 
-class CoachStatus(str, Enum):
+class CoachStatus(StrEnum):
     """Coach lifecycle status."""
 
     ACTIVE = "active"
     DEAD = "dead"  # Hit 1200 ELO threshold
 
 
-class TrioStatus(str, Enum):
+class TrioStatus(StrEnum):
     """Trio lifecycle status."""
 
     ACTIVE = "active"
@@ -47,7 +47,7 @@ class TrioStatus(str, Enum):
     COMPLETED = "completed"
 
 
-class TradeLegType(str, Enum):
+class TradeLegType(StrEnum):
     """Type of trade leg for granular scoring."""
 
     ENTRY = "entry"  # Opening a new position
@@ -80,6 +80,23 @@ COACH_TRAIT_CONFIGS = {
     "roster_size_preference": {"min": 3.0, "max": 7.0, "mutation_std": 0.5},
 }
 
+# Archetype-specific trait configs (layer-5-6-7-implementation.md:380-437)
+# All 8 traits bounded [0, 1] — directly control LLM roster decision behaviour.
+SHORT_TERM_TRAIT_CONFIGS = {
+    "diversity_preference": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "risk_tolerance": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "regime_sensitivity": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "swap_frequency": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "patience": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "recency_weight": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "consistency_weight": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+    "regime_match_weight": {"min": 0.0, "max": 1.0, "mutation_std": 0.10},
+}
+
+ARCHETYPE_TRAIT_CONFIGS: dict[str, dict] = {
+    "short_term": SHORT_TERM_TRAIT_CONFIGS,
+}
+
 
 # =============================================================================
 # Constants
@@ -88,7 +105,11 @@ COACH_TRAIT_CONFIGS = {
 COACH_STARTING_ELO = 1500.0
 COACH_CLONE_THRESHOLD = 1800.0
 COACH_DEATH_THRESHOLD = 1200.0
-COACH_POPULATION_TARGET = 100
+# Population range (design doc: "30-50 for max chaos").
+# COACH_POPULATION_TARGET is the default bootstrap count.
+COACH_POPULATION_MIN = 30
+COACH_POPULATION_MAX = 50
+COACH_POPULATION_TARGET = 40
 
 AGENT_STARTING_ELO = 1500.0
 AGENT_CLONE_THRESHOLD = 1800.0
@@ -97,6 +118,8 @@ AGENT_DEATH_THRESHOLD = 1200.0
 ELO_K_BASE = 32
 BACKTEST_ELO_TAX = 5.0  # Flat tax per backtest, split across trio
 HOLD_MISS_THRESHOLD = 0.01  # 1% - HOLD only wrong if missed > this
+ELO_MIN = 100.0  # Shared floor — keeps ELO positive, reduces zero-sum violations
+ELO_MAX = 3000.0  # Shared ceiling — prevents runaway ELO inflation
 
 TRIO_ELO_GAP_THRESHOLD = 300.0  # Regroup if gap exceeds this
 
@@ -130,12 +153,25 @@ class AgentTemplate(SQLModel, table=True):
     # Frozen agent state (copied when template created)
     name: str
     traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
-    assigned_patterns: list[str] = Field(default=[], sa_column=Column(JSONB))
+    assigned_patterns: list[dict] | dict = Field(default=[], sa_column=Column(JSONB))
     pattern_weights: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
 
     # Fitness scores for catalog queries
     overall_fitness: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(18, 8)))
     regime_scores: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
+
+    # Role derived from Phase 1 Crucible regime scores at graduation.
+    # offensive | defensive | generalist | regime_specialist
+    dominant_role: str = Field(default="generalist")
+    # Set only when dominant_role == "regime_specialist" (e.g. "sideways").
+    specialist_regime: str | None = Field(default=None)
+
+    # Graduation status: testing -> graduated | failed
+    # Only "graduated" templates are visible to coaches.
+    # "testing" = created but crucible test not yet complete
+    # "failed" = crucible test failed, coaches skip
+    # "archived" = deprecated, coaches skip
+    status: str = Field(default="testing")
 
     # Metadata
     times_copied: int = Field(default=0)  # Popularity tracking
@@ -174,6 +210,11 @@ class Coach(SQLModel, table=True):
     generation: int = Field(default=0)
     parent_id: str | None = None
 
+    # Archetype — determines which data timescale the coach operates on.
+    # Only "short_term" is implemented; Rapid/Momentum/Position are future.
+    # (coach-system-design.md:56-93)
+    archetype: str = Field(default="short_term")
+
     # THE SINGLE METRIC THAT RULES EVERYTHING
     elo_rating: Decimal = Field(default=Decimal("1500.0"), sa_column=Column(Numeric(12, 4)))
 
@@ -186,6 +227,15 @@ class Coach(SQLModel, table=True):
     #   specialist_preference: 0.0-1.0 (prefer specialists vs generalists)
     #   patience: 0.0-1.0 (how long to hold positions)
     #   roster_size_preference: 3.0-7.0 (target roster size)
+
+    # Roster slot composition — evolvable (coach-system-design.md:341-344)
+    # Maps SlotType name (str) → requested count.
+    # Un-implemented slot types fall back to TRADER in get_active_providers().
+    # Default: 5 TRADER slots, all others 0.
+    slot_allocations: dict[str, int] = Field(
+        default={"trader": 5, "sentiment": 0, "risk": 0, "macro": 0, "orderflow": 0},
+        sa_column=Column(JSONB),
+    )
 
     # Current beliefs (updated by Coach LLM)
     current_regime_belief: str = Field(default="unknown")
@@ -269,7 +319,7 @@ class AgentInstance(SQLModel, table=True):
     # Instance-specific state (can mutate from template)
     name: str
     traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
-    assigned_patterns: list[str] = Field(default=[], sa_column=Column(JSONB))
+    assigned_patterns: list[dict] | dict = Field(default=[], sa_column=Column(JSONB))
     pattern_weights: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
 
     # Instance ELO (separate from template fitness)
@@ -342,6 +392,17 @@ class Trio(SQLModel, table=True):
 
     created_at: datetime = Field(default_factory=datetime.utcnow)
     disbanded_at: datetime | None = None
+
+    # Prevent same coach appearing twice in the same trio row.
+    # NOTE: Preventing a coach from appearing in multiple *active* trios
+    # requires application-level enforcement (partial unique index or
+    # upsert guard) since SQLModel/Postgres partial indexes on three
+    # columns with status filtering are not expressible here.
+    __table_args__ = (
+        CheckConstraint("coach_id_1 != coach_id_2", name="trio_distinct_1_2"),
+        CheckConstraint("coach_id_1 != coach_id_3", name="trio_distinct_1_3"),
+        CheckConstraint("coach_id_2 != coach_id_3", name="trio_distinct_2_3"),
+    )
 
     def needs_regrouping(self, coaches: list[Coach]) -> bool:
         """Check if ELO gap exceeds threshold."""
@@ -478,6 +539,65 @@ class ELOTransfer(SQLModel, table=True):
     reason: str | None = None
 
     created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+# =============================================================================
+# HivemindTrader (three-stage lifecycle: BacktestAgent → CrucibleTemplate → HivemindTrader)
+# coach-system-design.md:112-202
+# =============================================================================
+
+
+class HivemindTrader(SQLModel, table=True):
+    """
+    HivemindTrader: a CrucibleTemplate copy on a coach's active roster.
+
+    Lifecycle (coach-system-design.md:159-167):
+      1. BacktestAgent reaches level threshold → graduates to CrucibleTemplate
+      2. Coach selects template → instantiates HivemindTrader (this model)
+      3. Trader votes, accumulates ELO, traits can drift (TraitDriftStrategy)
+      4. On death → snapshot back to template library IF traits drifted
+
+    Death conditions:
+      - ELO falls below coach's min_trader_elo threshold (default 1200)
+      - Coach dies (all traders snapshot back)
+      - Manual retirement by coach
+
+    original_traits is an immutable snapshot taken at instantiation; it is
+    the reference baseline for drift detection and is NEVER updated after
+    creation.  current_traits drifts via TraitDriftStrategy.
+    """
+
+    __tablename__ = "hivemind_traders"
+
+    id: int | None = Field(default=None, primary_key=True)
+    instance_id: str = Field(default_factory=lambda: str(uuid.uuid4()), unique=True, index=True)
+
+    # ORIGIN — immutable snapshot at instantiation
+    template_id: str = Field(index=True, foreign_key="agent_templates.template_id")
+    coach_id: str = Field(index=True, foreign_key="coaches.coach_id")
+    original_traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+    original_patterns: list[str] = Field(default=[], sa_column=Column(JSONB))
+
+    # CURRENT STATE — may drift via TraitDriftStrategy
+    current_traits: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+
+    # Performance
+    elo_rating: Decimal = Field(default=Decimal("1500.0"), sa_column=Column(Numeric(12, 4)))
+    elo_peak: Decimal = Field(default=Decimal("1500.0"), sa_column=Column(Numeric(12, 4)))
+    elo_games: int = Field(default=0)
+    total_trades: int = Field(default=0)
+    winning_trades: int = Field(default=0)
+    total_pnl_pct: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(12, 4)))
+    # live_regime_scores accumulates real trade outcomes; diverges from
+    # template.regime_scores which was scored on historical backtest data.
+    live_regime_scores: dict[str, float] = Field(default={}, sa_column=Column(JSONB))
+
+    # Lifecycle
+    status: str = Field(default="active")  # active | benched | retired | dead
+    status_reason: str | None = None
+
+    acquired_at: datetime = Field(default_factory=datetime.utcnow)
+    retired_at: datetime | None = None
 
 
 # =============================================================================
