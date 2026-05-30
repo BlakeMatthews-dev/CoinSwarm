@@ -29,6 +29,39 @@ from Fast_Swarm.System.Services.crucible_entry_service import CrucibleEntryServi
 from Fast_Swarm.System.Services.crucible_test_service import CrucibleTestService
 
 
+async def retest(limit: int | None) -> None:
+    """Re-run crucible tests on EXISTING entries of eligible active agents.
+
+    Used after the pattern-resolution fix (commit 092529d): the existing entries
+    were scored 0 by the buggy 0-trade replay; re-running run_crucible_test on
+    them re-evaluates against the fixed engine + the BTC-2-regime graduation bar.
+    """
+    from Fast_Swarm.System.Models.crucible_models import CrucibleEntry
+
+    async with async_session_maker() as session:
+        rows = await session.execute(
+            select(CrucibleEntry.id, CrucibleEntry.agent_id)
+            .join(Agent, Agent.agent_id == CrucibleEntry.agent_id)
+            .where(Agent.status == "active", Agent.generation >= 3)
+            .order_by(CrucibleEntry.id.desc())
+        )
+        entries = rows.all()
+        if limit:
+            entries = entries[:limit]
+        print(f"[retest] {len(entries)} existing crucible entries for eligible active agents")
+        test_svc = CrucibleTestService()
+        grad = 0
+        for i, (eid, aid) in enumerate(entries, 1):
+            try:
+                r = await test_svc.run_crucible_test(session, eid)
+                g = r.get("graduated_to_paper", False)
+                grad += 1 if g else 0
+                print(f"[retest] {i}/{len(entries)} {aid[:8]}: {r.get('status')} fit={r.get('overall_fitness')} graduated={g}")
+            except Exception as e:  # noqa: BLE001 - one bad agent must not abort the batch
+                print(f"[retest] {i}/{len(entries)} {aid[:8]} ERROR: {type(e).__name__}: {e}")
+        print(f"[retest] DONE: {len(entries)} re-tested, {grad} graduated to paper")
+
+
 async def run(limit: int | None, enroll_only: bool) -> None:
     async with async_session_maker() as session:
         result = await session.execute(
@@ -65,8 +98,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--enroll-only", action="store_true")
+    ap.add_argument("--retest", action="store_true", help="re-run tests on existing entries (post-fix)")
     args = ap.parse_args()
-    asyncio.run(run(args.limit, args.enroll_only))
+    asyncio.run(retest(args.limit) if args.retest else run(args.limit, args.enroll_only))
 
 
 if __name__ == "__main__":
