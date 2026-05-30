@@ -1,95 +1,48 @@
 """
-Kneedle analysis of the crucible_sweep_results ROI distribution.
+Kneedle analysis (CLI) - thin wrapper over AnalysisService.kneedle.
 
-Finds the "knee" (point of maximum curvature) in the sorted ROI curve across a
-range of Kneedle sensitivities (S). The knee separates the catastrophic-loss
-tail from the rest of the population, giving a defensible, data-driven cut line
-for the hard-delete step instead of a hand-picked number.
+Finds the "knee" (max curvature) in the sorted distribution of a crucible-sweep
+metric across a range of Kneedle sensitivities, giving a data-driven cut line
+for the hard-delete step. All logic lives in System/Services/analysis_service.py.
 
-Curve setup:
-  - x = rank (0..N-1), y = roi_pct sorted ASCENDING (worst agent first).
-  - The sorted-ascending ROI curve rises steeply through the catastrophic tail
-    then flattens -> concave, increasing.
-  - KneeLocator(S=...) with higher S = more conservative (needs a sharper bend
-    before it calls a knee); lower S = more eager.
-
-For each sensitivity it reports:
-  - knee rank and the ROI value at the knee,
-  - how many agents sit at-or-below the knee (i.e. would be deleted if we cut
-    everything strictly worse than the knee).
-
-Read-only. Touches nothing but crucible_sweep_results (SELECT).
+    python -m Fast_Swarm.scripts.sweep_knees --metric alpha_pct --sensitivities 0.5,1,2,3,5,10
 """
 
 import argparse
 import asyncio
 
-from sqlalchemy import text
-
 from Fast_Swarm.Database import async_session_maker
+from Fast_Swarm.System.Services.analysis_service import AnalysisService
 
 
-# Allowlisted numeric columns; metric is interpolated into SQL so it must be
-# validated against this set (never user-controlled free text).
-_ALLOWED_METRICS = {"roi_pct", "alpha_pct", "bah_pct", "fitness", "n_trades", "win_rate", "max_dd_pct", "sharpe"}
-
-
-async def load_rois(metric: str):
-    if metric not in _ALLOWED_METRICS:
-        raise ValueError(f"metric must be one of {sorted(_ALLOWED_METRICS)}")
-    async with async_session_maker() as s:
-        res = await s.execute(
-            text(  # nosec B608 - metric is allowlisted above, not user-controlled
-                f"SELECT agent_id, {metric} FROM crucible_sweep_results "
-                f"WHERE {metric} IS NOT NULL ORDER BY {metric} ASC"
-            )
-        )
-        return res.fetchall()
-
-
-def pct(v):
-    return f"{v:+.1f}"
-
-
-async def main():
+async def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--metric", default="roi_pct", help="column to analyze (roi_pct | fitness | max_dd_pct)")
+    ap.add_argument("--metric", default="roi_pct", help="roi_pct | alpha_pct | fitness | max_dd_pct ...")
     ap.add_argument("--sensitivities", default="0.5,1,2,3,5,10", help="comma list of Kneedle S values")
     args = ap.parse_args()
 
-    from kneed import KneeLocator
+    sensitivities = [float(s) for s in args.sensitivities.split(",")]
+    svc = AnalysisService()
+    async with async_session_maker() as session:
+        summary = await svc.kneedle(session, metric=args.metric, sensitivities=sensitivities)
 
-    rows = await load_rois(args.metric)
-    vals = [float(r[1]) for r in rows]
-    n = len(vals)
-    if n < 5:
-        print(f"[Knees] only {n} rows for {args.metric}; need more before a knee is meaningful")
-        return
-
-    x = list(range(n))
     print(
-        f"[Knees] metric={args.metric}  N={n}  "
-        f"min={pct(vals[0])}  p10={pct(vals[max(0, n // 10)])}  "
-        f"median={pct(vals[n // 2])}  max={pct(vals[-1])}"
+        f"[Knees] metric={args.metric} N={summary['n']} "
+        f"min={summary.get('min')} median={summary.get('median')} max={summary.get('max')}"
     )
-    print(f"[Knees] catastrophic tail (worst 10): {[round(v, 1) for v in vals[:10]]}")
-    print()
-    print(f"{'S':>5} | {'knee rank':>9} | {'ROI@knee':>9} | {'#at-or-below':>12} | {'%pop':>5}")
-    print("-" * 56)
-
-    for s_str in args.sensitivities.split(","):
-        S = float(s_str)
-        try:
-            kl = KneeLocator(x, vals, S=S, curve="concave", direction="increasing", interp_method="interp1d")
-            knee = kl.knee
-        except Exception as e:
-            print(f"{S:>5} | error: {e}")
-            continue
-        if knee is None:
-            print(f"{S:>5} | {'(none)':>9} | {'':>9} | {'':>12} | {'':>5}")
-            continue
-        cut = knee + 1
-        print(f"{S:>5} | {knee:>9} | {pct(vals[knee]):>9} | {cut:>12} | {100.0 * cut / n:>4.0f}%")
+    if summary.get("note"):
+        print(f"[Knees] {summary['note']}")
+    print(f"[Knees] worst 10: {summary.get('worst_10')}")
+    print(f"{'S':>5} | {'knee rank':>9} | {'val@knee':>9} | {'#<=knee':>8} | {'%pop':>5}")
+    print("-" * 50)
+    for k in summary.get("knees", []):
+        if k.get("knee_rank") is None or "error" in k:
+            print(f"{k['S']:>5} | {(k.get('error') or '(none)'):>9}")
+        else:
+            print(
+                f"{k['S']:>5} | {k['knee_rank']:>9} | {k['value_at_knee']:>9} | "
+                f"{k['n_at_or_below']:>8} | {k['pct_pop']:>4}%"
+            )
 
 
 if __name__ == "__main__":

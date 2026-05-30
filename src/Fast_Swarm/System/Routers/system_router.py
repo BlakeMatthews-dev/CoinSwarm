@@ -1,12 +1,13 @@
 import asyncio
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...Database import get_session
+from ...Database import async_session_maker, get_session
 from ..Models.crucible_models import CrucibleEntry, Wisdom
+from ..Services.analysis_service import AnalysisService
 from ..Services.crucible_entry_service import CrucibleEntryService
 from ..Services.crucible_test_service import CrucibleTestService
 from ..Services.orchestrator import get_orchestrator
@@ -20,6 +21,92 @@ router = APIRouter(prefix="/system", tags=["System"])
 crucible_service = CrucibleEntryService()
 crucible_test_service = CrucibleTestService()
 wisdom_service = WisdomTransferService()
+analysis_service = AnalysisService()
+
+
+# =============================================================================
+# Analysis tooling (population sweep / multi-regime windows / kneedle / wisdom)
+# Productionizes the crucible_sweep / crucible_windows / sweep_knees scripts.
+# =============================================================================
+
+
+@router.post("/analysis/sweep", tags=["Analysis"])
+async def trigger_population_sweep(
+    background_tasks: BackgroundTasks, days: int = 365, limit: int = 0, force: bool = False
+):
+    """Kick a bear-protected, ALPHA-scored population sweep in the background."""
+
+    async def _run():
+        try:
+            await analysis_service.run_population_sweep(
+                async_session_maker, days=days, limit=limit, force=force
+            )
+        except Exception as exc:  # background task -> log, never crash the loop
+            import logging
+
+            logging.getLogger(__name__).error("population sweep failed: %s", exc, exc_info=True)
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "kind": "population_sweep", "days": days, "limit": limit, "force": force}
+
+
+@router.post("/analysis/windows", tags=["Analysis"])
+async def trigger_regime_windows(
+    background_tasks: BackgroundTasks, label: str = "all", limit: int = 0, force: bool = False
+):
+    """Kick a multi-regime (blowoff/chopbull/bear) windowed sweep in the background."""
+    labels = None if label == "all" else [label]
+
+    async def _run():
+        try:
+            await analysis_service.run_regime_windows(
+                async_session_maker, labels=labels, limit=limit, force=force
+            )
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).error("regime windows failed: %s", exc, exc_info=True)
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "kind": "regime_windows", "label": label, "limit": limit, "force": force}
+
+
+@router.get("/analysis/results", tags=["Analysis"])
+async def get_analysis_results(limit: int = 200, session: AsyncSession = Depends(get_session)):
+    """Population-sweep results, best alpha first."""
+    return await analysis_service.get_sweep_results(session, limit=limit)
+
+
+@router.get("/analysis/windows", tags=["Analysis"])
+async def get_analysis_window_results(
+    agent_id: str | None = None, session: AsyncSession = Depends(get_session)
+):
+    """Multi-regime window results (optionally for one agent)."""
+    return await analysis_service.get_window_results(session, agent_id=agent_id)
+
+
+@router.get("/analysis/kneedle", tags=["Analysis"])
+async def get_analysis_kneedle(
+    metric: str = "alpha_pct", sensitivities: str = "0.5,1,2,3,5,10",
+    session: AsyncSession = Depends(get_session),
+):
+    """Data-driven knee of a sweep-metric distribution."""
+    try:
+        svals = [float(s) for s in sensitivities.split(",")]
+        return await analysis_service.kneedle(session, metric=metric, sensitivities=svals)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/analysis/recommendations", tags=["Analysis"])
+async def get_asset_recommendations(
+    agent_id: str | None = None, session: AsyncSession = Depends(get_session)
+):
+    """
+    Per-agent asset-restriction recommendations derived from the multi-regime
+    per-asset alpha profile (feeds the asset-selection gate).
+    """
+    return await analysis_service.recommend_asset_restrictions(session, agent_id=agent_id)
 
 
 @router.post("/crucible/check/{agent_id}", response_model=CrucibleEntry | None)
