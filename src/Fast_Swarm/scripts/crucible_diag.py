@@ -50,13 +50,15 @@ async def run(limit: int) -> None:
             for tf in ["1h", "4h", "1d"]:
                 all_trades.extend(engine.run(agent=rec, dataset={"assets": assets, "timeframe": tf, "start_ts": oos_ms}))
             btc = [t for t in all_trades if str(getattr(t, "asset", "")).upper().startswith("BTC")]
-            ra = await svc._btc_regime_alphas(session, all_trades, oos_ms, now_ms)
-            from Fast_Swarm.Config.live_trading_gates import passes_multi_regime_alpha
+            from Fast_Swarm.Agents.Services.fitness_service import TradeData, calculate_sortino
+            from Fast_Swarm.Config.live_trading_gates import passes_sortino_gate
 
-            verdict = passes_multi_regime_alpha(ra)
+            td = [TradeData(pnl=(t.pnl_pct or 0.0), pnl_pct=(t.pnl_pct or 0.0), is_win=(t.pnl_pct or 0.0) > 0) for t in all_trades]
+            sortino = calculate_sortino(td) if td else None
+            verdict = passes_sortino_gate(sortino)
             print(
                 f"[diag] {ag.agent_id[:10]} gen{ag.generation} L{ag.level}: btc_trades={len(btc)} "
-                f"regime_alphas={ {r: round(a, 1) for r, a in ra.items()} } GRADUATES={verdict}"
+                f"sortino={round(sortino, 3) if sortino is not None else None} GRADUATES={verdict}"
             )
 
 
