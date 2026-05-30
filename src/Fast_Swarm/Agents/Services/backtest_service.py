@@ -34,6 +34,46 @@ from ..Models.agent_models import Agent
 from .fitness_service import TradeData, calculate_fitness
 
 
+def classify_window_regime(benchmark_pct: float) -> str:
+    """Canonical market-regime label from a window's buy&hold return %.
+
+    Shared by BOTH agent-backtest paths so fitness_by_regime uses ONE taxonomy
+    (previously backtest_agents labelled windows "random" from the window-pool
+    name while the orchestrator path classified by benchmark -> the same agent's
+    scalar sortino and fitness_by_regime could come from different runs). This
+    is the market regime, NOT the window sampling mode.
+    """
+    if benchmark_pct > 15:
+        return "bull"
+    if benchmark_pct > 3:
+        return "mild_bull"
+    if benchmark_pct > -3:
+        return "sideways"
+    if benchmark_pct > -15:
+        return "mild_bear"
+    return "bear"
+
+
+def compute_window_benchmark_pct(candles_df, start_ts, end_ts) -> float:
+    """Buy&hold % return over [start_ts, end_ts] from a candles DataFrame.
+
+    Returns 0.0 when the slice has <2 candles or the first close is non-positive
+    (defensive: a missing benchmark must not crash scoring). Pure given the df.
+    """
+    try:
+        if candles_df is None:
+            return 0.0
+        w = candles_df[(candles_df["timestamp"] >= start_ts) & (candles_df["timestamp"] <= end_ts)]
+        if len(w) >= 2:
+            first_close = float(w.iloc[0]["close"])
+            last_close = float(w.iloc[-1]["close"])
+            if first_close > 0:
+                return ((last_close - first_close) / first_close) * 100
+    except Exception:
+        return 0.0
+    return 0.0
+
+
 def build_agent_run_rows(agent_id: str, window_metrics: list[dict], source: str = "agent_backtest") -> list[dict]:
     """Map enriched per-window metrics to ``agent_backtest_runs`` row dicts.
 
@@ -577,12 +617,16 @@ class AgentBacktestService:
                         # Keep trades only for persistence (not for re-calculating metrics)
                         all_trades.extend(window_trades)
 
-                        # Normalize regime name (collapse random_1m, random_1h to "random")
-                        raw_regime = window.get("regime", f"random_{window_tf}")
-                        regime = "random" if raw_regime.startswith("random_") else raw_regime
+                        # Canonical benchmark-based regime (shared taxonomy with the
+                        # orchestrator path) instead of the window-pool "random" sampling
+                        # label, and make fitness alpha-aware (benchmark was ignored here).
+                        cache_key = f"{window['asset']}_{window_tf}"
+                        wdf = preloaded_candles.get(cache_key) if preloaded_candles else None
+                        benchmark_pct = compute_window_benchmark_pct(wdf, window["start_ts"], window["end_ts"])
+                        regime = classify_window_regime(benchmark_pct)
 
                         # Calculate metrics for THIS WINDOW immediately (O(1) per window)
-                        w_metrics = self._calculate_metrics(window_trades)
+                        w_metrics = self._calculate_metrics(window_trades, benchmark_pct=benchmark_pct)
                         window_metrics.append(
                             {
                                 "regime": regime,
@@ -1039,33 +1083,12 @@ class AgentBacktestService:
             window_trades = engine.run(agent=agent_record, dataset=dataset)
             all_trades.extend(window_trades)
 
-            # Calculate benchmark (buy-and-hold return) for this window
-            benchmark_pct = 0.0
-            try:
-                cache_key = f"{window['asset']}_{window_tf}"
-                if preloaded_candles and cache_key in preloaded_candles:
-                    wdf = preloaded_candles[cache_key]
-                    wdf_window = wdf[(wdf["timestamp"] >= window["start_ts"]) & (wdf["timestamp"] <= window["end_ts"])]
-                    if len(wdf_window) >= 2:
-                        first_close = float(wdf_window.iloc[0]["close"])
-                        last_close = float(wdf_window.iloc[-1]["close"])
-                        if first_close > 0:
-                            benchmark_pct = ((last_close - first_close) / first_close) * 100
-            except Exception:
-                pass
-
-            # Classify window regime from benchmark return
-            # This gives evolution real regime signal instead of "random" everywhere
-            if benchmark_pct > 15:
-                regime = "bull"
-            elif benchmark_pct > 3:
-                regime = "mild_bull"
-            elif benchmark_pct > -3:
-                regime = "sideways"
-            elif benchmark_pct > -15:
-                regime = "mild_bear"
-            else:
-                regime = "bear"
+            # Calculate benchmark (buy-and-hold return) + canonical regime for
+            # this window via the shared helpers (same taxonomy as backtest_agents).
+            cache_key = f"{window['asset']}_{window_tf}"
+            wdf = preloaded_candles.get(cache_key) if preloaded_candles else None
+            benchmark_pct = compute_window_benchmark_pct(wdf, window["start_ts"], window["end_ts"])
+            regime = classify_window_regime(benchmark_pct)
 
             w_metrics = self._calculate_metrics(window_trades, benchmark_pct=benchmark_pct)
             window_roi = w_metrics.get("annualized_roi_pct", 0.0)
