@@ -644,6 +644,28 @@ class AgentLiveTradingService:
 
         current_position = agent_info["positions"].get(symbol)
 
+        # Asset-selection gate (flag-gated, default OFF): block NEW entries for
+        # excluded / regime-gated / non-agent assets. Exits are never gated.
+        if current_position is None and signal in ("buy", "sell", "long", "short"):
+            from Fast_Swarm.Config.asset_selection import (
+                asset_selection_enabled,
+                entry_allowed,
+                load_asset_config,
+            )
+
+            if asset_selection_enabled():
+                agent_assets = (agent.traits or {}).get("assets")
+                asset_cfg = await load_asset_config(session)
+                allowed, reason = entry_allowed(symbol, regime, agent_assets, asset_cfg)
+                if not allowed:
+                    logger.debug(
+                        "[asset_selection] blocking %s live entry for %s: %s",
+                        signal,
+                        agent_id[:8],
+                        reason,
+                    )
+                    return None
+
         # Entry signals
         if current_position is None and signal in ("buy", "long"):
             result = await self._place_entry_order(session, agent, symbol, "long", current_price, candle_data, regime)

@@ -222,6 +222,19 @@ class AgentPaperTradingService:
         session.add(agent)
         await session.flush()
 
+        # Asset-selection (flag-gated, default OFF): when no explicit symbols
+        # are requested, derive the traded set from the agent's own
+        # traits["assets"]; otherwise fall back to the BTC-core default.
+        if symbols is None:
+            from Fast_Swarm.Config.asset_selection import (
+                asset_selection_enabled,
+                normalize_asset,
+            )
+
+            if asset_selection_enabled():
+                agent_assets = (agent.traits or {}).get("assets")
+                if agent_assets:
+                    symbols = [f"{normalize_asset(a)}-USDT" for a in agent_assets]
         symbols = symbols or ["BTC-USDT"]
 
         # Initialize position tracking
@@ -634,6 +647,28 @@ class AgentPaperTradingService:
                     agent.agent_id[:8],
                 )
                 return None
+
+            # Asset-selection gate (flag-gated, default OFF): block NEW entries
+            # for excluded / regime-gated / non-agent assets. Exits are managed
+            # above, so an excluded asset's open position still winds down.
+            from Fast_Swarm.Config.asset_selection import (
+                asset_selection_enabled,
+                entry_allowed,
+                load_asset_config,
+            )
+
+            if asset_selection_enabled():
+                agent_assets = (agent.traits or {}).get("assets")
+                asset_cfg = await load_asset_config(session)
+                allowed, reason = entry_allowed(symbol, regime, agent_assets, asset_cfg)
+                if not allowed:
+                    logger.debug(
+                        "[asset_selection] blocking %s entry for %s: %s",
+                        signal,
+                        agent.agent_id[:8],
+                        reason,
+                    )
+                    return None
 
         # Determine action
         # In wind-down state, block NEW entries but always allow closes.
