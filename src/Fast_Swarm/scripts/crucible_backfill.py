@@ -36,6 +36,8 @@ async def retest(limit: int | None) -> None:
     were scored 0 by the buggy 0-trade replay; re-running run_crucible_test on
     them re-evaluates against the fixed engine + the BTC-2-regime graduation bar.
     """
+    from sqlalchemy import text
+
     from Fast_Swarm.System.Models.crucible_models import CrucibleEntry
 
     async with async_session_maker() as session:
@@ -53,6 +55,13 @@ async def retest(limit: int | None) -> None:
         grad = 0
         for i, (eid, aid) in enumerate(entries, 1):
             try:
+                # run_crucible_test no-ops unless status=='pending'; reset so the
+                # fixed engine actually re-runs (these entries were scored 0 by
+                # the pre-092529d 0-trade replay).
+                await session.execute(
+                    text("UPDATE crucible_entries SET status='pending' WHERE id=:i"), {"i": eid}
+                )
+                await session.commit()
                 r = await test_svc.run_crucible_test(session, eid)
                 g = r.get("graduated_to_paper", False)
                 grad += 1 if g else 0
