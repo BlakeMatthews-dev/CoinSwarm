@@ -1499,10 +1499,16 @@ async def lifespan(app: FastAPI):
     background_tasks.append(asyncio.create_task(sentiment_collector_loop()))
 
     # 10. Start Hivemind Scheduler (coopetition loop -- gated behind HIVEMIND_ENABLED=true)
-    print(f"[Startup] Starting hivemind scheduler (HIVEMIND_ENABLED={os.getenv('HIVEMIND_ENABLED', 'false')})...")
-    from Fast_Swarm.Agents.Hivemind.Services.hivemind_scheduler_service import hivemind_scheduler_loop
+    # Import is gated too: the Hivemind Services cluster is partially merged/diverged
+    # (e.g. coach_spawning/elo_transfer cross-imports), so importing it when the
+    # feature is off would crash startup. Reconcile the Hivemind cluster before enabling.
+    if os.getenv("HIVEMIND_ENABLED", "false").lower() == "true":
+        print("[Startup] Starting hivemind scheduler (HIVEMIND_ENABLED=true)...")
+        from Fast_Swarm.Agents.Hivemind.Services.hivemind_scheduler_service import hivemind_scheduler_loop
 
-    background_tasks.append(asyncio.create_task(hivemind_scheduler_loop()))
+        background_tasks.append(asyncio.create_task(hivemind_scheduler_loop()))
+    else:
+        print("[Startup] Hivemind scheduler disabled (HIVEMIND_ENABLED=false)")
 
     # 11. Start hourly live-roster sync (regime detect -> EA*fitness -> kneedle -> sync)
     # Gated behind ROSTER_SYNC_ENABLED=true. Mutually exclusive with Hivemind:

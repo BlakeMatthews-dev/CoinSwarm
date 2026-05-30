@@ -23,6 +23,7 @@ from .base_ws import (
 from .binance_ws import BinanceWebSocket
 from .coinbase_ws import CoinbaseWebSocket
 from .cryptocom_ws import CryptoComWebSocket
+from .dydx_rest import DydxRESTClient
 from .dydx_ws import DydxWebSocket
 from .dydx_ws import FundingData as DydxFundingData
 from .dydx_ws import OpenInterestData as DydxOpenInterestData
@@ -46,6 +47,7 @@ __all__ = sorted(
         "CryptoComWebSocket",
         "HyperliquidWebSocket",
         "DydxWebSocket",
+        "DydxRESTClient",
         # Funding/OI data types
         "HLFundingData",
         "HLOpenInterestData",
