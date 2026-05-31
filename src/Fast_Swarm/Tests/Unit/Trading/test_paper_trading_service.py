@@ -31,7 +31,60 @@ from .conftest import make_eval_result
 SYMBOL = "BTC-USDT"
 PRICE = 50_000.0
 BALANCE = 10_000.0
-KELLY = 0.1  # default kelly_fraction
+KELLY = 0.1  # legacy default (no longer the sizing driver - see below)
+
+# ---------------------------------------------------------------------------
+# Sizing model (current production, post container/disk merge)
+# ---------------------------------------------------------------------------
+# _open_position no longer sizes from the agent's per-session balance. It sizes
+# from the shared singleton PortfolioManager:
+#
+#   kelly_fraction  = clamp(traits["risk_tolerance"] default 0.25, 0.1, 1.0)
+#   vol_scale       = 1.0 when no atr_*_pct in candle_data
+#   bp_mult         = _BP_MULT_NEUTRAL (0.65) when no bear z-scores present
+#   adjusted_kelly  = min(1.0, kelly_fraction * vol_scale * bp_mult)
+#   requested_usd   = portfolio.max_allocation() * adjusted_kelly
+#   size_usd        = portfolio.allocate(...)            # == requested when un-drained
+#   fill_price      = price * (1 +/- per_side_slippage_pct(symbol))
+#   size            = size_usd / fill_price
+#
+# sample_agent_record has NO risk_tolerance trait, so kelly_fraction defaults to
+# 0.25; candle_data {} gives vol_scale 1.0 and bp_mult 0.65.
+RISK_TOLERANCE_DEFAULT = 0.25
+BP_MULT_NEUTRAL = 0.65
+PORTFOLIO_BALANCE = 100_000.0  # PortfolioManager.DEFAULT_BALANCE
+# BTC-USDT is tier1: slippage 1 bps + spread 2 bps = 3 bps per side.
+BTC_PER_SIDE_SLIPPAGE_PCT = 3.0 / 10_000  # 0.0003
+# Fee-only round-trip used by _close_position (taker 0.075% * 2 sides).
+ROUND_TRIP_FEE_PCT = 0.00075 * 2  # 0.0015
+
+
+def _reset_portfolio():
+    """Reset the shared singleton portfolio to a clean $100k state.
+
+    _open_position draws from a module-level singleton PortfolioManager whose
+    cash is consumed by every prior open. Unit tests that assert on the exact
+    allocation must start from a known balance, so they reset it first.
+    """
+    from Fast_Swarm.Trading.Services.portfolio_manager import get_portfolio_manager
+
+    pm = get_portfolio_manager()
+    pm.update_roster_size(1)
+    pm.reset()
+    return pm
+
+
+def _expected_open_sizing(price, side, *, risk_tolerance=RISK_TOLERANCE_DEFAULT):
+    """Replicate _open_position's sizing math for a freshly reset portfolio."""
+    kelly_fraction = max(0.1, min(1.0, risk_tolerance))
+    adjusted_kelly = min(1.0, kelly_fraction * 1.0 * BP_MULT_NEUTRAL)
+    size_usd = PORTFOLIO_BALANCE * adjusted_kelly  # max_allocation() == equity/1
+    if side == "long":
+        fill_price = price * (1 + BTC_PER_SIDE_SLIPPAGE_PCT)
+    else:
+        fill_price = price * (1 - BTC_PER_SIDE_SLIPPAGE_PCT)
+    size = size_usd / fill_price
+    return {"size_usd": size_usd, "fill_price": fill_price, "size": size}
 
 
 def _setup_active_agent(service, agent, balance=BALANCE):
@@ -342,16 +395,26 @@ class TestOpenPosition:
 
     @pytest.mark.asyncio
     async def test_kelly_sizing(self, paper_trading_service, mock_session, sample_agent_record):
-        """Position size = kelly_fraction * balance / price."""
+        """Position size = portfolio per-agent budget * adjusted_kelly / fill_price.
+
+        Post container/disk merge the size no longer comes from the agent's own
+        balance; it is allocated from the shared PortfolioManager. With a fresh
+        $100k pool, roster_size 1, default risk_tolerance 0.25, NEUTRAL bear
+        multiplier 0.65 and no vol scaling: size_usd = 100000 * (0.25*0.65)
+        = 16250. The fill is slippage-adjusted (BTC tier1, +3 bps for a long).
+        """
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
-        expected_usd = BALANCE * KELLY  # 1000
-        expected_size = expected_usd / PRICE  # 0.02
-        assert result["size_usd"] == pytest.approx(expected_usd)
-        assert result["size"] == pytest.approx(expected_size)
+        expected = _expected_open_sizing(PRICE, "long")
+        assert expected["size_usd"] == pytest.approx(16_250.0)  # pin the derived constant
+        assert result["size_usd"] == pytest.approx(expected["size_usd"])
+        assert result["size"] == pytest.approx(expected["size"])
+        assert result["price"] == pytest.approx(expected["fill_price"])
+        assert result["mid_price"] == pytest.approx(PRICE)
 
     @pytest.mark.asyncio
     @pytest.mark.requires_db
@@ -389,6 +452,7 @@ class TestOpenPosition:
         """After opening, the position appears in active_positions dict."""
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
@@ -398,15 +462,21 @@ class TestOpenPosition:
 
     @pytest.mark.asyncio
     async def test_long_position_fields(self, paper_trading_service, mock_session, sample_agent_record):
-        """Long position has correct side, entry_price, and action."""
+        """Long position has correct side, fill/mid price, and action.
+
+        Production now returns the slippage-adjusted FILL price in ``price`` and
+        the raw mid in ``mid_price``. For a BTC long the fill is +3 bps.
+        """
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
         assert result["action"] == "open"
         assert result["side"] == "long"
-        assert result["price"] == PRICE
+        assert result["price"] == pytest.approx(PRICE * (1 + BTC_PER_SIDE_SLIPPAGE_PCT))
+        assert result["mid_price"] == pytest.approx(PRICE)
         assert result["symbol"] == SYMBOL
 
     @pytest.mark.asyncio
@@ -414,6 +484,7 @@ class TestOpenPosition:
         """Short position recorded with side='short'."""
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "short", PRICE, {}, "bear")
 
@@ -424,22 +495,52 @@ class TestOpenPosition:
         assert pos["side"] == "short"
 
     @pytest.mark.asyncio
-    async def test_insufficient_balance(self, paper_trading_service, mock_session, sample_agent_record):
-        """Opening with zero balance still goes through (size → 0). Service does not guard."""
+    async def test_agent_balance_does_not_drive_sizing(
+        self, paper_trading_service, mock_session, sample_agent_record
+    ):
+        """Sizing comes from the shared portfolio, NOT the agent's session balance.
+
+        The old test asserted size==0 when the per-agent balance was 0, back when
+        sizing was balance*kelly. Production now allocates from the shared
+        PortfolioManager and ignores the per-session balance entirely, so a
+        zero-balance agent still opens a full $16,250 position against a fresh
+        pool. This pins that decoupling.
+        """
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent, balance=0.0)
+        _reset_portfolio()
 
         result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
 
-        # Size should be 0 (0 * kelly / price)
-        assert result["size"] == pytest.approx(0.0)
-        assert result["size_usd"] == pytest.approx(0.0)
+        expected = _expected_open_sizing(PRICE, "long")
+        assert result["size_usd"] == pytest.approx(expected["size_usd"])
+        assert result["size_usd"] == pytest.approx(16_250.0)
+        assert result["size"] == pytest.approx(expected["size"])
+
+    @pytest.mark.asyncio
+    async def test_drained_portfolio_skips(self, paper_trading_service, mock_session, sample_agent_record):
+        """When the shared portfolio cap leaves <$1 of headroom, the open is skipped."""
+        from Fast_Swarm.Trading.Services.portfolio_manager import get_portfolio_manager
+
+        agent = sample_agent_record
+        _setup_active_agent(paper_trading_service, agent)
+        pm = _reset_portfolio()
+        # Drain nearly all cash so allocate() returns < $1.
+        await pm.allocate("other-agent", PORTFOLIO_BALANCE - 0.5)
+
+        result = await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
+
+        assert result["status"] == "skipped"
+        assert result["reason"] == "portfolio_cap"
+        # Reset so we don't leak the drained state into later tests.
+        get_portfolio_manager().reset()
 
     @pytest.mark.asyncio
     async def test_already_has_position(self, paper_trading_service, mock_session, sample_agent_record):
         """Opening a second position on the same symbol overwrites the first (no guard in service)."""
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
         second = await paper_trading_service._open_position(
@@ -456,6 +557,7 @@ class TestOpenPosition:
         """trades_count in active_positions increments on each open."""
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         assert paper_trading_service.active_positions[agent.agent_id]["trades_count"] == 0
         await paper_trading_service._open_position(mock_session, agent, SYMBOL, "long", PRICE, {}, "bull")
@@ -472,11 +574,13 @@ class TestClosePosition:
 
     @pytest.mark.asyncio
     async def test_long_pnl_calculation(self, paper_trading_service, mock_session, sample_agent_record):
-        """Long P&L = (exit - entry) / entry * 100, minus round-trip costs.
+        """Long P&L = (exit_fill - entry) / entry - fee, expressed in percent.
 
-        2026-04-08: production subtracts realistic trading costs from the
-        gross PnL — 0.075% taker fee + 0.02% slippage per side, doubled for
-        round-trip = 0.19% total. The test was asserting gross PnL.
+        Post container/disk merge, _close_position applies the canonical
+        CRYPTO_COM cost model: the exit fill is slippage-adjusted DOWN by the
+        per-side slippage+spread (BTC tier1 = 3 bps), and a fee-only round-trip
+        (taker 0.075% * 2 = 0.15%) is subtracted from the decimal PnL. Slippage
+        is baked into the fill price, not subtracted as a flat percentage.
         """
         agent = sample_agent_record
         entry = 50_000.0
@@ -492,17 +596,16 @@ class TestClosePosition:
 
         result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bull")
 
-        ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
-        gross_decimal = (exit_price - entry) / entry
-        expected_pct = (gross_decimal - ROUND_TRIP_COST_PCT) * 100
+        exit_fill = exit_price * (1 - BTC_PER_SIDE_SLIPPAGE_PCT)
+        expected_pct = ((exit_fill - entry) / entry - ROUND_TRIP_FEE_PCT) * 100
         assert result["pnl_pct"] == pytest.approx(expected_pct)
 
     @pytest.mark.asyncio
     async def test_short_pnl_calculation(self, paper_trading_service, mock_session, sample_agent_record):
-        """Short P&L = (entry - exit) / entry * 100, minus round-trip costs.
+        """Short P&L = (entry - exit_fill) / entry - fee, expressed in percent.
 
-        2026-04-08: same cost adjustment as test_long_pnl_calculation —
-        production subtracts 0.19% round-trip on every close.
+        Same cost model as the long case, but a short's exit fill is slippage-
+        adjusted UP (you buy back at the worse price): exit_fill = price*(1+slip).
         """
         agent = sample_agent_record
         entry = 50_000.0
@@ -517,9 +620,8 @@ class TestClosePosition:
 
         result = await paper_trading_service._close_position(mock_session, agent, SYMBOL, exit_price, {}, "bear")
 
-        ROUND_TRIP_COST_PCT = ((0.075 + 0.02) * 2) / 100  # 0.0019 decimal
-        gross_decimal = (entry - exit_price) / entry
-        expected_pct = (gross_decimal - ROUND_TRIP_COST_PCT) * 100
+        exit_fill = exit_price * (1 + BTC_PER_SIDE_SLIPPAGE_PCT)
+        expected_pct = ((entry - exit_fill) / entry - ROUND_TRIP_FEE_PCT) * 100
         assert result["pnl_pct"] == pytest.approx(expected_pct)
 
     @pytest.mark.asyncio
@@ -568,9 +670,14 @@ class TestClosePosition:
 
         await paper_trading_service._close_position(mock_session, agent, SYMBOL, PRICE + 500, {}, "bull")
 
+        # exit_price stored is the slippage-adjusted FILL (long sells -3 bps),
+        # not the raw mid. The mid is preserved in requested_price.
+        exit_fill = (PRICE + 500) * (1 - BTC_PER_SIDE_SLIPPAGE_PCT)
         assert trade_record.status == "closed"
-        assert trade_record.exit_price == Decimal(str(PRICE + 500))
-        assert trade_record.exit_reason == "signal"
+        assert trade_record.exit_price == Decimal(str(exit_fill))
+        assert trade_record.requested_price == Decimal(str(PRICE + 500))
+        # _close_position is called with reason="bull" here, so exit_reason="bull".
+        assert trade_record.exit_reason == "bull"
         assert trade_record.exit_time is not None
 
     @pytest.mark.asyncio
@@ -701,14 +808,26 @@ class TestEvaluateAndTrade:
 
     @pytest.mark.asyncio
     async def test_buy_path(self, paper_trading_service, mock_session, sample_agent_record):
-        """evaluate → buy signal → opens long position."""
+        """evaluate -> buy signal -> opens long position.
+
+        A new-entry signal must clear the _ai_zone_gate, which requires
+        _estimate_confidence(candle_data) >= ai_threshold (0.65) to proceed
+        without an LLM call. The empty candle the old test passed scored 0.0
+        and was blocked, so the path was never reached. We feed indicators
+        that score 0.7 (RSI extreme 0.3 + ADX>25 0.2 + stoch extreme 0.2).
+        The shared portfolio is reset so _open_position has cash to allocate.
+        """
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         _mock_session_with_agent(mock_session, agent)
+        candle = {"rsi_14": 20.0, "adx_14": 30.0, "stoch_k": 10.0}
 
         with patch.object(paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="buy"):
-            result = await paper_trading_service.evaluate_and_trade(mock_session, agent.agent_id, SYMBOL, PRICE, {})
+            result = await paper_trading_service.evaluate_and_trade(
+                mock_session, agent.agent_id, SYMBOL, PRICE, candle
+            )
 
         assert result is not None
         assert result["action"] == "open"
@@ -716,14 +835,22 @@ class TestEvaluateAndTrade:
 
     @pytest.mark.asyncio
     async def test_sell_path(self, paper_trading_service, mock_session, sample_agent_record):
-        """evaluate → sell signal → opens short position."""
+        """evaluate -> sell signal -> opens short position.
+
+        Same AI-zone-gate requirement as test_buy_path: feed indicators that
+        score >= 0.65 confidence so the short entry is actually reached.
+        """
         agent = sample_agent_record
         _setup_active_agent(paper_trading_service, agent)
+        _reset_portfolio()
 
         _mock_session_with_agent(mock_session, agent)
+        candle = {"rsi_14": 80.0, "adx_14": 30.0, "stoch_k": 90.0}
 
         with patch.object(paper_trading_service, "_evaluate_patterns", new_callable=AsyncMock, return_value="sell"):
-            result = await paper_trading_service.evaluate_and_trade(mock_session, agent.agent_id, SYMBOL, PRICE, {})
+            result = await paper_trading_service.evaluate_and_trade(
+                mock_session, agent.agent_id, SYMBOL, PRICE, candle
+            )
 
         assert result is not None
         assert result["action"] == "open"
@@ -791,12 +918,19 @@ class TestLifecycle:
 
     @pytest.mark.asyncio
     async def test_start_paper_trading(self, paper_trading_service, mock_session, sample_agent_record):
-        """start_paper_trading registers the agent in active_positions."""
+        """start_paper_trading registers the agent in active_positions.
+
+        Post container/disk merge start_paper_trading runs check_promotion_gate
+        (Crucible + PROMO-2) before registering. That gate is exercised by its
+        own tests; here we bypass it via bypass_crucible_check=True so the test
+        stays focused on the registration side effect it was written to pin.
+        """
         agent = sample_agent_record
         _mock_session_with_agent(mock_session, agent)
 
         result = await paper_trading_service.start_paper_trading(
-            mock_session, agent.agent_id, symbols=["BTC-USDT"], initial_balance=5000.0
+            mock_session, agent.agent_id, symbols=["BTC-USDT"], initial_balance=5000.0,
+            bypass_crucible_check=True,
         )
 
         assert result["status"] == "started"

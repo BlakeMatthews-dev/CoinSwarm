@@ -22,6 +22,8 @@ class CoinbaseWebSocket(BaseWebSocketClient):
     WS_URL = "wss://ws-feed.exchange.coinbase.com"
     PING_INTERVAL = 30.0
 
+    _ORDER_BOOK_MAX_LEVELS = 200
+
     def __init__(self):
         super().__init__()
         self._order_books: dict[str, dict] = {}
@@ -157,6 +159,8 @@ class CoinbaseWebSocket(BaseWebSocketClient):
         for price, size in data.get("asks", []):
             self._order_books[symbol]["asks"][float(price)] = float(size)
 
+        self._prune_order_book(symbol)
+
         logger.debug(
             "Order book snapshot received", extra=ctx(LogContext.WS_CONNECTED, exchange="coinbase", asset=symbol)
         )
@@ -181,6 +185,21 @@ class CoinbaseWebSocket(BaseWebSocketClient):
                 self._order_books[symbol][book_side].pop(price, None)
             else:
                 self._order_books[symbol][book_side][price] = size
+
+        self._prune_order_book(symbol)
+
+    def _prune_order_book(self, symbol: str):
+        """Prune order book levels beyond the configured limit to bound memory."""
+        if symbol not in self._order_books:
+            return
+        for side in ("bids", "asks"):
+            book = self._order_books[symbol].get(side, {})
+            if len(book) > self._ORDER_BOOK_MAX_LEVELS:
+                if side == "bids":
+                    keep = sorted(book.keys(), reverse=True)[: self._ORDER_BOOK_MAX_LEVELS // 2]
+                else:
+                    keep = sorted(book.keys())[: self._ORDER_BOOK_MAX_LEVELS // 2]
+                self._order_books[symbol][side] = {k: book[k] for k in keep}
 
     def _build_order_book(self, symbol: str) -> NormalizedOrderBook | None:
         """Build normalized order book from internal state."""

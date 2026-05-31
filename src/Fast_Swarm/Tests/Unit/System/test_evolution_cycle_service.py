@@ -71,6 +71,14 @@ def _build_service_with_mocks(agent_count=20):
 
     svc = EvolutionCycleService.__new__(EvolutionCycleService)
 
+    # __new__ bypasses __init__, so plain (non-mock) instance attributes set in
+    # __init__ must be recreated here. _fitness_history (convergence detection,
+    # evolution_cycle_service.py:71) is appended to at :300 -> without it every
+    # cycle test raises AttributeError.
+    from collections import deque
+
+    svc._fitness_history = deque(maxlen=10)
+
     agents = _make_agents(agent_count)
     rankings = _make_ranking_dicts(agent_count)
 

@@ -160,6 +160,11 @@ async def refresh_data_ranges(conn_string: str | None = None) -> dict[tuple[str,
 
     print("  Connecting to DB...", flush=True)
     async with async_session_maker() as session:
+        # The MIN/MAX-per-(symbol,timeframe) scan over the full enhanced_candles
+        # hypertable can exceed the global 60s statement_timeout on a cold pool
+        # build (table grows over time). Lift the cap for THIS query only via a
+        # transaction-scoped SET LOCAL so the pooled connection stays unaffected.
+        await session.execute(text("SET LOCAL statement_timeout = 0"))
         print("  Running data range query...", flush=True)
         result = await session.execute(
             text("""

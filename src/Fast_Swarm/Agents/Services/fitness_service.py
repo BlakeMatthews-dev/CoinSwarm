@@ -94,16 +94,30 @@ def calculate_ev(trades: list[TradeData]) -> float:
     return sum(valid_pnls) / len(valid_pnls)
 
 
-def ev_gate(ev: float) -> bool:
+def ev_gate(ev: float, n_trades: int = 100) -> bool:
     """
-    Check if EV passes the gate.
+    Sample-size-aware EV gate.
 
-    Args:
-        ev: Expected value percentage
+    Small samples have high variance — a genuine +0.5% edge can easily show
+    negative EV over 15 trades by pure chance.  Require a higher point estimate
+    on small samples so we don't cull real edges on variance.
 
-    Returns:
-        True if EV > 0 (passes gate), False otherwise
+    Thresholds (conservative → relaxed as sample grows):
+      n < 20   → EV >= 2.0%   (very high bar: tiny sample)
+      n < 50   → EV >= 1.0%
+      n < 100  → EV >= 0.5%
+      n >= 100 → EV >  0.0%   (original gate — valid at scale)
+
+    Non-finite EV always fails regardless of n.
     """
+    if math.isnan(ev) or math.isinf(ev):
+        return False
+    if n_trades < 20:
+        return ev >= 2.0
+    if n_trades < 50:
+        return ev >= 1.0
+    if n_trades < 100:
+        return ev >= 0.5
     return ev > 0.0
 
 
@@ -531,7 +545,7 @@ def calculate_fitness(
     # A pattern that loses -2% in a -50% market has +48% alpha — that should pass
     # Gate on alpha (EV minus benchmark) so strategies are judged vs buy-and-hold
     alpha_ev = ev - benchmark_pct if benchmark_pct else ev
-    if not ev_gate(alpha_ev):
+    if not ev_gate(alpha_ev, n_trades=len(valid_trades)):
         return _zero_fitness_result("EV gate failed (negative alpha)")
 
     # Calculate EV multiplier based on alpha (not raw EV)

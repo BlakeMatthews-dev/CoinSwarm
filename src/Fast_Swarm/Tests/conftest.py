@@ -40,6 +40,7 @@ if os.environ["POSTGRES_DB"] == "coinswarm":
         "Set FAST_SWARM_TEST_DB to override; default is coinswarm_test."
     )
 
+import contextlib
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime
@@ -97,9 +98,70 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     )
     engine = create_async_engine(db_url, echo=False, future=True)
 
+    # Register ALL table models in SQLModel.metadata before create_all. In
+    # production the app's router/service import chain pulls these in; under
+    # pytest only the models a given test imports are registered, so a test
+    # that imports coach_models (agent_templates -> FK crucible_entries) but
+    # not crucible_models crashed create_all with NoReferencedTableError. Import
+    # every model module here so the metadata is always complete.
+    from Fast_Swarm.Agents.Hivemind.Models import coach_models, governance_models  # noqa: F401
+    from Fast_Swarm.Agents.Models import agent_models, memory_models  # noqa: F401
+    from Fast_Swarm.Evolution.Models import evolution_models  # noqa: F401
+    from Fast_Swarm.Infrastructure.Models import (  # noqa: F401
+        exchange_models,
+        market_data_models,
+        sentiment_models,
+    )
+    from Fast_Swarm.Patterns.Models import pattern_models  # noqa: F401
+    from Fast_Swarm.System.Models import crucible_models  # noqa: F401
+    from Fast_Swarm.Trades.Models import trade_models  # noqa: F401
+    from Fast_Swarm.Trading.Models import live_roster_models, trading_models  # noqa: F401
+
     # Create tables if they don't exist
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
+        # Raw-SQL run-tracking tables (defined in Database.py, not SQLModels) that
+        # the hardened orchestrator CLAIMs into. create_all won't make them, so
+        # create them here too for orchestrator/integration tests.
+        from sqlalchemy import text as _text
+
+        await conn.execute(
+            _text(
+                "CREATE TABLE IF NOT EXISTS pattern_backtest_runs ("
+                "id SERIAL PRIMARY KEY, pattern_id VARCHAR NOT NULL, symbol VARCHAR NOT NULL, "
+                "timeframe VARCHAR NOT NULL, start_ts BIGINT NOT NULL, end_ts BIGINT NOT NULL, "
+                "regime VARCHAR, source VARCHAR, total_trades INT DEFAULT 0, winning_trades INT DEFAULT 0, "
+                "win_rate FLOAT, total_pnl_pct FLOAT, max_drawdown_pct FLOAT, sharpe_ratio FLOAT, "
+                "sortino_ratio FLOAT, calmar_ratio FLOAT, profit_factor FLOAT, benchmark_return_pct FLOAT, "
+                "alpha_pct FLOAT, expectancy_pct FLOAT, fitness_score FLOAT, duration_days INT, "
+                "status VARCHAR DEFAULT 'completed', run_at TIMESTAMPTZ DEFAULT NOW(), "
+                "UNIQUE (pattern_id, symbol, timeframe, start_ts, end_ts))"
+            )
+        )
+        await conn.execute(
+            _text(
+                "CREATE TABLE IF NOT EXISTS agent_backtest_runs ("
+                "id SERIAL PRIMARY KEY, agent_id VARCHAR NOT NULL, symbol VARCHAR NOT NULL, "
+                "timeframe VARCHAR NOT NULL, start_ts BIGINT NOT NULL, end_ts BIGINT NOT NULL, "
+                "regime VARCHAR, source VARCHAR, total_trades INT DEFAULT 0, winning_trades INT DEFAULT 0, "
+                "win_rate FLOAT, total_pnl_pct FLOAT, max_drawdown_pct FLOAT, sharpe_ratio FLOAT, "
+                "sortino_ratio FLOAT, calmar_ratio FLOAT, profit_factor FLOAT, benchmark_return_pct FLOAT, "
+                "alpha_pct FLOAT, expectancy_pct FLOAT, fitness_score FLOAT, duration_days INT, "
+                "run_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (agent_id, symbol, timeframe, start_ts, end_ts))"
+            )
+        )
+        # create_all only CREATEs missing tables; it never ALTERs an existing
+        # one. The shared coinswarm_test DB can carry a stale crucible_entries
+        # from before later columns were added (these are applied at runtime by
+        # the idempotent migrations in Database.py). Mirror those here so the
+        # promotion-gate / crucible paths the *_real.py tests exercise see the
+        # current schema.
+        await conn.execute(
+            _text(
+                "ALTER TABLE crucible_entries "
+                "ADD COLUMN IF NOT EXISTS regime_metrics JSONB DEFAULT '{}'::jsonb"
+            )
+        )
 
     connection = await engine.connect()
     outer_tx = await connection.begin()
@@ -120,15 +182,11 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
             await session.close()
             # Outer transaction might already be rolled back if a test
             # called connection.close() or raised during teardown. Guard.
-            try:
+            with contextlib.suppress(Exception):
                 if outer_tx.is_active:
                     await outer_tx.rollback()
-            except Exception:
-                pass
-            try:
+            with contextlib.suppress(Exception):
                 await connection.close()
-            except Exception:
-                pass
 
     await engine.dispose()
 
@@ -423,6 +481,26 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "concurrency: race condition tests")
     config.addinivalue_line("markers", "performance: load/stress tests")
     config.addinivalue_line("markers", "regression: golden file snapshot tests")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Auto-mark any test that uses the real-DB ``db_session`` fixture as
+    ``requires_db``.
+
+    The CI 'Unit Tests (no DB)' job selects ``-m "not requires_db ..."`` and
+    has no Postgres service; the 'DB + Integration Tests' job selects
+    ``-m "requires_db or integration"`` and does. Tests that pull ``db_session``
+    (directly or transitively via fixtures like ``sample_agent``) need a live
+    DB -- pytest flattens transitive fixture deps into ``fixturenames``, so a
+    single check here marks them all and stops real-DB tests from running (and
+    failing with connection-refused) in the no-DB job. Robust to future tests:
+    request the DB fixture and you are marked automatically.
+    """
+    for item in items:
+        if "db_session" in getattr(item, "fixturenames", ()) and not any(
+            m.name == "requires_db" for m in item.iter_markers()
+        ):
+            item.add_marker(pytest.mark.requires_db)
 
 
 # ============================================================================

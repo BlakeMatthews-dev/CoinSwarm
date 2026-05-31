@@ -165,9 +165,15 @@ async def _run_evolution_background(run_id: str, request: EvolutionRunRequest):
                     cycle.status = "completed"
                     cycle.completed_at = datetime.utcnow()
                     cycle.duration_seconds = int(time.time() - cycle_start)
-                    cycle.agents_spawned = result.get("spawned_count", 0)
-                    cycle.agents_culled = result.get("culled_count", 0)
-                    cycle.agents_reproduced = result.get("reproduced_count", 0)
+                    # Counts come from the orchestrator's per-phase result dict,
+                    # not flat top-level keys (which never existed -> recorded 0
+                    # every cycle). Keep disk's elo column writes below.
+                    phases = result.get("phases", {})
+                    cycle.agents_spawned = phases.get("spawn", {}).get("agents_spawned", 0)
+                    cycle.agents_culled = phases.get("cull", {}).get("culled_count", 0)
+                    cycle.agents_reproduced = phases.get("breed", {}).get("children_spawned", 0) + phases.get(
+                        "clone", {}
+                    ).get("clones_created", 0)
                     final_pop = result.get("final_population", {})
                     cycle.avg_elo = final_pop.get("avg_fitness")
                     cycle.top_elo = final_pop.get("max_fitness")

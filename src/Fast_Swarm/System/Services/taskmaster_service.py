@@ -46,10 +46,11 @@ class ComponentHealth:
     last_error: str | None = None
     poke_count: int = 0
     metadata: dict[str, Any] = field(default_factory=dict)
+    restart_callable: Callable | None = None
 
     @property
     def time_since_active(self) -> float:
-        """Seconds since last activity."""
+        """Seconds since last activity. Returns 0.0 for brand-new (never-active) components."""
         if not self.last_active_at:
             return 0.0
         return (datetime.utcnow() - self.last_active_at).total_seconds()
@@ -93,8 +94,8 @@ class TaskmasterService:
     def __init__(self, config: TaskmasterConfig | None = None):
         self.config = config or TaskmasterConfig()
 
-        # Component registry: component_id -> (name, health_check_func)
-        self._components: dict[str, tuple[str, Callable]] = {}
+        # Component registry: component_id -> (name, health_check_func, restart_callable|None)
+        self._components: dict[str, tuple[str, Callable, Callable | None]] = {}
         self._component_health: dict[str, ComponentHealth] = {}
 
         # Activity log (circular buffer)
@@ -153,7 +154,13 @@ class TaskmasterService:
     # COMPONENT REGISTRATION
     # ==========================================================================
 
-    def register_component(self, component_id: str, name: str, health_check: Callable[[], dict[str, Any]]) -> None:
+    def register_component(
+        self,
+        component_id: str,
+        name: str,
+        health_check: Callable[[], dict[str, Any]],
+        restart_callable: Callable | None = None,
+    ) -> None:
         """
         Register a component for monitoring.
 
@@ -164,9 +171,12 @@ class TaskmasterService:
                 - status: ComponentStatus
                 - last_active_at: datetime (optional)
                 - metadata: Dict (optional)
+            restart_callable: Optional callable to restart the component when stalled
         """
-        self._components[component_id] = (name, health_check)
-        self._component_health[component_id] = ComponentHealth(component_id=component_id, name=name)
+        self._components[component_id] = (name, health_check, restart_callable)
+        self._component_health[component_id] = ComponentHealth(
+            component_id=component_id, name=name, restart_callable=restart_callable
+        )
 
         print(f"[Taskmaster] Registered component: {name} ({component_id})")
 
@@ -213,7 +223,14 @@ class TaskmasterService:
 
     async def _check_all_components(self) -> None:
         """Check health of all registered components."""
-        for component_id, (_name, health_check) in self._components.items():
+        for component_id, component_data in list(self._components.items()):
+            if isinstance(component_data, tuple):
+                if len(component_data) >= 2:
+                    _name, health_check = component_data[0], component_data[1]
+                else:
+                    continue
+            else:
+                continue
             try:
                 # Call health check function
                 result = await health_check() if asyncio.iscoroutinefunction(health_check) else health_check()
@@ -343,27 +360,35 @@ class TaskmasterService:
 
     async def poke_stalled_component(self, component_id: str) -> bool:
         """
-        Send a poke to a stalled component.
+        Send a poke to a stalled component, invoking its restart callable if available.
 
         Returns:
-            True if poke was sent, False otherwise
+            True if poke/restart was successful, False otherwise
         """
         if component_id not in self._components:
             return False
 
-        health = self._component_health[component_id]
+        name, health_check = self._components[component_id][:2]
+        restart_fn = self._components[component_id][2] if len(self._components[component_id]) > 2 else None
 
-        self._log_activity(
-            component_id=component_id,
-            action="poked",
-            details=f"Manual poke sent (poke #{health.poke_count + 1})",
-            level="warning",
-        )
-
-        # For orchestrator components, we don't actually "poke" - just log
-        # The monitoring itself will detect when they resume
-
-        return True
+        if restart_fn:
+            try:
+                if asyncio.iscoroutinefunction(restart_fn):
+                    await restart_fn()
+                else:
+                    restart_fn()
+                self._log_activity(component_id=component_id, action="poke_restart", details=f"Restarted {name}")
+                return True
+            except Exception as e:
+                self._log_activity(component_id=component_id, action="poke_failed", details=f"Restart failed: {e}")
+                return False
+        else:
+            self._log_activity(
+                component_id=component_id,
+                action="poke_no_restart",
+                details=f"No restart callable for {name}",
+            )
+            return True
 
     async def force_evolution_cycle(self) -> dict[str, Any]:
         """Manually trigger an evolution cycle."""

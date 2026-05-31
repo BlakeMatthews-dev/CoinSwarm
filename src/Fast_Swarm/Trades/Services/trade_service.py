@@ -1,7 +1,9 @@
+import json
 import traceback
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import desc, select, text
@@ -93,8 +95,6 @@ async def fetch_indicators_batch(
         return {}
 
     indicators = {}
-
-    # Dedupe lookups to avoid redundant queries
     seen = set()
     unique_lookups = []
     for symbol, ts in lookups:
@@ -106,31 +106,30 @@ async def fetch_indicators_batch(
             seen.add(key)
             unique_lookups.append(key)
 
-    # Individual point lookups are fast (~2ms each) on TimescaleDB indexes.
-    # DR 2026-04-08: removed `supertrend, supertrend_direction` from the
-    # SELECT — they don't exist as columns in enhanced_candles. Every call
-    # was raising psycopg.errors.UndefinedColumn and poisoning the active
-    # transaction (which is why fetch_indicators=False is the default at
-    # line 251 — to avoid corrupting the trade-persist hot path).
-    for symbol, ts_seconds in unique_lookups:
-        result = await session.execute(
-            text("""
-                SELECT
-                    rsi_14, macd_line, macd_signal, atr_14, adx_14,
-                    bb_upper, bb_lower, stoch_k, stoch_d, cci_14,
-                    obv, regime
-                FROM enhanced_candles
-                WHERE symbol = :symbol
-                AND time = to_timestamp(:ts)
-                AND timeframe = :timeframe
-                LIMIT 1
-            """),
-            {"symbol": symbol, "ts": ts_seconds, "timeframe": timeframe},
-        )
-        row = result.fetchone()
+    if not unique_lookups:
+        return {}
 
-        if row and row.rsi_14 is not None:
-            indicators[(symbol, ts_seconds)] = {
+    conditions = []
+    params: dict[str, Any] = {"timeframe": timeframe}
+    for i, (symbol, ts_seconds) in enumerate(unique_lookups):
+        params[f"s{i}"] = symbol
+        params[f"t{i}"] = ts_seconds
+        conditions.append(f"(symbol = :s{i} AND time = to_timestamp(:t{i}))")
+
+    query = text(f"""
+        SELECT symbol, time,
+            rsi_14, macd_line, macd_signal, atr_14, adx_14,
+            bb_upper, bb_lower, stoch_k, stoch_d, cci_14, obv, regime
+        FROM enhanced_candles
+        WHERE timeframe = :timeframe
+        AND ({" OR ".join(conditions)})
+    """)
+    result = await session.execute(query, params)
+    for row in result.fetchall():
+        if row.rsi_14 is not None:
+            ts_epoch = row.time.timestamp()
+            key = (row.symbol, ts_epoch)
+            indicators[key] = {
                 "rsi_14": row.rsi_14,
                 "macd_line": row.macd_line,
                 "macd_signal": row.macd_signal,
@@ -203,10 +202,13 @@ def _validate_trade_record(record) -> tuple[bool, str]:
 async def persist_backtest_trades(
     session: AsyncSession,
     trade_records: list,
+    regime: str | None = None,
     source: str = "evolution_backtest",
     timeframe: str = "1h",
     batch_size: int = 100,
-    fetch_indicators: bool = False,  # Disabled by default - backfill later when DB idle
+    fetch_indicators: bool = False,
+    run_id: int | None = None,
+    run_type: str | None = None,
 ) -> int:
     """
     Persist trades from backtest to backtest_trades_unified table.
@@ -214,12 +216,13 @@ async def persist_backtest_trades(
     Args:
         session: Database session
         trade_records: List of TradeRecord dataclass objects (from local_agents)
+        regime: Market regime classification (crash, blowoff, bull, bear, recovery, sideways, random)
         source: Source identifier ('evolution_backtest', 'pattern_backtest', 'chaos')
         timeframe: Timeframe used in backtest
         batch_size: Number of trades to insert per batch
         fetch_indicators: If True, fetch indicator snapshots from enhanced_candles.
-                         Disabled by default to avoid DB contention during heavy writes.
-                         Use backfill_trade_indicators() later when DB is idle.
+                          Disabled by default to avoid DB contention during heavy writes.
+                          Use backfill_trade_indicators() later when DB is idle.
 
     Returns:
         Number of trades persisted
@@ -274,6 +277,7 @@ async def persist_backtest_trades(
                     source=source,
                     agent_id=record.agent_id,
                     pattern_id=record.pattern_id,
+                    pattern_name=record.pattern_name,
                     # Trade basics - map field names
                     symbol=record.asset,  # TradeRecord uses 'asset', unified uses 'symbol'
                     timeframe=timeframe,
@@ -292,6 +296,7 @@ async def persist_backtest_trades(
                     gross_pnl_pct=None,  # Not tracked separately in TradeRecord
                     net_pnl_pct=Decimal(str(record.pnl_pct)) if record.pnl_pct is not None else None,
                     is_winner=(record.pnl_pct > 0) if record.pnl_pct is not None else None,
+                    regime=regime,  # NEW: Store regime classification
                     # MFE/MAE
                     mfe_pct=record.mfe_pct,
                     mae_pct=record.mae_pct,
@@ -302,6 +307,8 @@ async def persist_backtest_trades(
                     decision_zone=getattr(record, "decision_zone", None),
                     ai_consulted=getattr(record, "ai_consulted", None),
                     ai_decision=getattr(record, "ai_decision", None),
+                    run_id=run_id,
+                    run_type=run_type,
                 )
 
                 # Attach indicators from batch-fetched map
@@ -337,42 +344,99 @@ async def persist_backtest_trades(
                 failed += 1
                 continue
 
-        # Add all valid trades from batch
-        for trade in batch_trades:
-            session.add(trade)
-            persisted += 1
-
-        # Flush after each batch with error handling
-        try:
-            await session.flush()
-        except IntegrityError as e:
-            # Duplicate key or constraint violation
-            print(f"[Trade Persist] INTEGRITY ERROR in batch {i // batch_size + 1}: {e.orig}")
-            print(f"[Trade Persist] Rolling back batch. Affected trades: {[t.trade_id for t in batch_trades]}")
-            await session.rollback()
-            failed += len(batch_trades)
-            persisted -= len(batch_trades)
-        except DataError as e:
-            # Invalid data type or value
-            print(f"[Trade Persist] DATA ERROR in batch {i // batch_size + 1}: {e.orig}")
-            print(f"[Trade Persist] Check numeric precision. Affected agent: {agent_id}")
-            await session.rollback()
-            failed += len(batch_trades)
-            persisted -= len(batch_trades)
-        except OperationalError as e:
-            # Database connection or operational issue
-            print(f"[Trade Persist] DATABASE ERROR in batch {i // batch_size + 1}: {e.orig}")
-            print("[Trade Persist] Database may be unavailable. Stack trace:")
-            traceback.print_exc()
-            await session.rollback()
-            failed += len(batch_trades)
-            persisted -= len(batch_trades)
-        except Exception as e:
-            print(f"[Trade Persist] UNEXPECTED ERROR in batch {i // batch_size + 1}: {type(e).__name__}: {e}")
-            traceback.print_exc()
-            await session.rollback()
-            failed += len(batch_trades)
-            persisted -= len(batch_trades)
+        # Bulk insert the batch in one executemany call. This replaces N individual
+        # await session.execute() calls (one per trade) with a single call that
+        # psycopg3 pipelines into the DB. Each individual call yields to the event
+        # loop and leaves the connection idle-in-transaction; with 10k+ trades/cycle
+        # that cumulative idle time can exceed idle_in_transaction_session_timeout.
+        if batch_trades:
+            batch_params = [
+                {
+                    "trade_id": trade.trade_id,
+                    "source": trade.source,
+                    "agent_id": trade.agent_id,
+                    "pattern_id": trade.pattern_id,
+                    "pattern_name": trade.pattern_name,
+                    "symbol": trade.symbol,
+                    "timeframe": trade.timeframe,
+                    "side": trade.side,
+                    "entry_timestamp": trade.entry_timestamp,
+                    "exit_timestamp": trade.exit_timestamp,
+                    "hold_bars": trade.hold_bars,
+                    "entry_price": trade.entry_price,
+                    "exit_price": trade.exit_price,
+                    "position_size_usd": trade.position_size_usd,
+                    "gross_pnl_pct": trade.gross_pnl_pct,
+                    "net_pnl_pct": trade.net_pnl_pct,
+                    "pnl_usd": trade.pnl_usd,
+                    "is_winner": trade.is_winner,
+                    "exit_reason": trade.exit_reason,
+                    "mfe_pct": trade.mfe_pct,
+                    "mfe_price": trade.mfe_price,
+                    "mfe_timestamp": trade.mfe_timestamp,
+                    "mfe_bars_from_entry": trade.mfe_bars_from_entry,
+                    "mae_pct": trade.mae_pct,
+                    "mae_price": trade.mae_price,
+                    "mae_timestamp": trade.mae_timestamp,
+                    "mae_bars_from_entry": trade.mae_bars_from_entry,
+                    "peak_after_exit_pct": trade.peak_after_exit_pct,
+                    "ideal_exit_pct": trade.ideal_exit_pct,
+                    "entry_indicators": json.dumps(trade.entry_indicators) if trade.entry_indicators else None,
+                    "exit_indicators": json.dumps(trade.exit_indicators) if trade.exit_indicators else None,
+                    "regime": trade.regime,
+                    "period_id": trade.period_id,
+                    "slippage_pct": trade.slippage_pct,
+                    "fees_pct": trade.fees_pct,
+                    "source_db": trade.source_db,
+                    "source_table": trade.source_table,
+                    "entry_confidence": trade.entry_confidence,
+                    "decision_zone": trade.decision_zone,
+                    "ai_consulted": trade.ai_consulted,
+                    "ai_decision": trade.ai_decision,
+                    "run_id": trade.run_id,
+                    "run_type": trade.run_type,
+                }
+                for trade in batch_trades
+            ]
+            try:
+                await session.execute(
+                    text("""
+                        INSERT INTO backtest_trades_unified
+                            (trade_id, source, agent_id, pattern_id, pattern_name, symbol, timeframe, side,
+                             entry_timestamp, exit_timestamp, hold_bars,
+                             entry_price, exit_price, position_size_usd,
+                             gross_pnl_pct, net_pnl_pct, pnl_usd, is_winner,
+                             exit_reason, mfe_pct, mfe_price, mfe_timestamp, mfe_bars_from_entry,
+                             mae_pct, mae_price, mae_timestamp, mae_bars_from_entry,
+                             peak_after_exit_pct, ideal_exit_pct,
+                             entry_indicators, exit_indicators,
+                             regime, period_id,
+                             slippage_pct, fees_pct,
+                             source_db, source_table,
+                             entry_confidence, decision_zone, ai_consulted, ai_decision,
+                             run_id, run_type)
+                        VALUES (:trade_id, :source, :agent_id, :pattern_id, :pattern_name, :symbol, :timeframe, :side,
+                                :entry_timestamp, :exit_timestamp, :hold_bars,
+                                :entry_price, :exit_price, :position_size_usd,
+                                :gross_pnl_pct, :net_pnl_pct, :pnl_usd, :is_winner,
+                                :exit_reason, :mfe_pct, :mfe_price, :mfe_timestamp, :mfe_bars_from_entry,
+                                :mae_pct, :mae_price, :mae_timestamp, :mae_bars_from_entry,
+                                :peak_after_exit_pct, :ideal_exit_pct,
+                                :entry_indicators, :exit_indicators,
+                                :regime, :period_id,
+                                :slippage_pct, :fees_pct,
+                                :source_db, :source_table,
+                                :entry_confidence, :decision_zone, :ai_consulted, :ai_decision,
+                                :run_id, :run_type)
+                        ON CONFLICT (trade_id) DO NOTHING
+                    """),
+                    batch_params,
+                )
+                persisted += len(batch_trades)
+            except Exception as e:
+                print(f"[Trade Persist] BATCH INSERT FAIL ({len(batch_trades)} trades): {type(e).__name__}: {e}")
+                failed += len(batch_trades)
+                continue
 
     # Commit the transaction to persist trades
     try:

@@ -47,19 +47,25 @@ TIER_PROMOTED = "PROMOTED"
 EV_GATE_THRESHOLD = 0.0
 """EV must be positive for non-zero fitness. The sacred gate."""
 
-EV_MULTIPLIER_MIN = 0.35
-"""Minimum EV multiplier (applied when EV <= 0)."""
+EV_MULTIPLIER_MIN = 0.0
+"""Minimum EV multiplier (HARD GATE at EV <= 0 returns 0.0)."""
 
 EV_MULTIPLIER_MAX = 1.5
 """Maximum EV multiplier (applied when EV >= 9)."""
 
 EV_MULTIPLIER_BREAKPOINTS = [
-    (0.0, 0.35),  # EV <= 0: minimum multiplier
-    (3.0, 0.7),  # EV = 3: 70% multiplier
-    (6.0, 1.0),  # EV = 6: 100% multiplier (neutral)
-    (9.0, 1.5),  # EV >= 9: maximum multiplier (150% boost)
+    (0.0, 0.0),  # EV <= 0: HARD GATE -- zero fitness
+    (0.0001, 0.35),  # Just above 0 -> 0.35
+    (1.0, 0.8),  # EV = 1: 80% multiplier
+    (3.0, 1.2),  # EV = 3: 120% multiplier
+    (9.0, 1.5),  # EV >= 9: 150% boost (cap)
 ]
-"""Piecewise linear interpolation points for EV multiplier."""
+"""Piecewise linear interpolation points for EV multiplier.
+
+Canonical source: Metrics.metrics_constants.EV_BREAKPOINTS.
+Both tables must stay in sync; parity tested in
+Soundness/Metrics/test_ev_gate_consistency.py.
+"""
 
 
 # =============================================================================

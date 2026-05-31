@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def client():
     """Create a test client for the FastAPI app."""
-    from Router.main import app
+    from Fast_Swarm.Main import app
 
     return TestClient(app)
 
@@ -32,8 +32,13 @@ class TestAPIRoot:
         assert response.status_code == 200
 
 
+@pytest.mark.requires_db
 class TestHealthEndpoint:
-    """CONTRACT: System health endpoint."""
+    """CONTRACT: System health endpoint.
+
+    /system/health inspects the database (the contract asserts a ``database``
+    key), so these run in the DB job, not the no-DB job.
+    """
 
     def test_health_endpoint_exists(self, client):
         """CONTRACT: GET /system/health returns 200."""

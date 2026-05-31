@@ -7,6 +7,34 @@ name = "Fast_Swarm"
 version = "0.1.0"
 requires-python = ">=3.12"
 
+# Runtime dependencies. Mirrors the Dockerfile pip install (the image's source
+# of truth) so `pip install -e .` in CI / fresh checkouts pulls the same core
+# stack. Previously absent, which broke CI: `pip install -e ".[test]"` skipped
+# every runtime dep and conftest died on `import sqlalchemy`.
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlmodel",
+    "sqlalchemy[asyncio]",
+    "psycopg[binary]",
+    "python-dotenv",
+    "httpx",
+    "aiohttp",
+    "websockets",
+    "requests",
+    "pydantic",
+    "numpy",
+    "pandas",
+    "polars",
+    "yfinance",
+    "ccxt",
+    "quantstats",
+    "pillow",
+    "pyyaml",
+    "python-multipart",
+    "beautifulsoup4",
+]
+
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
@@ -61,8 +89,10 @@ unfixable = []
 
 [tool.ruff.lint.per-file-ignores]
 # Tests: relaxed assertion + simplification rules, and imports may
-# follow env-var setup (E402).
-"Tests/**/*.py" = ["B011", "SIM", "E402"]
+# follow env-var setup (E402). Glob must match the canonical
+# src/Fast_Swarm/Tests/ layout (the bare "Tests/**" form never matched,
+# so conftest.py leaked E402/SIM into CI's changed-files ruff check).
+"**/Tests/**/*.py" = ["B011", "SIM", "E402"]
 "**/test_*.py" = ["B011", "SIM", "E402"]
 # Scripts legitimately set env vars / sys.path before imports.
 "src/Fast_Swarm/scripts/**" = ["E402"]

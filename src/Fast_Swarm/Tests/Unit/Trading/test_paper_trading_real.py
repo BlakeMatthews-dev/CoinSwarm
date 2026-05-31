@@ -117,7 +117,9 @@ class TestStartPaperTrading:
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
 
-        result = await service.start_paper_trading(db_session, agent.agent_id)
+        result = await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         assert result["status"] == "started"
         assert result["agent_id"] == agent.agent_id
@@ -132,7 +134,11 @@ class TestStartPaperTrading:
         service = AgentPaperTradingService()
 
         result = await service.start_paper_trading(
-            db_session, agent.agent_id, symbols=["ETH-USDT", "SOL-USDT"], initial_balance=50000.0
+            db_session,
+            agent.agent_id,
+            symbols=["ETH-USDT", "SOL-USDT"],
+            initial_balance=50000.0,
+            bypass_crucible_check=True,
         )
 
         assert result["balance"] == 50000.0
@@ -165,7 +171,9 @@ class TestStartPaperTrading:
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
 
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         pos = service.active_positions[agent.agent_id]
         assert pos["balance"] == 10000.0
@@ -200,7 +208,9 @@ class TestEvaluateAndTrade:
             pattern_weights={"pat-1": 1.0},
         )
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         # Candle with RSI=20 should trigger buy (rsi < 30 entry condition)
         candle = make_candle_data(rsi=20.0, close=50000.0)
@@ -245,7 +255,9 @@ class TestEvaluateAndTrade:
         """Agent without assigned patterns returns None (hold)."""
         agent = await create_test_agent(db_session, assigned_patterns={})
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         candle = make_candle_data(rsi=20.0)
         result = await service.evaluate_and_trade(db_session, agent.agent_id, "BTC-USDT", 50000.0, candle)
@@ -269,7 +281,9 @@ class TestEvaluateAndTrade:
             traits={"kelly_fraction": 0.2},
         )
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id, initial_balance=20000.0)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, initial_balance=20000.0, bypass_crucible_check=True
+        )
 
         candle = make_candle_data(rsi=20.0, close=40000.0)
         result = await service.evaluate_and_trade(db_session, agent.agent_id, "BTC-USDT", 40000.0, candle)
@@ -340,7 +354,9 @@ class TestClosePositions:
         """Closing a long position at a higher price records profit in DB."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         pos = await self._open_position_for_agent(db_session, service, agent)
         exit_price = 52000.0
@@ -349,7 +365,11 @@ class TestClosePositions:
 
         assert result["action"] == "close"
         assert result["entry_price"] == 50000.0
-        assert result["exit_price"] == 52000.0
+        # exit_price is the slippage-adjusted fill; mid_price is the raw quote.
+        # For a long exit, the fill is below the mid (sell into the spread).
+        assert result["mid_price"] == 52000.0
+        assert result["exit_price"] < 52000.0
+        assert abs(result["exit_price"] - 52000.0) / 52000.0 < 0.001  # ~3 bps slippage
         assert result["pnl_pct"] > 0  # Profit
         assert result["pnl_usd"] > 0
 
@@ -359,10 +379,13 @@ class TestClosePositions:
         trade = db_result.first()
         assert trade is not None
         assert trade.status == "closed"
-        assert trade.exit_price == Decimal("52000")
+        # Stored exit_price is the slippage-adjusted fill, matching the return value.
+        assert trade.exit_price == Decimal(str(result["exit_price"]))
+        assert trade.exit_price < Decimal("52000")
         assert trade.pnl_usd > 0
         assert trade.realized_pnl > 0
-        assert trade.exit_reason == "signal"
+        # force_close_position records the exit reason as "manual_override".
+        assert trade.exit_reason == "manual_override"
         assert trade.duration_seconds is not None and trade.duration_seconds >= 0
 
     @pytest.mark.asyncio
@@ -371,7 +394,9 @@ class TestClosePositions:
         """Closing a long at a lower price records a loss."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         pos = await self._open_position_for_agent(db_session, service, agent)
         exit_price = 48000.0
@@ -392,7 +417,9 @@ class TestClosePositions:
         """Closing a position updates the in-memory balance and P&L."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id, initial_balance=10000.0)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, initial_balance=10000.0, bypass_crucible_check=True
+        )
 
         await self._open_position_for_agent(db_session, service, agent)
         exit_price = 52000.0  # 4% profit on 1000 USD => 40 USD profit
@@ -409,7 +436,9 @@ class TestClosePositions:
         """Closing a non-existent position returns an error."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         result = await service.force_close_position(db_session, agent.agent_id, "ETH-USDT", 3000.0)
 
@@ -435,7 +464,9 @@ class TestBearProtection:
         }
         agent = await create_test_agent(db_session, assigned_patterns=patterns, pattern_weights={"pat-1": 1.0})
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         # Manually place a position
         trade_id = f"trade-{uuid.uuid4().hex[:8]}"
@@ -484,7 +515,10 @@ class TestBearProtection:
 
         assert result is not None
         assert result["action"] == "close"
-        assert result["exit_price"] == 48000.0
+        # Defensive force-close fills below the mid for a long (slippage applied).
+        assert result["mid_price"] == 48000.0
+        assert result["exit_price"] < 48000.0
+        assert abs(result["exit_price"] - 48000.0) / 48000.0 < 0.001  # ~3 bps slippage
 
         # Position should be cleared
         positions = await service.get_agent_positions(agent.agent_id)
@@ -502,7 +536,9 @@ class TestBearProtection:
         }
         agent = await create_test_agent(db_session, assigned_patterns=patterns, pattern_weights={"pat-1": 1.0})
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         candle = make_candle_data(rsi=20.0, defensive_trigger=1, close=50000.0)
         result = await service.evaluate_and_trade(db_session, agent.agent_id, "BTC-USDT", 50000.0, candle)
@@ -523,7 +559,9 @@ class TestStopPaperTrading:
         """Stopping returns trade count, P&L, and duration."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         result = await service.stop_paper_trading(db_session, agent.agent_id)
 
@@ -539,7 +577,9 @@ class TestStopPaperTrading:
         """Stopping removes agent from active positions tracking."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         await service.stop_paper_trading(db_session, agent.agent_id)
 
@@ -570,7 +610,9 @@ class TestPauseResume:
         """Pausing then resuming works correctly."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         pause_result = await service.pause_trading(agent.agent_id)
         assert pause_result["status"] == "paused"
@@ -586,7 +628,9 @@ class TestPauseResume:
         """Pausing an already paused agent returns an error."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         await service.pause_trading(agent.agent_id)
         result = await service.pause_trading(agent.agent_id)
@@ -608,7 +652,9 @@ class TestCloseAllPositions:
         """close_all_positions closes all open positions and sums P&L."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         # Manually insert two positions
         for symbol, entry_price in [("BTC-USDT", 50000.0), ("ETH-USDT", 3000.0)]:
@@ -665,7 +711,9 @@ class TestCloseAllPositions:
         """close_all_positions records errors for symbols without prices."""
         agent = await create_test_agent(db_session)
         service = AgentPaperTradingService()
-        await service.start_paper_trading(db_session, agent.agent_id)
+        await service.start_paper_trading(
+            db_session, agent.agent_id, bypass_crucible_check=True
+        )
 
         trade_id = f"trade-{uuid.uuid4().hex[:8]}"
         trade = LiveTradeUnified(
@@ -726,8 +774,12 @@ class TestActiveAgentsQuery:
         agent1 = await create_test_agent(db_session, name="Agent A")
         agent2 = await create_test_agent(db_session, name="Agent B")
 
-        await service.start_paper_trading(db_session, agent1.agent_id)
-        await service.start_paper_trading(db_session, agent2.agent_id)
+        await service.start_paper_trading(
+            db_session, agent1.agent_id, bypass_crucible_check=True
+        )
+        await service.start_paper_trading(
+            db_session, agent2.agent_id, bypass_crucible_check=True
+        )
 
         agents = await service.get_active_agents()
         assert len(agents) == 2

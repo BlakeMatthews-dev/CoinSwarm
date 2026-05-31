@@ -9,6 +9,13 @@ All trading parameters must be named, documented, and sourced from here.
 # POSITION SIZING
 # =============================================================================
 
+PATTERN_MATCH_THRESHOLD = 0.3
+"""Fallback fraction of evaluable conditions that must be met when agent traits are unavailable.
+Matches AgentTraits.min_threshold default (local_agents/core/traits.py).
+Primary source is always agent.traits["min_threshold"] — this constant is only
+used when traits are missing (e.g. in tests or when the agent record is incomplete).
+"""
+
 DEFAULT_POSITION_SIZE = 0.1
 """Default position size as fraction of capital (10%)."""
 

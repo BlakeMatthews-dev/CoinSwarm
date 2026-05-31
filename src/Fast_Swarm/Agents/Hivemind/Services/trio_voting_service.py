@@ -14,6 +14,7 @@ Flow:
 4. Final decision = majority direction, average position size
 """
 
+import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -30,6 +31,17 @@ from ..Models.coach_models import (
     TradeLeg,
     Trio,
 )
+
+
+def committee_enabled() -> bool:
+    """
+    Whether committee (trio) voting is active. Default OFF.
+
+    Defense-in-depth gate within the (already HIVEMIND_ENABLED-gated) Hivemind
+    subsystem: even with the hivemind running, committee voting stays off until
+    COMMITTEE_ENABLED=true, since it is a partial subsystem.
+    """
+    return os.getenv("COMMITTEE_ENABLED", "false").lower() in ("true", "1", "yes", "on")
 
 # =============================================================================
 # Data Classes for Voting
@@ -594,14 +606,22 @@ async def execute_trio_voting_round(
     coach_ids = [trio.coach_id_1, trio.coach_id_2, trio.coach_id_3]
     hivemind_decisions = []
 
+    # Defense-in-depth: when committee voting is disabled, skip vote collection.
+    # Empty votes flow through the normal no-consensus path -> no trade.
+    committee_on = committee_enabled()
+
     # Collect votes from each hivemind
     for coach_id in coach_ids:
-        # Get agent votes
-        agent_votes = await collect_agent_votes(
-            session=session,
-            coach_id=coach_id,
-            candle_data=candle_data,
-            patterns=patterns,
+        # Get agent votes (roster-scoped: only this coach's active roster members)
+        agent_votes = (
+            await collect_agent_votes(
+                session=session,
+                coach_id=coach_id,
+                candle_data=candle_data,
+                patterns=patterns,
+            )
+            if committee_on
+            else []
         )
 
         # Aggregate into hivemind decision
