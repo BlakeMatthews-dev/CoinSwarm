@@ -5,6 +5,7 @@ Provides backtesting functionality for patterns and agents.
 """
 
 import math
+import re
 import uuid
 from typing import Any
 
@@ -33,7 +34,9 @@ TIER3_ASSETS = {"DOT", "LINK", "MATIC", "UNI", "ATOM", "LTC", "ARB", "OP"}
 
 def get_asset_tier(asset: str) -> str:
     """Get liquidity tier for an asset."""
-    symbol = asset.replace("-USD", "").replace("USDT", "").upper()
+    # Strip quote-currency suffixes anchored to end of string to avoid
+    # "BTC-USDT".replace("-USD","") -> "BTCT" (wrong: -USD is a substr of -USDT).
+    symbol = re.sub(r"[-/]?(USDT?|BUSD|USDC|PERP)$", "", asset.upper())
     if symbol in TIER1_ASSETS:
         return "tier1"
     if symbol in TIER2_ASSETS:
@@ -283,19 +286,24 @@ def _calculate_regime_fitness(metrics: dict[str, Any]) -> float:
 
 
 def _calculate_max_drawdown(pnls: list[float]) -> float:
-    """Calculate maximum drawdown from PnL series."""
+    """Calculate maximum drawdown from PnL series using equity curve compounding.
+
+    Uses multiplicative compounding (1+r) instead of additive PnL to get
+    true peak-to-trough drawdown. Additive PnL diverges from real equity
+    for large percentage moves common in crypto.
+    """
     if not pnls:
         return 0.0
 
-    cumulative = 0.0
-    peak = 0.0
+    equity = 1.0
+    peak = 1.0
     max_dd = 0.0
 
-    for pnl in pnls:
-        cumulative += pnl
-        if cumulative > peak:
-            peak = cumulative
-        dd = peak - cumulative
+    for pnl_pct in pnls:
+        equity *= 1.0 + pnl_pct / 100.0
+        if equity > peak:
+            peak = equity
+        dd = (peak - equity) / peak * 100.0
         if dd > max_dd:
             max_dd = dd
 

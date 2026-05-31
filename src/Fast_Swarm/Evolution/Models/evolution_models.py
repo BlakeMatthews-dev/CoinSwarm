@@ -22,7 +22,7 @@ class EvolutionCycle(SQLModel, table=True):
     avg_elo: float | None = None
     status: str
     error_message: str | None = None
-    config: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+    config: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
 
 
 class EvolutionEvent(SQLModel, table=True):
@@ -33,5 +33,5 @@ class EvolutionEvent(SQLModel, table=True):
     event_type: str
     entity_type: str
     entity_id: str
-    data: dict[str, Any] = Field(default={}, sa_column=Column(JSONB))
+    data: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
     occurred_at: datetime

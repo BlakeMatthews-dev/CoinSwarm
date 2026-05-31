@@ -27,6 +27,10 @@ import statistics
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...Validation.bear_protection_validator import (
+    validate_defensive_trigger_calculation,
+)
+
 logger = logging.getLogger(__name__)
 
 # AJ config thresholds (validated: +994% ROI on crypto, +4.2% on stocks)
@@ -136,6 +140,17 @@ def compute_derivatives(closes: list[float], adx_values: list[float]) -> dict:
 
     if acc_z is not None and adx_jerk_z is not None:
         result["defensive_trigger"] = 1 if (acc_z < ACC_THRESHOLD and adx_jerk_z < ADX_JERK_THRESHOLD) else 0
+
+    # Validate defensive trigger calculation
+    if acc_z is not None and adx_jerk_z is not None:
+        is_valid, error = validate_defensive_trigger_calculation(
+            close_acceleration_zscore=acc_z,
+            adx_14_jerk_zscore=adx_jerk_z,
+            defensive_trigger=result["defensive_trigger"],
+        )
+
+        if not is_valid:
+            logger.warning(f"Defensive trigger validation failed: {error}")
 
     return result
 

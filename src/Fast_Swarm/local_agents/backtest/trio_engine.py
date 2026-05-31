@@ -60,6 +60,16 @@ class TrioPosition:
     # Trailing stop tracking (highwater mark for profit-only trailing)
     highwater_price: float = 0.0  # Highest price seen since entry
 
+    # BTC-denominated excursion tracking for the current holding (MFE/MAE +
+    # which came first). Denominated in BTC to match the trio's BTC-accumulation
+    # P&L frame. Reset on every holding change.
+    entry_btc_value: float = 0.0  # BTC value of the position at entry
+    bars_held: int = 0  # candles elapsed since entry
+    mfe_btc_pct: float = 0.0  # max favorable excursion (BTC terms, %, >= 0)
+    mae_btc_pct: float = 0.0  # max adverse excursion (BTC terms, %, <= 0)
+    mfe_bar: int = -1  # bars-since-entry at first MFE update (-1 = none yet)
+    mae_bar: int = -1  # bars-since-entry at first MAE update (-1 = none yet)
+
 
 @dataclass
 class TrioTradeRecord:
@@ -80,6 +90,14 @@ class TrioTradeRecord:
     btc_before: float
     btc_after: float
     btc_pnl: float
+
+    # BTC-denominated excursion of the position CLOSED by this trade.
+    # mfe_first records whether the favorable excursion peaked before the
+    # adverse one -- this ordering, not just the magnitudes, is what tells you
+    # whether an exit strategy is leaving money on the table or eating drawdown.
+    mfe_pct: float = 0.0  # max favorable excursion (%)
+    mae_pct: float = 0.0  # max adverse excursion (%)
+    mfe_first: bool = True  # True if favorable excursion occurred before adverse
 
 
 class TrioBacktestEngine:
@@ -187,6 +205,10 @@ class TrioBacktestEngine:
     ) -> TrioTradeRecord | None:
         """Process a single candle across the trio."""
 
+        # BTC-denominated excursion update -- once per candle, before any exit
+        # check, so the exit candle's move is included in MFE/MAE.
+        self._update_excursion(position, bundle)
+
         if position.holding == Holding.USD:
             # Looking to enter - check USD pairs
             priority_list = self.ENTRY_PRIORITY[Holding.USD]
@@ -222,6 +244,42 @@ class TrioBacktestEngine:
                 return trade
 
         return None
+
+    def _update_excursion(self, position: TrioPosition, bundle: TrioDataBundle) -> None:
+        """
+        Update BTC-denominated MFE/MAE for the held position, once per candle.
+
+        Tracks the favorable (max) and adverse (min) excursion of the holding's
+        BTC value relative to its entry BTC value, recording the bar at which
+        each first occurred so callers can tell which came first. No-op while in
+        USD (nothing at risk) or before an entry BTC value is set.
+        """
+        if position.holding == Holding.USD or position.entry_btc_value <= 0:
+            return
+        current_btc = self._to_btc(position.holding.value, position.amount, bundle)
+        if current_btc <= 0:
+            return
+        excursion_pct = (current_btc - position.entry_btc_value) / position.entry_btc_value * 100.0
+        position.bars_held += 1
+        if excursion_pct > position.mfe_btc_pct:
+            position.mfe_btc_pct = excursion_pct
+            position.mfe_bar = position.bars_held
+        if excursion_pct < position.mae_btc_pct:
+            position.mae_btc_pct = excursion_pct
+            position.mae_bar = position.bars_held
+
+    @staticmethod
+    def _excursion_snapshot(position: TrioPosition) -> tuple[float, float, bool]:
+        """(mfe_pct, mae_pct, mfe_first) for the position being closed."""
+        if position.mfe_bar < 0 and position.mae_bar < 0:
+            mfe_first = True  # no excursion either way
+        elif position.mae_bar < 0:
+            mfe_first = True  # only favorable occurred
+        elif position.mfe_bar < 0:
+            mfe_first = False  # only adverse occurred
+        else:
+            mfe_first = position.mfe_bar <= position.mae_bar
+        return position.mfe_btc_pct, position.mae_btc_pct, mfe_first
 
     def _build_indicators(self, candle: dict, bundle: TrioDataBundle) -> dict:
         """
@@ -549,6 +607,9 @@ class TrioBacktestEngine:
         bundle.btc_usd["close"]
         btc_before = self._to_btc(position.holding.value, position.amount, bundle)
 
+        # Snapshot the closing position's excursion before we overwrite it.
+        mfe_pct, mae_pct, mfe_first = self._excursion_snapshot(position)
+
         # Update position
         position.holding = Holding[to_asset]
         position.amount = to_amount
@@ -556,6 +617,15 @@ class TrioBacktestEngine:
         position.entry_timestamp = bundle.timestamp
 
         btc_after = self._to_btc(to_asset, to_amount, bundle)
+
+        # Reset excursion tracking for the new holding (entry BTC value is the
+        # post-trade BTC equivalent). USD holdings carry no excursion.
+        position.entry_btc_value = btc_after
+        position.bars_held = 0
+        position.mfe_btc_pct = 0.0
+        position.mae_btc_pct = 0.0
+        position.mfe_bar = -1
+        position.mae_bar = -1
 
         return TrioTradeRecord(
             trade_id=str(uuid.uuid4())[:8],
@@ -571,6 +641,9 @@ class TrioBacktestEngine:
             btc_before=btc_before,
             btc_after=btc_after,
             btc_pnl=btc_after - btc_before,
+            mfe_pct=mfe_pct,
+            mae_pct=mae_pct,
+            mfe_first=mfe_first,
         )
 
     def _determine_to_asset(self, pair: str, signal_type: str, holding: Holding) -> str:

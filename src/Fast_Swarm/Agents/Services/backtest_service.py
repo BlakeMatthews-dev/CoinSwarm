@@ -34,6 +34,172 @@ from ..Models.agent_models import Agent
 from .fitness_service import TradeData, calculate_fitness
 
 
+def classify_window_regime(benchmark_pct: float) -> str:
+    """Canonical market-regime label from a window's buy&hold return %.
+
+    Shared by BOTH agent-backtest paths so fitness_by_regime uses ONE taxonomy
+    (previously backtest_agents labelled windows "random" from the window-pool
+    name while the orchestrator path classified by benchmark -> the same agent's
+    scalar sortino and fitness_by_regime could come from different runs). This
+    is the market regime, NOT the window sampling mode.
+    """
+    if benchmark_pct > 15:
+        return "bull"
+    if benchmark_pct > 3:
+        return "mild_bull"
+    if benchmark_pct > -3:
+        return "sideways"
+    if benchmark_pct > -15:
+        return "mild_bear"
+    return "bear"
+
+
+def compute_window_benchmark_pct(candles_df, start_ts, end_ts) -> float:
+    """Buy&hold % return over [start_ts, end_ts] from a candles DataFrame.
+
+    Returns 0.0 when the slice has <2 candles or the first close is non-positive
+    (defensive: a missing benchmark must not crash scoring). Pure given the df.
+    """
+    try:
+        if candles_df is None:
+            return 0.0
+        w = candles_df[(candles_df["timestamp"] >= start_ts) & (candles_df["timestamp"] <= end_ts)]
+        if len(w) >= 2:
+            first_close = float(w.iloc[0]["close"])
+            last_close = float(w.iloc[-1]["close"])
+            if first_close > 0:
+                return ((last_close - first_close) / first_close) * 100
+    except Exception:
+        return 0.0
+    return 0.0
+
+
+def aggregate_regime_alpha(window_alphas: list[tuple[str, float]]) -> dict[str, float]:
+    """Group (regime, alpha) window pairs into {regime: mean_alpha}.
+
+    Pure. Used by the crucible's self-contained graduation bar: each BTC OOS
+    window contributes one (regime, alpha) pair, aggregated to per-regime mean
+    alpha, then passes_multi_regime_alpha counts regimes with positive mean.
+    """
+    from collections import defaultdict
+
+    buckets: dict[str, list[float]] = defaultdict(list)
+    for regime, alpha in window_alphas:
+        if regime and alpha is not None:
+            buckets[regime].append(alpha)
+    return {r: (sum(v) / len(v)) for r, v in buckets.items() if v}
+
+
+async def btc_regime_alphas(session, agent_id: str, symbol: str = "BTC") -> dict[str, float]:
+    """Mean backtested alpha_pct per regime for an agent+symbol, from agent_backtest_runs.
+
+    Returns {regime: mean_alpha_pct}. Empty when the agent has no completed runs
+    for the symbol. This is the per-regime BTC-alpha signal the crucible
+    graduation + live enrollment gate key off ("positive BTC alpha across 2+
+    regimes") -- replacing the inflated overall_fitness autopass.
+    """
+    from sqlalchemy import text
+
+    rows = await session.execute(
+        text(
+            "SELECT regime, avg(alpha_pct) AS a FROM agent_backtest_runs "
+            "WHERE agent_id = :a AND symbol = :s AND alpha_pct IS NOT NULL AND regime IS NOT NULL "
+            "GROUP BY regime"
+        ),
+        {"a": agent_id, "s": symbol},
+    )
+    return {r[0]: float(r[1]) for r in rows.all() if r[1] is not None}
+
+
+def build_fitness_by_regime(window_metrics: list[dict], min_regime_trades: int = 5) -> dict[str, dict]:
+    """Aggregate per-window metrics into a per-regime fitness dict.
+
+    Shared by BOTH agent-backtest paths so fitness_by_regime is built ONE way
+    from the (now canonical) per-window regimes. A regime needs >= min_regime_
+    trades total to be included (statistical significance). Tolerant of the two
+    paths' slightly different window-dict keys (max_drawdown vs max_drawdown_pct).
+    """
+    fbr: dict[str, dict] = {}
+    for regime in {w["regime"] for w in window_metrics}:
+        rws = [w for w in window_metrics if w["regime"] == regime and (w.get("trades") or 0) > 0]
+        total = sum(w["trades"] for w in rws)
+        if total < min_regime_trades:
+            continue
+        sharpe_w = [w["sharpe"] for w in rws if w.get("sharpe") is not None]
+        sortino_w = [w["sortino"] for w in rws if w.get("sortino") is not None]
+        calmar_w = [w["calmar"] for w in rws if w.get("calmar") is not None]
+        fbr[regime] = {
+            "fitness": sum(w["fitness"] * w["trades"] for w in rws) / total,
+            "trades": total,
+            "win_rate": sum((w.get("win_rate") or 0) * w["trades"] for w in rws) / total,
+            "sharpe": sum(sharpe_w) / len(sharpe_w) if sharpe_w else None,
+            "sortino": sum(sortino_w) / len(sortino_w) if sortino_w else None,
+            "calmar": sum(calmar_w) / len(calmar_w) if calmar_w else None,
+            "max_drawdown": max((w.get("max_drawdown") or w.get("max_drawdown_pct") or 0) for w in rws),
+            "roi": sum((w.get("roi") or 0.0) * w["trades"] for w in rws) / total,
+        }
+    return fbr
+
+
+def build_agent_run_rows(agent_id: str, window_metrics: list[dict], source: str = "agent_backtest") -> list[dict]:
+    """Map enriched per-window metrics to ``agent_backtest_runs`` row dicts.
+
+    Pure (no DB). Each window dict must carry the run-tracking fields added in
+    ``backtest_agent_on_windows`` (asset/start_ts/end_ts/benchmark/alpha + the
+    standard metrics); windows lacking them are skipped defensively. ``alpha``
+    is the window's excess return = pnl% - buy&hold% (see caller).
+    """
+    rows: list[dict] = []
+    for w in window_metrics:
+        if w.get("asset") is None or w.get("start_ts") is None or w.get("end_ts") is None:
+            continue
+        trades = int(w.get("trades", 0) or 0)
+        win_rate = w.get("win_rate")
+        winning = round(win_rate * trades) if win_rate is not None else None
+        rows.append(
+            {
+                "agent_id": agent_id,
+                "symbol": w["asset"],
+                "timeframe": w.get("timeframe", "1h"),
+                "start_ts": int(w["start_ts"]),
+                "end_ts": int(w["end_ts"]),
+                "regime": w.get("regime"),
+                "source": source,
+                "total_trades": trades,
+                "winning_trades": winning,
+                "win_rate": win_rate,
+                "total_pnl_pct": w.get("roi"),
+                "max_drawdown_pct": w.get("max_drawdown_pct"),
+                "sharpe_ratio": w.get("sharpe"),
+                "sortino_ratio": w.get("sortino"),
+                "calmar_ratio": w.get("calmar"),
+                "benchmark_return_pct": w.get("benchmark"),
+                "alpha_pct": w.get("alpha"),
+                "fitness_score": w.get("fitness"),
+            }
+        )
+    return rows
+
+
+_AGENT_RUN_UPSERT_SQL = """
+    INSERT INTO agent_backtest_runs
+        (agent_id, symbol, timeframe, start_ts, end_ts, regime, source,
+         total_trades, winning_trades, win_rate, total_pnl_pct, max_drawdown_pct,
+         sharpe_ratio, sortino_ratio, calmar_ratio, benchmark_return_pct, alpha_pct, fitness_score)
+    VALUES (:agent_id, :symbol, :timeframe, :start_ts, :end_ts, :regime, :source,
+            :total_trades, :winning_trades, :win_rate, :total_pnl_pct, :max_drawdown_pct,
+            :sharpe_ratio, :sortino_ratio, :calmar_ratio, :benchmark_return_pct, :alpha_pct, :fitness_score)
+    ON CONFLICT (agent_id, symbol, timeframe, start_ts, end_ts) DO UPDATE SET
+        regime = EXCLUDED.regime, source = EXCLUDED.source,
+        total_trades = EXCLUDED.total_trades, winning_trades = EXCLUDED.winning_trades,
+        win_rate = EXCLUDED.win_rate, total_pnl_pct = EXCLUDED.total_pnl_pct,
+        max_drawdown_pct = EXCLUDED.max_drawdown_pct, sharpe_ratio = EXCLUDED.sharpe_ratio,
+        sortino_ratio = EXCLUDED.sortino_ratio, calmar_ratio = EXCLUDED.calmar_ratio,
+        benchmark_return_pct = EXCLUDED.benchmark_return_pct, alpha_pct = EXCLUDED.alpha_pct,
+        fitness_score = EXCLUDED.fitness_score, run_at = NOW()
+"""
+
+
 def _extract_pattern_refs(agent) -> tuple[list[dict], list[str]]:
     """
     Extract pattern references from an agent's assigned_patterns field.
@@ -518,12 +684,16 @@ class AgentBacktestService:
                         # Keep trades only for persistence (not for re-calculating metrics)
                         all_trades.extend(window_trades)
 
-                        # Normalize regime name (collapse random_1m, random_1h to "random")
-                        raw_regime = window.get("regime", f"random_{window_tf}")
-                        regime = "random" if raw_regime.startswith("random_") else raw_regime
+                        # Canonical benchmark-based regime (shared taxonomy with the
+                        # orchestrator path) instead of the window-pool "random" sampling
+                        # label, and make fitness alpha-aware (benchmark was ignored here).
+                        cache_key = f"{window['asset']}_{window_tf}"
+                        wdf = preloaded_candles.get(cache_key) if preloaded_candles else None
+                        benchmark_pct = compute_window_benchmark_pct(wdf, window["start_ts"], window["end_ts"])
+                        regime = classify_window_regime(benchmark_pct)
 
                         # Calculate metrics for THIS WINDOW immediately (O(1) per window)
-                        w_metrics = self._calculate_metrics(window_trades)
+                        w_metrics = self._calculate_metrics(window_trades, benchmark_pct=benchmark_pct)
                         window_metrics.append(
                             {
                                 "regime": regime,
@@ -650,29 +820,8 @@ class AgentBacktestService:
 
                 # AGGREGATE by regime: group window metrics, average
                 # NOW INCLUDES: sortino, calmar, max_drawdown per regime
-                fitness_by_regime = {}
+                fitness_by_regime = build_fitness_by_regime(window_metrics)
                 unique_regimes = {w["regime"] for w in window_metrics}
-                for regime in unique_regimes:
-                    regime_windows = [w for w in window_metrics if w["regime"] == regime and w["trades"] > 0]
-                    regime_trades = sum(w["trades"] for w in regime_windows)
-                    if regime_trades >= 5:  # Minimum for statistical significance
-                        regime_total = sum(w["trades"] for w in regime_windows)
-                        # Compute averages for ratio metrics
-                        sharpe_wins = [w for w in regime_windows if w.get("sharpe") is not None]
-                        sortino_wins = [w for w in regime_windows if w.get("sortino") is not None]
-                        calmar_wins = [w for w in regime_windows if w.get("calmar") is not None]
-                        fitness_by_regime[regime] = {
-                            "fitness": sum(w["fitness"] * w["trades"] for w in regime_windows) / regime_total,
-                            "trades": regime_trades,
-                            "win_rate": sum((w["win_rate"] or 0) * w["trades"] for w in regime_windows) / regime_total,
-                            "sharpe": sum(w["sharpe"] for w in sharpe_wins) / len(sharpe_wins) if sharpe_wins else None,
-                            "sortino": sum(w["sortino"] for w in sortino_wins) / len(sortino_wins)
-                            if sortino_wins
-                            else None,
-                            "calmar": sum(w["calmar"] for w in calmar_wins) / len(calmar_wins) if calmar_wins else None,
-                            "max_drawdown": max((w.get("max_drawdown") or 0) for w in regime_windows),
-                            "roi": sum(w["roi"] * w["trades"] for w in regime_windows) / regime_total,
-                        }
 
                 if fitness_by_regime:
                     regime_str = ", ".join(f"{r}={d['fitness']:.1f}" for r, d in fitness_by_regime.items())
@@ -980,35 +1129,15 @@ class AgentBacktestService:
             window_trades = engine.run(agent=agent_record, dataset=dataset)
             all_trades.extend(window_trades)
 
-            # Calculate benchmark (buy-and-hold return) for this window
-            benchmark_pct = 0.0
-            try:
-                cache_key = f"{window['asset']}_{window_tf}"
-                if preloaded_candles and cache_key in preloaded_candles:
-                    wdf = preloaded_candles[cache_key]
-                    wdf_window = wdf[(wdf["timestamp"] >= window["start_ts"]) & (wdf["timestamp"] <= window["end_ts"])]
-                    if len(wdf_window) >= 2:
-                        first_close = float(wdf_window.iloc[0]["close"])
-                        last_close = float(wdf_window.iloc[-1]["close"])
-                        if first_close > 0:
-                            benchmark_pct = ((last_close - first_close) / first_close) * 100
-            except Exception:
-                pass
-
-            # Classify window regime from benchmark return
-            # This gives evolution real regime signal instead of "random" everywhere
-            if benchmark_pct > 15:
-                regime = "bull"
-            elif benchmark_pct > 3:
-                regime = "mild_bull"
-            elif benchmark_pct > -3:
-                regime = "sideways"
-            elif benchmark_pct > -15:
-                regime = "mild_bear"
-            else:
-                regime = "bear"
+            # Calculate benchmark (buy-and-hold return) + canonical regime for
+            # this window via the shared helpers (same taxonomy as backtest_agents).
+            cache_key = f"{window['asset']}_{window_tf}"
+            wdf = preloaded_candles.get(cache_key) if preloaded_candles else None
+            benchmark_pct = compute_window_benchmark_pct(wdf, window["start_ts"], window["end_ts"])
+            regime = classify_window_regime(benchmark_pct)
 
             w_metrics = self._calculate_metrics(window_trades, benchmark_pct=benchmark_pct)
+            window_roi = w_metrics.get("annualized_roi_pct", 0.0)
             window_metrics.append(
                 {
                     "regime": regime,
@@ -1017,8 +1146,18 @@ class AgentBacktestService:
                     "fitness": w_metrics.get("fitness_score", 0.0),
                     "sortino": w_metrics.get("sortino_ratio"),
                     "win_rate": w_metrics.get("win_rate"),
-                    "roi": w_metrics.get("annualized_roi_pct", 0.0),
+                    "roi": window_roi,
                     "pnl": w_metrics.get("total_pnl", 0.0),
+                    # P1: run-tracking fields for agent_backtest_runs (one row per
+                    # agent-window). alpha = window pnl% - buy&hold% (excess return).
+                    "asset": window["asset"],
+                    "start_ts": window["start_ts"],
+                    "end_ts": window["end_ts"],
+                    "benchmark": benchmark_pct,
+                    "alpha": window_roi - benchmark_pct,
+                    "sharpe": w_metrics.get("sharpe_ratio"),
+                    "calmar": w_metrics.get("calmar_ratio"),
+                    "max_drawdown_pct": w_metrics.get("max_drawdown_pct"),
                 }
             )
 
@@ -1041,11 +1180,32 @@ class AgentBacktestService:
             avg_win_rate = None
             avg_sortino = None
 
+        # P1: record per-window run-tracking rows in agent_backtest_runs (the
+        # per-agent per-symbol alpha ledger). Guarded: a recording failure must
+        # never block agent scoring (mirrors the Phase 2 pattern-run pattern).
+        try:
+            run_rows = build_agent_run_rows(aid, window_metrics)
+            if run_rows:
+                await session.execute(text(_AGENT_RUN_UPSERT_SQL), run_rows)
+        except Exception as e:
+            print(f"[Backtest] agent_backtest_runs upsert error for {aid}: {type(e).__name__}: {e}")
+
+        # P3+P4: persist canonical per-regime fitness here too (previously this
+        # orchestrator path wrote only the scalar, leaving fitness_by_regime
+        # stale at whatever an older run set -> live agents kept "random" keys).
+        # Build it the SAME way as backtest_agents and weight the scalar
+        # identically, so both paths are fully consistent.
+        fitness_by_regime = build_fitness_by_regime(window_metrics)
+
         # Update agent in DB (agent is already tracked, no need to add)
         # Convert to proper types to avoid Decimal + float errors
         from decimal import Decimal
 
-        agent.fitness_score = float(avg_fitness) if avg_fitness else 0.0
+        if fitness_by_regime:
+            agent.fitness_by_regime = fitness_by_regime
+            agent.fitness_score = float(self._calculate_weighted_fitness(fitness_by_regime, float(avg_fitness or 0.0)))
+        else:
+            agent.fitness_score = float(avg_fitness) if avg_fitness else 0.0
         agent.sortino_ratio = float(avg_sortino) if avg_sortino else None
         agent.win_rate = float(avg_win_rate) if avg_win_rate else None
         agent.total_trades = int(agent.total_trades or 0) + int(total_trades)

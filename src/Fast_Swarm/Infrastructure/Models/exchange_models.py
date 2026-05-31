@@ -106,6 +106,17 @@ class LiveTradeUnified(SQLModel, table=True):
     regime: str | None = None  # Market regime at trade time: bull, bear, chop, flat
     order_id: str | None = None  # Exchange order ID for live trades
 
+    # Real-money safety columns added by EXEC-1, EXEC-2, EXEC-8.
+    # See live trade safety columns migration for the rollout.
+    client_oid: str | None = Field(default=None, index=True)  # EXEC-1: idempotency key
+    requested_size: Decimal | None = Field(  # EXEC-2: what we asked for
+        default=None, sa_column=Column(Numeric(24, 8))
+    )
+    filled_size: Decimal | None = Field(  # EXEC-2: what actually filled
+        default=None, sa_column=Column(Numeric(24, 8))
+    )
+    stop_order_id: str | None = None  # EXEC-8: the resting protective stop's order id
+
 
 class AgentTrade(SQLModel, table=True):
     """

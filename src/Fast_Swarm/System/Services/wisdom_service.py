@@ -171,6 +171,31 @@ class WisdomTransferService:
         logger.info(f"[Wisdom] Generated wisdom {wisdom.id} from agent {entry.agent_id[:8]} using {model_used}")
         return wisdom
 
+    async def asset_restriction_wisdom(
+        self, session: AsyncSession, agent_id: str | None = None
+    ) -> list[dict]:
+        """
+        Deterministic (no-LLM) wisdom from the multi-regime per-asset alpha
+        profile: which assets an agent should keep vs drop. Closes the loop with
+        the asset-selection gate (Config/asset_selection.py) -- the keep_assets
+        list maps directly onto an agent's traits["assets"] whitelist.
+
+        Returns a list of {agent_id, recommendation, keep_assets, drop_assets,
+        reason, mean_alpha}. Not persisted as a Wisdom row because that table is
+        keyed to a crucible_entry_id; this wisdom derives from sweep data instead.
+        """
+        from Fast_Swarm.System.Services.analysis_service import AnalysisService
+
+        recs = await AnalysisService().recommend_asset_restrictions(session, agent_id=agent_id)
+        for rec in recs:
+            logger.info(
+                "[Wisdom] asset-restriction for %s: keep=%s drop=%s",
+                rec.get("agent_id", "?")[:8],
+                rec.get("keep_assets"),
+                rec.get("drop_assets"),
+            )
+        return recs
+
     async def _generate_wisdom_with_llm(self, context: dict) -> dict:
         """Generate wisdom using vLLM (required, no fallback)."""
         # Build prompt with agent context

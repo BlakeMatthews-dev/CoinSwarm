@@ -25,19 +25,52 @@ class BinanceWebSocket(BaseWebSocketClient):
 
     def __init__(self, use_global: bool = False):
         super().__init__()
-        if use_global:
-            self.WS_URL = "wss://stream.binance.com:9443/ws"
+        self._use_global = use_global
         self._order_books: dict[str, dict] = {}
         self._stream_id = 1
+        # Set instance-level WS_URL based on region at construction time
+        base = "wss://stream.binance.com:9443" if use_global else "wss://stream.binance.us:9443"
+        self.WS_URL = f"{base}/ws"
+
+    def _build_combined_url(self) -> str:
+        """Build combined stream URL from all registered subscriptions.
+
+        Binance US requires streams in the connection URL; dynamic SUBSCRIBE
+        messages on the bare /ws endpoint are accepted but silently ignored.
+        """
+        if self._use_global:
+            base = "wss://stream.binance.com:9443"
+        else:
+            base = "wss://stream.binance.us:9443"
+
+        streams = []
+        for sym in self._subscriptions.get("trades", []):
+            streams.append(f"{sym.lower()}@trade")
+        for sym in self._subscriptions.get("order_book", []):
+            streams.append(f"{sym.lower()}@depth20@100ms")
+        for entry in self._subscriptions.get("klines", []):
+            if ":" in entry:
+                sym, tf = entry.split(":", 1)
+                streams.append(f"{sym.lower()}@kline_{tf}")
+        for sym in self._subscriptions.get("book_ticker", []):
+            streams.append(f"{sym.lower()}@bookTicker")
+
+        if not streams:
+            self.WS_URL = f"{base}/ws"
+        elif len(streams) == 1:
+            self.WS_URL = f"{base}/ws/{streams[0]}"
+        else:
+            self.WS_URL = f"{base}/stream?streams={'/'.join(streams)}"
+        return self.WS_URL
 
     def _get_stream_url(self, streams: list[str]) -> str:
-        """Build combined stream URL."""
-        base = self.WS_URL.replace("/ws", "")
+        """Build URL for the given stream list without mutating subscriptions."""
+        base = "wss://stream.binance.com:9443" if self._use_global else "wss://stream.binance.us:9443"
+        if not streams:
+            return f"{base}/ws"
         if len(streams) == 1:
             return f"{base}/ws/{streams[0]}"
-        else:
-            combined = "/".join(streams)
-            return f"{base}/stream?streams={combined}"
+        return f"{base}/stream?streams={'/'.join(streams)}"
 
     async def _subscribe_trades_impl(self, symbols: list[str]):
         """Subscribe to trade streams."""
@@ -114,10 +147,15 @@ class BinanceWebSocket(BaseWebSocketClient):
             stream = data.get("stream", "")
             data = data.get("data", {})
 
+            # Extract symbol from stream name for depth messages (payload has no "s" field)
+            stream_symbol = ""
+            if "@depth" in stream:
+                stream_symbol = stream.split("@depth")[0].upper()
+
             if "@trade" in stream:
                 return self._parse_trade(data)
             elif "@depth" in stream:
-                return self._parse_order_book(data)
+                return self._parse_order_book(data, stream_symbol=stream_symbol)
             elif "@bookTicker" in stream:
                 return self._parse_book_ticker(data)
             elif "@kline" in stream:
@@ -157,9 +195,10 @@ class BinanceWebSocket(BaseWebSocketClient):
             side=aggressive_side,
         )
 
-    def _parse_order_book(self, data: dict) -> NormalizedOrderBook:
+    def _parse_order_book(self, data: dict, stream_symbol: str = "") -> NormalizedOrderBook:
         """Parse order book depth message."""
-        symbol = data.get("s", "")
+        # Partial depth stream has no "s" field; use stream-derived symbol as fallback
+        symbol = data.get("s", "") or stream_symbol
 
         bids = [(float(price), float(size)) for price, size in data.get("bids", [])]
 
@@ -206,3 +245,28 @@ class BinanceWebSocket(BaseWebSocketClient):
             trades=int(kline.get("n", 0)) if kline.get("n") else None,
             is_closed=bool(kline.get("x", False)),
         )
+
+    async def _resubscribe(self):
+        """Rebuild combined stream URL for reconnection.
+
+        Binance US accepts dynamic SUBSCRIBE on /ws but never delivers data.
+        Streams must be baked into the connection URL (/stream?streams=...).
+        """
+        self._build_combined_url()
+        logger.info(
+            "Binance WS URL rebuilt for reconnect: %s",
+            self.WS_URL[:120],
+            extra=ctx(LogContext.WS_CONNECTED, exchange="binance"),
+        )
+
+    async def connect(self):
+        """Override: rebuild URL from subscriptions before connecting."""
+        self._build_combined_url()
+        logger.info(
+            "Binance WS connecting with combined stream URL (%d streams)",
+            len(self._subscriptions.get("trades", set()))
+            + len(self._subscriptions.get("klines", set()))
+            + len(self._subscriptions.get("order_book", set())),
+            extra=ctx(LogContext.WS_CONNECTED, exchange="binance"),
+        )
+        await super().connect()

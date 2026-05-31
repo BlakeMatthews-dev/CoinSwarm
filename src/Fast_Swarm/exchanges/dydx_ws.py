@@ -48,7 +48,7 @@ class DydxWebSocket(BaseWebSocketClient):
     EXCHANGE_NAME = "dydx"
     WS_URL = "wss://indexer.dydx.trade/v4/ws"
     REST_URL = "https://indexer.dydx.trade/v4"
-    PING_INTERVAL = 30.0
+    PING_INTERVAL = None
 
     def __init__(self):
         super().__init__()
@@ -57,6 +57,7 @@ class DydxWebSocket(BaseWebSocketClient):
         self._oi_callbacks: list[OICallback] = []
         self._polling_task: asyncio.Task | None = None
         self._poll_interval = 60
+        self._http_session: aiohttp.ClientSession | None = None
 
     def on_funding(self, callback: FundingCallback):
         """Register callback for funding rate updates."""
@@ -93,7 +94,10 @@ class DydxWebSocket(BaseWebSocketClient):
     async def _fetch_markets_data(self, symbols: list[str]):
         """Fetch funding rates and OI from REST API."""
         try:
-            async with aiohttp.ClientSession() as session, session.get(f"{self.REST_URL}/perpetualMarkets") as resp:
+            if self._http_session is None or self._http_session.closed:
+                self._http_session = aiohttp.ClientSession()
+
+            async with self._http_session.get(f"{self.REST_URL}/perpetualMarkets") as resp:
                 if resp.status != 200:
                     logger.error(
                         "REST API error", extra=ctx(LogContext.API_ERROR, exchange="dydx", status_code=resp.status)
@@ -194,8 +198,10 @@ class DydxWebSocket(BaseWebSocketClient):
             extra=ctx(LogContext.WS_CONNECTED, exchange="dydx", channels=["v4_orderbook"], symbols=symbols),
         )
 
-    def _parse_message(self, data: dict) -> Any | None:
+    def _parse_message(self, data: dict | list) -> Any | None:
         """Parse dYdX WebSocket message."""
+        if isinstance(data, list):
+            return None
         msg_type = data.get("type")
         channel = data.get("channel")
 
@@ -253,11 +259,17 @@ class DydxWebSocket(BaseWebSocketClient):
 
         bids = []
         for level in contents.get("bids", []):
-            bids.append((float(level.get("price", 0)), float(level.get("size", 0))))
+            if isinstance(level, (list, tuple)):
+                bids.append((float(level[0]), float(level[1])))
+            elif isinstance(level, dict):
+                bids.append((float(level.get("price", 0)), float(level.get("size", 0))))
 
         asks = []
         for level in contents.get("asks", []):
-            asks.append((float(level.get("price", 0)), float(level.get("size", 0))))
+            if isinstance(level, (list, tuple)):
+                asks.append((float(level[0]), float(level[1])))
+            elif isinstance(level, dict):
+                asks.append((float(level.get("price", 0)), float(level.get("size", 0))))
 
         bids.sort(key=lambda x: x[0], reverse=True)
         asks.sort(key=lambda x: x[0])
@@ -275,4 +287,7 @@ class DydxWebSocket(BaseWebSocketClient):
         if self._polling_task:
             self._polling_task.cancel()
             self._polling_task = None
+        if self._http_session and not self._http_session.closed:
+            await self._http_session.close()
+            self._http_session = None
         await super().disconnect()

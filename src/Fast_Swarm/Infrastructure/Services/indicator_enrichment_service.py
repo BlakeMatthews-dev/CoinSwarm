@@ -106,12 +106,18 @@ async def compute_derived_indicators_batch(
     Returns:
         Number of rows updated
     """
-    # Build WHERE clause for filtering
-    where_clauses = ["derived_computed_at IS NULL"]
+    # Build WHERE clause for filtering.
+    # Only run derived enrichment on rows that already have base indicators (rsi_14 IS NOT NULL).
+    # Rows without base indicators will always produce NULL derived values, and stamping
+    # derived_computed_at=NOW() on them just causes repeated wasted SQL rounds.
+    where_clauses = ["rsi_14 IS NOT NULL", "derived_computed_at IS NULL"]
+    params: dict[str, object] = {}
     if symbol:
-        where_clauses.append(f"symbol = '{symbol}'")
+        where_clauses.append("symbol = :symbol")
+        params["symbol"] = symbol
     if timeframe:
-        where_clauses.append(f"timeframe = '{timeframe}'")
+        where_clauses.append("timeframe = :timeframe")
+        params["timeframe"] = timeframe
 
     where_sql = " AND ".join(where_clauses)
     limit_sql = f"LIMIT {limit}" if limit else ""
@@ -256,7 +262,13 @@ async def compute_derived_indicators_batch(
           AND ec.timeframe = batch.timeframe
     """)
 
-    result = await session.execute(update_sql)
+    # SET LOCAL is transaction-scoped — applies even if the connection pool
+    # hands us a fresh connection with the default 60s statement_timeout.
+    # Cold-chunk TimescaleDB decompression on 1m UPDATEs routinely exceeds
+    # the default; without this the worker crashes mid-batch.
+    await session.execute(text("SET LOCAL statement_timeout = 0"))
+
+    result = await session.execute(update_sql, params)
     await session.commit()
 
     return result.rowcount
@@ -309,6 +321,16 @@ async def run_enrichment(
         except Exception as e:
             print(f"[Enrichment] Warning: Could not set TimescaleDB limit: {e}", flush=True)
 
+        # Statement timeout is set to 60s at the connection pool (Database.py connect_args)
+        # to protect the orchestrator from runaway queries. Cold-chunk decompression on
+        # TimescaleDB routinely exceeds that for batch UPDATEs, so clear it for this
+        # session only — does not affect other pool connections.
+        try:
+            await session.execute(text("SET statement_timeout = 0"))
+            print("[Enrichment] statement_timeout cleared for this session", flush=True)
+        except Exception as e:
+            print(f"[Enrichment] Warning: Could not clear statement_timeout: {e}", flush=True)
+
         # Priority ordering for timeframes (longest first - most important for trading)
         TIMEFRAME_PRIORITY = {"1d": 0, "4h": 1, "1h": 2, "15m": 3, "5m": 4, "1m": 5}
 
@@ -332,12 +354,12 @@ async def run_enrichment(
         }
         DEFAULT_SYMBOL_PRIORITY = 100  # Unknown symbols go last
 
-        # Get distinct symbol/timeframe combinations with row counts
         if not symbols or not timeframes:
             query = text("""
                 SELECT symbol, timeframe, COUNT(*) as pending_count
                 FROM enhanced_candles
                 WHERE derived_computed_at IS NULL
+                   OR rsi_14 IS NULL
                 GROUP BY symbol, timeframe
             """)
             result = await session.execute(query)
@@ -479,11 +501,14 @@ async def get_enrichment_status() -> dict:
         Dict with counts of enriched vs unenriched candles
     """
     async with async_session_maker() as session:
+        # COUNT(*) on a 5M+ row hypertable can exceed the 60s statement_timeout
+        # set in the connection pool's connect_args. Clear it for this query.
+        await session.execute(text("SET statement_timeout = 0"))
         query = text("""
             SELECT
                 COUNT(*) as total,
                 COUNT(derived_computed_at) as enriched,
-                COUNT(*) - COUNT(derived_computed_at) as pending
+                COUNT(*) FILTER (WHERE derived_computed_at IS NULL) as pending
             FROM enhanced_candles
         """)
         result = await session.execute(query)
@@ -550,6 +575,7 @@ async def add_derived_columns_if_missing():
     ]
 
     async with async_session_maker() as session:
+        await session.execute(text("SET statement_timeout = 0"))
         for col_name, col_type in columns:
             try:
                 await session.execute(
@@ -748,6 +774,151 @@ async def run_motion_derivative_enrichment(
     return results
 
 
+async def run_base_indicator_enrichment(
+    pairs: list[tuple[str, str]] | None = None,
+) -> dict[str, int]:
+    """
+    Proactively compute base indicators (RSI, EMA, MACD, etc.) for all
+    symbol/timeframe pairs that have raw OHLCV rows without base indicators.
+
+    Called after startup_backfill so freshly inserted candles get indicators
+    before the first backtest load hits them. Each pair's full history is loaded
+    into pandas, indicators are computed once via calculate_indicators_fast(),
+    and the results are persisted via the efficient bulk UPDATE in OHLCVLoader.
+
+    Args:
+        pairs: List of (symbol, timeframe) to process. Default: auto-detect
+               all pairs where rsi_14 IS NULL and row count >= 200.
+
+    Returns:
+        Dict of "symbol_timeframe" -> rows persisted.
+    """
+    import time as _time
+
+    from Fast_Swarm.local_agents.backtest.data import OHLCVLoader, persist_enriched_candles_sync
+    from Fast_Swarm.Infrastructure.Services.indicator_calculation_service import calculate_indicators_fast
+    from Fast_Swarm.local_agents.backtest.data import _vectorized_enrich
+
+    results: dict[str, int] = {}
+
+    async with async_session_maker() as session:
+        if pairs is None:
+            await session.execute(text("SET statement_timeout = 0"))
+            result = await session.execute(
+                text("""
+                    SELECT symbol, timeframe, COUNT(*) as cnt
+                    FROM enhanced_candles
+                    WHERE derived_computed_at IS NULL
+                    GROUP BY symbol, timeframe
+                    HAVING COUNT(*) >= 200
+                    ORDER BY COUNT(*) DESC
+                """)
+            )
+            pairs = [(row[0], row[1]) for row in result.fetchall()]
+
+    if not pairs:
+        print("[BaseEnrichment] No pairs need base indicator computation")
+        return results
+
+    print("=" * 70)
+    print(f"[BaseEnrichment] Computing base indicators for {len(pairs)} pairs")
+    print("=" * 70)
+
+    loader = OHLCVLoader()
+
+    col_renames = {
+        "macd_12_26_9": "macd_line",
+        "macds_12_26_9": "macd_signal",
+        "macdh_12_26_9": "macd_histogram",
+        "bbl_20_2.0": "bb_lower",
+        "bbm_20_2.0": "bb_middle",
+        "bbu_20_2.0": "bb_upper",
+        "bbb_20_2.0": "bb_width",
+        "bbp_20_2.0": "bb_pct",
+        "stochk_14_3_3": "stoch_k",
+        "stochd_14_3_3": "stoch_d",
+        "stochrsik_14_14_3_3": "stochrsi_k",
+        "stochrsid_14_14_3_3": "stochrsi_d",
+        "dmp_14": "plus_di",
+        "dmn_14": "minus_di",
+        "atrr_14": "atr_14",
+        "atrr_7": "atr_7",
+        "natr_14": "natr_14",
+        "truerange_14": "true_range",
+        "aroonosc_14": "aroon_osc",
+        "aroonu_14": "aroon_up",
+        "aroond_14": "aroon_down",
+        "cci_14": "cci_14",
+        "willr_14": "willr_14",
+        "roc_10": "roc_10",
+        "trix_14": "trix_14",
+        "cmo_14": "cmo_14",
+        "mfi_14": "mfi_14",
+        "cmf_20": "cmf_20",
+        "vhf_28": "vhf_28",
+        "emv_14": "emv_14",
+        "tsi_25_13": "tsi",
+        "fishert_9_1": "fisher",
+        "fisherts_9_1": "fisher_signal",
+        "mom_10": "mom_10",
+        "uo_7_14_28": "uo",
+        "smi_13_25_13": "smi",
+        "supertd_7_3.0": "supertrend_direction",
+    }
+
+    def _process_pair_sync(symbol: str, timeframe: str) -> int:
+        """Sync: load → compute → persist one symbol/timeframe pair.
+
+        Runs in asyncio.to_thread so the event loop stays responsive while
+        load_candles and persist_enriched_candles_sync do blocking I/O.
+        """
+        df = loader.load_candles(asset=symbol, timeframe=timeframe, with_indicators=False)
+        if len(df) < 200:
+            print(f"  [BaseEnrichment] {symbol}_{timeframe}: only {len(df)} rows, skipping")
+            return 0
+
+        print(f"  [BaseEnrichment] {symbol}_{timeframe}: computing indicators for {len(df):,} rows...")
+
+        df = calculate_indicators_fast(df, verbose=False)
+        df.columns = [c.lower() for c in df.columns]
+        df.rename(columns={k: v for k, v in col_renames.items() if k in df.columns}, inplace=True)
+        df = df.loc[:, ~df.columns.duplicated(keep="last")]
+        df = _vectorized_enrich(df)
+
+        missing = {}
+        if "exchange" not in df.columns:
+            missing["exchange"] = "binance"
+        if "symbol" not in df.columns:
+            missing["symbol"] = symbol
+        if "timeframe" not in df.columns:
+            missing["timeframe"] = timeframe
+        if "derived_computed_at" not in df.columns:
+            missing["derived_computed_at"] = None
+        if missing:
+            df = df.assign(**missing)
+
+        return persist_enriched_candles_sync(df)
+
+    for symbol, timeframe in pairs:
+        pair_key = f"{symbol}_{timeframe}"
+        start = _time.time()
+        try:
+            persisted = await asyncio.to_thread(_process_pair_sync, symbol, timeframe)
+            elapsed = _time.time() - start
+            if persisted > 0:
+                results[pair_key] = persisted
+                print(f"  [BaseEnrichment] {pair_key}: persisted {persisted:,} rows in {elapsed:.1f}s")
+
+        except Exception as e:
+            print(f"  [BaseEnrichment] {pair_key}: ERROR — {e}")
+
+    total = sum(results.values())
+    print("=" * 70)
+    print(f"[BaseEnrichment] Complete: {total:,} rows enriched across {len(results)} pairs")
+    print("=" * 70)
+    return results
+
+
 # Convenience function for running from command line or startup
 async def startup_enrichment(background: bool = True):
     """
@@ -758,8 +929,10 @@ async def startup_enrichment(background: bool = True):
     """
 
     async def _run():
-        # First ensure columns exist
-        await add_derived_columns_if_missing()
+        # Column migrations are handled by init_db()/_run_migrations() at startup.
+        # Running add_derived_columns_if_missing() here would acquire ACCESS EXCLUSIVE
+        # lock on enhanced_candles per ALTER TABLE call (41 calls, one at a time),
+        # blocking all SELECT queries for the entire loop duration.
 
         # Check status
         status = await get_enrichment_status()
@@ -769,12 +942,15 @@ async def startup_enrichment(background: bool = True):
 
         if status["pending"] > 0:
             logger.info(f"[Enrichment] Starting enrichment of {status['pending']:,} pending candles...")
+            # Step 1: compute base indicators for any pairs that have raw OHLCV only
+            await run_base_indicator_enrichment()
+            # Step 2: compute derived indicators (requires base indicators from step 1)
             await run_enrichment()
         else:
             logger.info("[Enrichment] All candles already enriched!")
 
     if background:
-        asyncio.create_task(_run())  # noqa: RUF006
+        asyncio.create_task(_run())
     else:
         await _run()
 
@@ -908,6 +1084,13 @@ def compute_derived_for_candle(candle: dict) -> dict:
             derived["is_london_session"] = 1 if 8 <= hour < 16 else 0
             derived["is_us_session"] = 1 if 13 <= hour < 21 else 0
             derived["is_us_market_hours"] = 1 if 14 <= hour < 21 else 0
+            derived["hour_of_day"] = hour
+            if hasattr(timestamp, "weekday"):
+                derived["day_of_week"] = timestamp.weekday()
+                derived["is_weekend"] = 1 if timestamp.weekday() >= 5 else 0
+            elif hasattr(dt, "weekday"):
+                derived["day_of_week"] = dt.weekday()
+                derived["is_weekend"] = 1 if dt.weekday() >= 5 else 0
         except Exception:
             pass
 
