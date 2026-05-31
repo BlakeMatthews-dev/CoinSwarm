@@ -734,11 +734,26 @@ class AgentPaperTradingService:
         return should_trade, ai_consulted
 
     @staticmethod
+    def _num(candle_data: dict, key: str, default: float) -> float:
+        """None-safe numeric read: dict.get(key, default) returns None when the
+        key is PRESENT with a null value (common in partially-enriched candles),
+        and float(None) crashes. Fall back to default on None/missing/non-numeric.
+        """
+        v = candle_data.get(key)
+        if v is None:
+            return default
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
     def _estimate_confidence(candle_data: dict) -> float:
-        rsi = float(candle_data.get("rsi_14", 50))
-        macd_h = float(candle_data.get("macd_histogram", 0))
-        adx = float(candle_data.get("adx_14", 20))
-        stoch_k = float(candle_data.get("stoch_k", 50))
+        _num = AgentPaperTradingService._num
+        rsi = _num(candle_data, "rsi_14", 50)
+        macd_h = _num(candle_data, "macd_histogram", 0)
+        adx = _num(candle_data, "adx_14", 20)
+        stoch_k = _num(candle_data, "stoch_k", 50)
 
         conf = 0.0
         if rsi < 30 or rsi > 70:
@@ -761,7 +776,7 @@ class AgentPaperTradingService:
         elif stoch_k < 30 or stoch_k > 70:
             conf += 0.1
 
-        bb_pct = float(candle_data.get("bb_percent", 0.5))
+        bb_pct = _num(candle_data, "bb_percent", 0.5)
         if bb_pct < 0.1 or bb_pct > 0.9:
             conf += 0.1
 
