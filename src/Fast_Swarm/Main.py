@@ -784,6 +784,13 @@ async def paper_trading_warmup(max_days_back: int = 180) -> None:
     logger = logging.getLogger(__name__)
 
     now = datetime.now(UTC)
+    # Replay timeframe: 1m is 1440 candles/day (~734k over 510d -> days to finish).
+    # Default to 1h (24/day, ~60x faster) so the walk-forward warmup completes in
+    # a reasonable time; override via WARMUP_TIMEFRAME (1m/5m/15m/1h/4h/1d).
+    import os as _os
+
+    _wu_tf = _os.getenv("WARMUP_TIMEFRAME", "1h")
+    _wu_per_day = {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "4h": 6, "1d": 1}.get(_wu_tf, 24)
     warmup_checkpoint_raw = await _meta_get("warmup_checkpoint_day")
 
     if warmup_checkpoint_raw is not None:
@@ -805,12 +812,12 @@ async def paper_trading_warmup(max_days_back: int = 180) -> None:
     async with async_session_maker() as session:
         probe = await session.execute(_text("""
             SELECT 1 FROM enhanced_candles
-            WHERE symbol = 'BTC' AND timeframe = '1m' AND exchange = 'binance'
+            WHERE symbol = 'BTC' AND timeframe = :tf AND exchange = 'binance'
               AND time >= :start AND rsi_14 IS NOT NULL
             LIMIT 1
-        """), {"start": start_dt})
+        """), {"start": start_dt, "tf": _wu_tf})
         if not probe.first():
-            logger.warning("[Warmup] No enriched 1m BTC candles for period — skipping")
+            logger.warning("[Warmup] No enriched %s BTC candles for period — skipping", _wu_tf)
             return
 
     # Fresh start: clear all existing sessions/roster so warmup builds from scratch.
@@ -846,9 +853,9 @@ async def paper_trading_warmup(max_days_back: int = 180) -> None:
     instantiation_svc = get_template_instantiation()
     sync_svc = make_roster_sync_service(paper_trading_service, instantiation_svc)
 
-    total_candles = gap_days * 1440
-    logger.info("[Warmup] Starting %s from %s | ~%d candles over %d days",
-                warmup_label, start_dt.date(), total_candles, gap_days)
+    total_candles = gap_days * _wu_per_day
+    logger.info("[Warmup] Starting %s from %s | ~%d %s candles over %d days",
+                warmup_label, start_dt.date(), total_candles, _wu_tf, gap_days)
     logger.info("[Warmup] Portfolio seed: $%.0f (per-agent budget = equity / roster size)", portfolio.initial_balance)
 
     processed = 0
@@ -924,11 +931,11 @@ async def paper_trading_warmup(max_days_back: int = 180) -> None:
                 await session.execute(_text("SET LOCAL statement_timeout = '60s'"))
                 ts_result = await session.execute(_text("""
                     SELECT time FROM enhanced_candles
-                    WHERE symbol = 'BTC' AND timeframe = '1m' AND exchange = 'binance'
+                    WHERE symbol = 'BTC' AND timeframe = :tf AND exchange = 'binance'
                       AND time >= :day_start AND time < :day_end
                       AND rsi_14 IS NOT NULL
                     ORDER BY time ASC
-                """), {"day_start": current_day, "day_end": day_end})
+                """), {"day_start": current_day, "day_end": day_end, "tf": _wu_tf})
                 day_timestamps = [r[0] for r in ts_result.fetchall()]
 
             if not day_timestamps:
@@ -940,7 +947,7 @@ async def paper_trading_warmup(max_days_back: int = 180) -> None:
                 for ts in day_timestamps:
                     candle_cache: dict[str, dict] = {}
                     for symbol in all_symbols:
-                        candle = await get_enriched_candle_at(session, symbol, "1m", ts)
+                        candle = await get_enriched_candle_at(session, symbol, _wu_tf, ts)
                         if candle and candle.get("close"):
                             candle_cache[symbol] = candle
 
